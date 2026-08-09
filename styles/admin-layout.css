@@ -1076,27 +1076,31 @@ body {
 }
 
 .dashboard-content .page-stats {
-  display: flex;
+  /* A WRAPPING GRID, NOT A HORIZONTAL SCROLLER.
+     As a flex row with `overflow-x: auto` this strip put tiles off the side of
+     the screen: on manage_payments at 417px the fourth tile ("Contributions
+     Owed") sat at x=412–532, entirely outside the viewport, and a tap could
+     never reach it — measured, not assumed. Nothing indicated the strip
+     scrolled, so it read as "the cards do not work".
+     auto-fit wraps them instead: two per row on a phone, four across on a
+     desktop, every tile always on screen and tappable.
+     Dropping `overflow-x` also retires the clipping problem that rule caused —
+     CSS computes the other axis to `auto` alongside it, so the box used to
+     slice the "i" toggles that overhang each card's top-right corner. The
+     padding below is kept because card_info.js reserves the same gutter and
+     the two agreeing costs nothing. */
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
   gap: var(--bn-space-3);
   margin-bottom: var(--bn-space-5);
-  overflow-x: auto;
   padding-bottom: var(--bn-space-2);
-  /* THIS STRIP WAS SLICING THE "i" BUTTONS IN HALF.
-     `overflow-x: auto` cannot be paired with a visible vertical overflow — CSS
-     computes the other axis to `auto` too — so this box clipped anything
-     overhanging its TOP edge. The toggles sit half outside their card's top-right
-     corner by design, so all four were cut off at the top on manage_payments,
-     manage_loans and analytics (12 in total).
-     Clipping happens at the PADDING edge, so padding here gives the overhang
-     somewhere legal to live. It is not decorative spacing — removing it
-     re-breaks the buttons. */
   padding-top: 16px;
   padding-right: 16px;
+  min-width: 0;
 }
 
 .dashboard-content .page-stat {
-  flex: 1;
-  min-width: 120px;
+  min-width: 0;
   text-align: center;
   background: var(--bn-white);
   border-radius: var(--bn-radius-lg);

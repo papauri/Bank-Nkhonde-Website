@@ -85,6 +85,8 @@ let loansSummary = null;
 let cycleEquity = null;
 /** Sum of live arrears across all members, current year — no client math beyond +=. */
 let liveArrearsTotal = 0;
+/** uid -> that member's own arrears, captured in the same pass as the total. */
+let liveArrearsByMember = new Map();
 
 const groupSelector = () => document.getElementById("groupSelector");
 const totalIncomeEl = () => document.getElementById("totalIncome");
@@ -285,16 +287,28 @@ async function loadLiveArrears() {
       ),
     );
 
-    results.forEach((obligations) => {
+    /* KEEP THE PER-MEMBER TOTALS, not just the sum.
+       This loop already had every member's obligations in hand and discarded
+       the detail, so the follow-up list below had nothing real to rank by and
+       fell back on cycle.equity's shortfallVsTarget — a BORROWING-target
+       figure, not contribution arrears. Storing them here means the list and
+       the arrears total on this same page come from one pass and cannot
+       disagree. */
+    liveArrearsByMember = new Map();
+    results.forEach((obligations, i) => {
       if (!obligations) return;
-      liveArrearsTotal += numberOf(obligations.seedMoney?.arrears);
-      liveArrearsTotal += numberOf(obligations.serviceFee?.arrears);
+      let memberTotal = 0;
+      memberTotal += numberOf(obligations.seedMoney?.arrears);
+      memberTotal += numberOf(obligations.serviceFee?.arrears);
       const months = obligations.monthlyContributions?.months;
       if (Array.isArray(months)) {
         months.forEach((m) => {
-          liveArrearsTotal += numberOf(m.arrears);
+          memberTotal += numberOf(m.arrears);
         });
       }
+      liveArrearsTotal += memberTotal;
+      const uid = members[i] && members[i].uid;
+      if (uid) liveArrearsByMember.set(String(uid), memberTotal);
     });
   } catch (error) {
     console.error("Failed to load live arrears total", error);
@@ -1080,10 +1094,16 @@ function renderFollowUpList() {
     const name = el("div", "followup-name");
     name.textContent = f.name;
     const detail = el("div", "followup-detail");
+    /* SPLIT the total only when there IS a split. With interest at zero this
+       printed "MWK 90,000.00 arrears" beside an amount of "MWK 90,000.00" —
+       the same figure twice on one row, which is noise, not a breakdown. When
+       there is only one component, name what it is instead of restating it. */
     const parts = [];
     if (f.arrears > 0) parts.push(`${formatCurrency(f.arrears)} arrears`);
     if (f.interestOwed > 0) parts.push(`${formatCurrency(f.interestOwed)} interest owed`);
-    detail.textContent = parts.join(" · ");
+    detail.textContent = parts.length > 1
+      ? parts.join(" · ")
+      : (f.interestOwed > 0 ? "Interest owed on loans" : "Unpaid contributions");
     info.append(name, detail);
 
     const amount = el("div", "followup-amount");
@@ -1104,19 +1124,17 @@ function renderFollowUpList() {
 
 /** Sum live arrears for a single member from the pre-loaded liveArrears data. */
 function liveArrearsForMember(uid) {
-  // Reuse the live-arrairs snapshot loaded in loadLiveArrears — we need
-  // per-member granularity. Since we already fetch per-member obligations
-  // there, store the per-member totals.
-  let total = 0;
-  // Use the existing members array and the pre-computed values.
-  // For now, use cycleEquity which already has totalContributed and shortfall.
-  const memberRow = cycleEquity?.members?.find((m) => String(m.uid) === String(uid));
-  if (memberRow) {
-    // shortfallVsTarget is what they're behind on contributions
-    total += numberOf(memberRow.shortfallVsTarget || "0");
-  }
-  total += numberOf(memberRow?.interestOwed || "0");
-  return total;
+  /* THIS RETURNED THE WRONG NUMBER ENTIRELY.
+     It read cycle.equity's `shortfallVsTarget`, which is how far a member is
+     behind the per-cycle BORROWING target — nothing to do with unpaid
+     contributions. On a group where everyone had borrowed enough, every
+     member scored 0 and "Members to Follow Up" showed "all up to date" while
+     5 members genuinely owed MWK 129,900.
+     It also added `interestOwed`, which the CALLER adds again — so any member
+     it did flag was ranked on double-counted interest.
+     Now reads the per-member arrears captured in loadLiveArrears(), the same
+     obligations pass that produces this page's arrears total. */
+  return liveArrearsByMember.get(String(uid)) || 0;
 }
 
 // ── Card-info popovers ──────────────────────────────────────────────────────

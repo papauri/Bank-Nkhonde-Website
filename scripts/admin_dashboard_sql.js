@@ -2617,11 +2617,21 @@ async function submitRecordPayment(options, select, amount, method, notes, submi
       notes: String(notes.value || "").trim() || undefined,
     });
     showToast(
-      `Recorded ${formatCurrency(raw)} for ${recordPaymentTarget.memberName} — awaiting approval`,
+      `Recorded ${formatCurrency(raw)} for ${recordPaymentTarget.memberName} — approve it below`,
       "success",
     );
     closeRecordPaymentModal();
     await loadDashboardAfterGroupSelection();
+
+    /* SHOW THE APPROVAL STEP IMMEDIATELY.
+       Recording files a PENDING claim — deliberately, because recording and
+       banking are different acts and an admin recording a payment is not the
+       same as confirming the money arrived. But the admin was then told
+       "awaiting approval" and left to go and find it, which is how claims sat
+       unapproved. The approval is still a separate, deliberate step; it is
+       just no longer hidden. Opened AFTER the reload so the new row is in the
+       list this panel builds from. */
+    openStatDrill_("pendingApprovals");
   } catch (error) {
     submit.disabled = false;
     submit.querySelector("span").textContent = "Record payment";

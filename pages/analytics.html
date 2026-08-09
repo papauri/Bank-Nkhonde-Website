@@ -132,18 +132,56 @@
     /* ============================================
        FOLLOW-UP LIST
        ============================================ */
+    /* The row is a name + a detail line + a money figure. It had no min-width:0
+       on the text side and no wrapping, so on a phone a long name and a
+       6-figure amount fought over one line: the detail was squeezed to a few
+       characters and the amount pushed past the row's edge. */
     .followup-item {
       display: flex;
-      align-items: center;
+      align-items: flex-start;
       justify-content: space-between;
+      gap: var(--bn-space-3);
       padding: var(--bn-space-3);
       border-bottom: 1px solid var(--bn-gray-100);
       font-size: var(--bn-text-sm);
+      min-width: 0;
     }
     .followup-item:last-child { border-bottom: none; }
-    .followup-name { font-weight: 600; color: var(--bn-dark); }
-    .followup-detail { color: var(--bn-gray); font-size: var(--bn-text-xs); }
-    .followup-amount { font-weight: 700; color: var(--bn-danger); font-variant-numeric: tabular-nums; }
+
+    /* The text column: allowed to shrink, and to wrap rather than be clipped. */
+    .followup-item > div:first-child {
+      min-width: 0;
+      flex: 1 1 auto;
+    }
+
+    .followup-name {
+      font-weight: 600;
+      color: var(--bn-dark);
+      overflow-wrap: anywhere;
+    }
+    .followup-detail {
+      color: var(--bn-gray);
+      font-size: var(--bn-text-xs);
+      overflow-wrap: anywhere;
+      line-height: 1.45;
+    }
+    /* The figure never wraps mid-number and never shrinks — a broken amount is
+       worse than a wrapped row. */
+    .followup-amount {
+      font-weight: 700;
+      color: var(--bn-danger);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      flex-shrink: 0;
+      text-align: right;
+    }
+
+    @media (max-width: 480px) {
+      /* Below this the two columns cannot both fit honestly, so the amount
+         takes its own line instead of truncating the name it belongs to. */
+      .followup-item { flex-wrap: wrap; }
+      .followup-amount { width: 100%; text-align: left; }
+    }
 
     /* ============================================
        RESPONSIVE

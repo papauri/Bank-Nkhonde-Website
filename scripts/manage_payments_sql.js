@@ -2398,13 +2398,23 @@ async function handleRecordPayment(e) {
     hideModal("recordPaymentModal");
     showToast(
       penaltyAmount
-        ? `Payment recorded with ${formatCurrency(penaltyAmount)} penalty — awaiting approval`
-        : "Payment recorded — awaiting approval",
+        ? `Payment recorded with ${formatCurrency(penaltyAmount)} penalty — approve it below`
+        : "Payment recorded — approve it below",
       "success"
     );
     // The member's position has moved, so the cached obligations are stale.
     recordModalObligations = null;
     await loadGroupData();
+
+    /* TAKE THE ADMIN STRAIGHT TO THE APPROVAL.
+       Recording files a PENDING claim on purpose — recording and banking are
+       different acts. But the admin was told "awaiting approval" and left to
+       navigate there themselves, which is how claims sat unapproved. The
+       approval stays a separate, deliberate step; it is simply no longer
+       hidden. After loadGroupData() so the new row is rendered. */
+    activateTab("pending");
+    document.getElementById("pendingPaymentsList")
+      ?.scrollIntoView({ behavior: "smooth", block: "start" });
   } catch (error) {
     handleApiError(error, "Failed to record payment");
   } finally {
