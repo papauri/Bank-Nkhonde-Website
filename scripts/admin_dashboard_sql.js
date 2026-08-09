@@ -2773,9 +2773,11 @@ window.navigateToStatPage = function navigateToStatPage(type) {
  * Wire the static buttons/menus that exist independent of loaded data.
  */
 function setupEventListeners() {
-  // The visible "this leads somewhere" cue. Without it the cards were
-  // undiscoverable on touch, where cursor:pointer does not exist.
+  // The visible cue, and the in-place breakdowns behind it. setupStatDrilldowns
+  // also strips each card's inline onclick — leaving it would fire the old
+  // navigation alongside the panel, and the navigation would win.
   markStatCardsActionable();
+  setupStatDrilldowns();
 
   document
     .getElementById("logoutBtnSidebar")
@@ -3622,9 +3624,10 @@ function renderStatCardDetails() {
  * to know the figures led anywhere. Same defect, and same fix, as the member
  * dashboard's hero tiles.
  *
- * These cards NAVIGATE (to manage_payments / manage_loans) rather than
- * expanding in place, so the cue is an arrow rather than a chevron: it should
- * not imply a panel is about to open below.
+ * A CHEVRON, because the cards expand a panel below (setupStatDrilldowns).
+ * It was briefly an arrow, when they still navigated away — the glyph has to
+ * match what actually happens, or it teaches the wrong expectation. It flips
+ * with the card's own aria-expanded, so cue and panel cannot disagree.
  */
 function markStatCardsActionable() {
   document.querySelectorAll(".stat-card.clickable").forEach((card) => {
@@ -3632,7 +3635,314 @@ function markStatCardsActionable() {
     const cue = document.createElement("span");
     cue.className = "stat-card-cue";
     cue.setAttribute("aria-hidden", "true");
-    cue.textContent = "→";
+    cue.textContent = "▾";
     card.appendChild(cue);
+  });
+}
+
+/* ── Stat card drill-downs ───────────────────────────────────────────────────
+   The four cards used to NAVIGATE to manage_payments / manage_loans. That cost
+   the admin their place to answer a question the dashboard already had the data
+   for — "who owes it?", "which loan?", "how long has that been waiting?" — and
+   it is why the itemised arrears breakdown ended up two taps deep behind an "i"
+   button instead of under the figure it explains.
+
+   Each card now opens a panel below the grid, mirroring the member dashboard.
+   The full page is preserved as a button INSIDE the panel, so nothing that was
+   reachable before is lost: the tap that used to jump straight there now shows
+   the breakdown first.
+
+   No new requests — everything below is already in groupData or lastCompliance.
+   The only arithmetic is counting rows and differencing dates for wording.
+──────────────────────────────────────────────────────────────────────────── */
+
+/** Title + builder for each stat card, keyed by the card's figure id. */
+const STAT_DRILLDOWNS = {
+  totalCollections: { title: "What has been collected", build: buildCollectionsDrill },
+  activeLoans: { title: "Loans still being repaid", build: buildLoansDrill },
+  pendingApprovals: { title: "Waiting for your approval", build: buildPendingDrill },
+  totalArrears: { title: "Who owes what", build: buildArrearsDrill },
+};
+
+/** Which stat card is currently expanded, or null. */
+let openStatDrill = null;
+
+/**
+ * One row: who/what, a line of context, and the amount.
+ * @return {HTMLElement}
+ */
+function sdRow(name, sub, amount, tone, owed) {
+  const row = document.createElement("div");
+  row.className = "sd-row";
+  const what = document.createElement("div");
+  what.className = "sd-what";
+  const n = document.createElement("div");
+  n.className = "sd-name";
+  n.textContent = name;
+  what.appendChild(n);
+  if (sub) {
+    const s = document.createElement("div");
+    s.className = "sd-sub" + (tone === "late" ? " is-late" : tone === "ok" ? " is-ok" : "");
+    s.textContent = sub;
+    what.appendChild(s);
+  }
+  row.appendChild(what);
+  if (amount) {
+    const a = document.createElement("div");
+    a.className = "sd-amt" + (owed ? " is-owed" : "");
+    a.textContent = amount;
+    row.appendChild(a);
+  }
+  return row;
+}
+
+/** @return {HTMLElement} */
+function sdTotal(label, value) {
+  const t = document.createElement("div");
+  t.className = "sd-total";
+  const l = document.createElement("span");
+  l.textContent = label;
+  const v = document.createElement("span");
+  v.className = "sd-total-value";
+  v.textContent = value;
+  t.append(l, v);
+  return t;
+}
+
+/** @return {HTMLElement} */
+function sdEmpty(text) {
+  const p = document.createElement("p");
+  p.className = "sd-empty";
+  p.textContent = text;
+  return p;
+}
+
+/**
+ * @param {Array<[string, Function, string]>} actions
+ * @return {HTMLElement}
+ */
+function sdActions(actions) {
+  const wrap = document.createElement("div");
+  wrap.className = "sd-actions";
+  actions.forEach(([label, handler, cls]) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = cls || "btn btn-secondary";
+    b.textContent = label;
+    b.addEventListener("click", handler);
+    wrap.appendChild(b);
+  });
+  return wrap;
+}
+
+/** Who owes what, itemised — the breakdown that was buried behind the "i". */
+function buildArrearsDrill(frag) {
+  const behind = Array.isArray(lastCompliance && lastCompliance.behind) ? lastCompliance.behind : [];
+  if (!behind.length) {
+    frag.appendChild(sdEmpty(lastCompliance
+      ? "Everyone is up to date — nothing outstanding."
+      : "Still loading the arrears breakdown…"));
+    return;
+  }
+
+  behind.forEach((m) => {
+    const items = Array.isArray(m.items) ? m.items : [];
+    const late = items.filter((i) => i.isOverdue).length;
+    const oldest = m.oldestDueDate ? formatServerDate(m.oldestDueDate) : "";
+    const bits = [];
+    if (late) bits.push(`${late} overdue`);
+    if (oldest) bits.push(`oldest due ${oldest}`);
+    // The member line, then each obligation under it, so the total is visibly
+    // made of its parts rather than asserted.
+    frag.appendChild(sdRow(m.name, bits.join(" · "), formatCurrency(m.owed), late ? "late" : "", true));
+    items.slice(0, 4).forEach((it) => {
+      const due = it.dueDate ? formatServerDate(it.dueDate) : "";
+      const when = it.isOverdue && it.daysLate
+        ? `Due ${due} · ${it.daysLate} ${it.daysLate === 1 ? "day" : "days"} late`
+        : due ? `Due ${due}` : "";
+      frag.appendChild(sdRow(`↳ ${it.label}`, when, formatCurrency(it.amount), it.isOverdue ? "late" : "", true));
+    });
+    if (items.length > 4) {
+      const more = document.createElement("p");
+      more.className = "sd-note";
+      more.textContent = `…and ${items.length - 4} more for ${m.name}.`;
+      frag.appendChild(more);
+    }
+  });
+
+  const toDate = (lastCompliance && lastCompliance.toDate) || {};
+  frag.appendChild(sdTotal("Total outstanding", formatCurrency(toDate.outstanding || "0.00")));
+  frag.appendChild(sdActions([
+    ["Record a payment", () => { closeStatDrill(); navigateToStatPage("arrears"); }, "btn btn-accent"],
+  ]));
+}
+
+/** Each live loan with its balance and when the next instalment falls. */
+function buildLoansDrill(frag) {
+  const live = (groupData.loans || []).filter((l) => isActiveLoan(l.status) && toMinor(l.remainingBalance) > 0);
+  if (!live.length) {
+    frag.appendChild(sdEmpty("No loans are currently being repaid."));
+  } else {
+    live.forEach((l) => {
+      const ref = l.loanNumber || `#${String(l.loanId || "").substring(0, 8).toUpperCase()}`;
+      const bits = [ref];
+      if (l.nextDueDate) {
+        const d = parseServerDate(l.nextDueDate);
+        if (d) {
+          const days = Math.ceil((d.getTime() - Date.now()) / 86400000);
+          bits.push(days < 0
+            ? `${Math.abs(days)} days overdue`
+            : days === 0 ? "due today" : `next due ${formatServerDate(l.nextDueDate)}`);
+        }
+      }
+      if (l.lastPaymentAt) bits.push(`last paid ${formatServerDate(l.lastPaymentAt)}`);
+      frag.appendChild(sdRow(
+        l.borrowerName || "Member",
+        bits.join(" · "),
+        formatCurrency(l.remainingBalance),
+        l.nextDueDate && parseServerDate(l.nextDueDate) < new Date() ? "late" : "",
+        true
+      ));
+    });
+    const total = (groupData.loansSummary || {}).activeBalance;
+    if (total != null) frag.appendChild(sdTotal("Still to collect", formatCurrency(total)));
+  }
+  frag.appendChild(sdActions([
+    ["Manage loans", () => { closeStatDrill(); navigateToStatPage("loans"); }, "btn btn-secondary"],
+  ]));
+}
+
+/** Every claim awaiting approval, oldest first — the queue to work. */
+function buildPendingDrill(frag) {
+  const pending = (groupData.payments || []).filter((p) => String(p.approvalStatus) === "pending");
+  if (!pending.length) {
+    frag.appendChild(sdEmpty("Nothing is waiting — every submitted payment has been reviewed."));
+    return;
+  }
+  pending
+    .slice()
+    .sort((a, b) => (parseServerDate(a.paidAt) || 0) - (parseServerDate(b.paidAt) || 0))
+    .forEach((p) => {
+      const when = parseServerDate(p.paidAt);
+      const days = when ? Math.floor((Date.now() - when.getTime()) / 86400000) : null;
+      const bits = [paymentTypeLabel(p.paymentType)];
+      if (p.month) bits.push(p.month);
+      if (days !== null) bits.push(days > 0 ? `waiting ${days} ${days === 1 ? "day" : "days"}` : "submitted today");
+      /* The name comes from memberNameById, the map this page already builds
+         from the roster. `p.memberName` does not exist on a payments row — an
+         earlier version read it and rendered every claim as a generic
+         "Member", which is useless in an approval queue. */
+      frag.appendChild(sdRow(
+        memberNameById.get(String(p.uid)) || "Unknown member",
+        bits.join(" · "),
+        formatCurrency(p.amountPaid),
+        days !== null && days > 7 ? "late" : "",
+        false
+      ));
+    });
+  frag.appendChild(sdActions([
+    ["Review and approve", () => { closeStatDrill(); navigateToStatPage("pending"); }, "btn btn-accent"],
+  ]));
+}
+
+/** What came in for the selected period, split by what it was for. */
+function buildCollectionsDrill(frag) {
+  const select = document.getElementById("dashboardMonthFilter");
+  const scope = select ? select.value : "all";
+  const year = new Date().getFullYear();
+
+  const rows = (groupData.payments || []).filter((p) =>
+    Number(p.year) === year && (scope === "all" || String(p.month) === scope) && isVerifiedPayment(p));
+
+  if (!rows.length) {
+    frag.appendChild(sdEmpty(scope === "all"
+      ? `No payments recorded in ${year}.`
+      : `Nothing was collected in ${scope}.`));
+    return;
+  }
+
+  // Grouped by what the money was FOR. Minor units throughout.
+  const byType = new Map();
+  let totalMinor = 0;
+  rows.forEach((p) => {
+    const key = paymentTypeLabel(p.paymentType);
+    const cur = byType.get(key) || { minor: 0, n: 0 };
+    cur.minor += toMinor(p.amountPaid);
+    cur.n += 1;
+    byType.set(key, cur);
+    totalMinor += toMinor(p.amountPaid);
+  });
+
+  [...byType.entries()].forEach(([label, v]) => {
+    frag.appendChild(sdRow(label, `${v.n} ${v.n === 1 ? "payment" : "payments"}`,
+      formatCurrency(fromMinor(v.minor)), "ok", false));
+  });
+
+  frag.appendChild(sdTotal(scope === "all" ? `Total for ${year}` : `Total for ${scope}`,
+    formatCurrency(fromMinor(totalMinor))));
+  frag.appendChild(sdActions([
+    ["See all payments", () => { closeStatDrill(); navigateToStatPage("collections"); }, "btn btn-secondary"],
+  ]));
+}
+
+/** Close the panel and clear the marker on whichever card opened it. */
+function closeStatDrill() {
+  const panel = document.getElementById("statDrilldown");
+  if (panel) panel.hidden = true;
+  if (openStatDrill) {
+    document.getElementById(openStatDrill)?.closest(".stat-card")?.setAttribute("aria-expanded", "false");
+    openStatDrill = null;
+  }
+}
+
+/**
+ * Open (or toggle shut) the breakdown for one stat card.
+ * @param {string} valueId the card's figure element id
+ */
+function openStatDrill_(valueId) {
+  const spec = STAT_DRILLDOWNS[valueId];
+  const panel = document.getElementById("statDrilldown");
+  const titleEl = document.getElementById("statDrilldownTitle");
+  const bodyEl = document.getElementById("statDrilldownBody");
+  if (!spec || !panel || !bodyEl || !titleEl) return;
+
+  if (openStatDrill === valueId) { closeStatDrill(); return; }
+  closeStatDrill();
+
+  bodyEl.replaceChildren();
+  titleEl.textContent = spec.title;
+
+  const frag = document.createDocumentFragment();
+  try {
+    spec.build(frag);
+  } catch (e) {
+    // One panel must never take the dashboard down with it.
+    frag.replaceChildren();
+    frag.appendChild(sdEmpty("We could not build this breakdown just now."));
+  }
+  bodyEl.appendChild(frag);
+
+  panel.hidden = false;
+  openStatDrill = valueId;
+  document.getElementById(valueId)?.closest(".stat-card")?.setAttribute("aria-expanded", "true");
+  panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+
+/** Wire the four cards. Called once from setupEventListeners(). */
+function setupStatDrilldowns() {
+  document.getElementById("statDrilldownClose")?.addEventListener("click", closeStatDrill);
+
+  Object.keys(STAT_DRILLDOWNS).forEach((valueId) => {
+    const card = document.getElementById(valueId)?.closest(".stat-card");
+    if (!card) return;
+    /* The inline onclick that navigated away is removed, not left alongside —
+       both would fire from one tap and the navigation would win the race. */
+    card.removeAttribute("onclick");
+    card.setAttribute("aria-expanded", "false");
+    card.setAttribute("aria-controls", "statDrilldown");
+    card.addEventListener("click", (e) => {
+      if (e.target.closest(".bn-info-toggle")) return;
+      openStatDrill_(valueId);
+    });
   });
 }

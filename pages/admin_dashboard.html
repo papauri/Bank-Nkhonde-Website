@@ -990,8 +990,9 @@
       overflow-wrap: anywhere;
     }
 
-    /* "This leads somewhere." An arrow, not a chevron: these cards NAVIGATE
-       rather than expanding in place, and a chevron would promise a panel. */
+    /* "This opens something." A CHEVRON now, not an arrow: the cards expand a
+       panel below rather than navigating away, and it flips with the card's own
+       aria-expanded so the cue can never disagree with what is open. */
     .stat-card-cue {
       position: absolute;
       right: 10px;
@@ -1001,6 +1002,150 @@
       color: var(--bn-accent-dark);
       opacity: 0.85;
       pointer-events: none;
+      transition: transform var(--bn-transition-fast), opacity var(--bn-transition-fast);
+    }
+
+    .stat-card[aria-expanded="true"] .stat-card-cue {
+      transform: rotate(180deg);
+      opacity: 1;
+    }
+
+    /* ── Stat drill-down panel ─────────────────────────────────────────── */
+    .stat-drilldown {
+      margin: calc(-1 * var(--bn-space-3)) 0 var(--bn-space-6);
+      background: var(--bn-white);
+      border: 1px solid var(--bn-gray-lighter);
+      border-radius: var(--bn-radius-lg);
+      box-shadow: var(--bn-shadow-sm);
+      overflow: hidden;
+      min-width: 0;
+    }
+
+    .stat-drilldown[hidden] { display: none; }
+
+    .stat-drilldown-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--bn-space-3);
+      padding: var(--bn-space-3) var(--bn-space-4);
+      border-bottom: 1px solid var(--bn-gray-lighter);
+      background: var(--bn-gray-50);
+      min-width: 0;
+    }
+
+    .stat-drilldown-title {
+      margin: 0;
+      font-size: var(--bn-text-sm);
+      font-weight: 700;
+      color: var(--bn-dark);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+
+    .stat-drilldown-close {
+      flex-shrink: 0;
+      width: 44px;
+      height: 44px;
+      margin: -10px -10px -10px 0;
+      border: none;
+      background: transparent;
+      color: var(--bn-gray-600);
+      font-size: 16px;
+      line-height: 1;
+      cursor: pointer;
+      border-radius: var(--bn-radius-md);
+    }
+
+    .stat-drilldown-close:hover { background: var(--bn-gray-100); color: var(--bn-dark); }
+
+    .stat-drilldown-body { padding: var(--bn-space-2) var(--bn-space-4) var(--bn-space-4); }
+
+    .sd-row {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: var(--bn-space-3);
+      padding: var(--bn-space-3) 0;
+      border-bottom: 1px solid var(--bn-gray-100);
+      min-width: 0;
+    }
+
+    .sd-row:last-of-type { border-bottom: none; }
+
+    .sd-what { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1 1 auto; }
+
+    .sd-name {
+      font-weight: 600;
+      color: var(--bn-dark);
+      font-size: var(--bn-text-sm);
+      overflow-wrap: anywhere;
+    }
+
+    .sd-sub {
+      font-size: var(--bn-text-xs);
+      color: var(--bn-gray-600);
+      overflow-wrap: anywhere;
+    }
+
+    /* Lateness is stated in the words of this element; colour reinforces it. */
+    .sd-sub.is-late { color: var(--bn-danger-dark); font-weight: 600; }
+    .sd-sub.is-ok { color: var(--bn-success-dark); font-weight: 600; }
+
+    .sd-amt {
+      font-weight: 700;
+      font-feature-settings: 'tnum' 1;
+      white-space: nowrap;
+      flex-shrink: 0;
+      font-size: var(--bn-text-sm);
+      text-align: right;
+    }
+
+    .sd-amt.is-owed { color: var(--bn-danger-dark); }
+
+    .sd-total {
+      display: flex;
+      justify-content: space-between;
+      gap: var(--bn-space-3);
+      margin-top: var(--bn-space-3);
+      padding-top: var(--bn-space-3);
+      border-top: 2px solid var(--bn-gray-lighter);
+      font-weight: 700;
+      min-width: 0;
+    }
+
+    .sd-total-value { font-feature-settings: 'tnum' 1; white-space: nowrap; }
+
+    .sd-empty {
+      padding: var(--bn-space-4) 0;
+      text-align: center;
+      color: var(--bn-gray-600);
+      font-size: var(--bn-text-sm);
+    }
+
+    .sd-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--bn-space-2);
+      margin-top: var(--bn-space-4);
+    }
+
+    .sd-actions .btn { min-height: 44px; }
+
+    .sd-note {
+      margin-top: var(--bn-space-3);
+      font-size: var(--bn-text-xs);
+      color: var(--bn-gray-600);
+      line-height: 1.5;
+    }
+
+    @media (max-width: 480px) {
+      /* The amount takes its own line rather than squeezing a long name. */
+      .sd-row { flex-wrap: wrap; }
+      .sd-amt { width: 100%; text-align: left; }
+      .sd-actions .btn { flex: 1 1 100%; }
     }
 
     .stat-card.clickable {
@@ -2380,6 +2525,20 @@
           <div class="stat-card-popover" id="totalArrearsPopover" role="status"></div>
         </div>
       </div>
+
+      <!-- STAT DRILL-DOWN. One shared panel for all four cards, below the grid
+           at full width — the same pattern as the member dashboard. Tapping a
+           card used to navigate away to manage_payments/manage_loans, which
+           cost the admin their place for a question ("who owes it?", "which
+           loan?") the dashboard already had the data to answer. The full page
+           is still one tap away, as a button inside the panel. -->
+      <section class="stat-drilldown" id="statDrilldown" hidden aria-live="polite">
+        <div class="stat-drilldown-head">
+          <h2 class="stat-drilldown-title" id="statDrilldownTitle"></h2>
+          <button type="button" class="stat-drilldown-close" id="statDrilldownClose" aria-label="Close details">✕</button>
+        </div>
+        <div class="stat-drilldown-body" id="statDrilldownBody"></div>
+      </section>
 
       <!-- Quick Actions -->
       <div class="content-card" style="margin-bottom: var(--bn-space-6);">
