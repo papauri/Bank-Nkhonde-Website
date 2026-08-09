@@ -754,6 +754,44 @@
       display: none;
     }
 
+    /* The "there is more here" cue on a drillable tile. cursor:pointer does
+       not exist on a phone, so without this the breakdowns were invisible —
+       working, but undiscoverable, which is indistinguishable from missing. */
+    .hero-drill-cue {
+      position: absolute;
+      bottom: 5px;
+      left: 50%;
+      transform: translateX(-50%);
+      /* Readable, not decorative: at 10px/0.65 opacity this was a smudge that
+         nobody would read as "there is more here", which defeats the point. */
+      font-size: 13px;
+      line-height: 1;
+      color: var(--bn-accent-dark);
+      opacity: 0.9;
+      pointer-events: none;
+      transition: transform var(--bn-transition-fast), opacity var(--bn-transition-fast);
+    }
+
+    .hero-stat[aria-expanded="true"] .hero-drill-cue {
+      transform: translateX(-50%) rotate(180deg);
+      opacity: 1;
+      color: var(--bn-accent-dark);
+    }
+
+    /* Reserve the cue's strip so it never sits on top of the detail text. */
+    .hero-stat[aria-controls="heroDrilldown"] {
+      padding-bottom: 20px;
+    }
+
+    /* One line under the filter, saying what it does and does not narrow. */
+    .hero-scope-note {
+      margin: var(--bn-space-2) 0 0;
+      font-size: var(--bn-text-xs);
+      line-height: 1.45;
+      color: var(--bn-gray-600);
+      max-width: 46ch;
+    }
+
     /* ── Hero drill-down panel ────────────────────────────────────────────
        Opens below the grid, full width, for whichever card was tapped. Built
        mobile-first: rows stack, every control clears 44px, and no figure is
@@ -2570,6 +2608,11 @@
         <button type="button" class="hero-stat" id="totalContributedStat" aria-describedby="totalContributedPopover" style="cursor: pointer; position: relative;">
           <div class="hero-stat-value" id="totalContributed">MWK 0</div>
           <div class="hero-stat-label" id="totalContributedLabel">Contributed</div>
+          <!-- "When did I last pay" — one of the three things a member actually
+               wants (what I owe, when it is due, when I last paid). The tile had
+               no details element at all, so the answer had nowhere to go.
+               Written by applyDashboardMonthFilter(). -->
+          <div class="hero-stat-details" id="totalContributedDetails"></div>
           <div class="hero-stat-popover" id="totalContributedPopover" role="status">Your own approved and completed contributions, totalled for the period shown by the month filter above (a single month, or the whole year).</div>
         </button>
         <div class="hero-stat" id="borrowingPowerStat" tabindex="0" aria-describedby="borrowingPowerPopover" style="position: relative;">

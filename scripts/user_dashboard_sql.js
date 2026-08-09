@@ -666,8 +666,24 @@ function renderFinancialOverview(ob, payments, loans, paymentsSummary) {
          (totalOwed = arrears + penaltyAccrued), so the subtraction was
          re-deriving a number it had already been given. The toMinor() calls
          below only choose a branch; no displayed figure is computed here. */
+      /* SAY WHAT IT IS FOR, not just how much.
+         This line read "MWK 9,900.00 still to pay" — the same figure already
+         printed above it in a larger font, which is not a breakdown. A member
+         needs to know WHICH obligation and HOW LATE, and the rows are already
+         in memory. The full list is one tap away in the drill-down; this is
+         the one-line version for the card itself. */
+      const items = overdueObligationItems(window.__dashboardData?.obligations || ob);
+
       if (toMinor(summary.totalOwed) <= 0) {
         detail.textContent = "All paid up — nothing owed";
+      } else if (items.length) {
+        const first = items[0];
+        const late = first.due ? Math.floor((Date.now() - first.due.getTime()) / 86400000) : null;
+        const what = first.month === first.type ? first.type : `${first.month} ${first.type.toLowerCase()}`;
+        const lateBit = late && late > 0 ? ` · ${late} ${late === 1 ? "day" : "days"} late` : "";
+        detail.textContent = items.length === 1
+          ? `${what}${lateBit} — tap for detail`
+          : `${what}${lateBit}, +${items.length - 1} more — tap for detail`;
       } else if (toMinor(summary.penaltyAccrued) > 0) {
         detail.textContent = `${formatCurrency(summary.arrears)} to pay + ${formatCurrency(summary.penaltyAccrued)} in late penalties`;
       } else {
@@ -779,6 +795,47 @@ function applyDashboardMonthFilter() {
 
   const scopeLabel = scope === "all" ? String(currentYear) : scope.slice(0, 3);
   setText("totalContributedLabel", `Contributed (${scopeLabel})`);
+
+  /* WHEN DID I LAST PAY — the question this dashboard could not answer.
+     A member wants three things: what I owe, when it is due, and when I last
+     paid. The first two were here; the third was nowhere on the page, so the
+     Contributed tile stated a total with no sense of whether it was recent or
+     months stale. Uses the same rows already in scope; the date is the
+     server's own paidAt, formatted, never computed. */
+  /* DELIBERATELY NOT SCOPED BY THE FILTER.
+     "When did I last pay" is a fact about today, not about February. Scoping it
+     produced "Last paid May 1" under a February filter — truthful (February's
+     contribution WAS settled late, in May) but it reads as a February payment
+     happening in May, which is worse than useless.
+     A future-dated row is also excluded: a payment that has not happened yet
+     cannot be the last one made. */
+  const now = Date.now();
+  const paidRows = data.payments
+    .filter((r) => ["approved", "completed"].includes(String(r.approvalStatus)) && r.paidAt)
+    .map((r) => ({ row: r, when: parseServerDate(r.paidAt) }))
+    .filter((x) => x.when && x.when.getTime() <= now)
+    .sort((a, b) => b.when - a.when);
+
+  const contribDetail = document.querySelector("#totalContributedStat .hero-stat-details");
+  if (contribDetail) {
+    if (paidRows.length) {
+      const top = paidRows[0];
+      const days = Math.floor((now - top.when.getTime()) / 86400000);
+      const ago = days === 0 ? "today" : days === 1 ? "yesterday" : `${days} days ago`;
+      contribDetail.textContent =
+        `Last paid ${formatDate(top.when)} (${ago}) · ${formatCurrency(top.row.amountPaid)}`;
+    } else {
+      contribDetail.textContent = "No payments recorded yet";
+    }
+  }
+
+  /* THE FILTER SCOPES ONE THING; SAY SO.
+     Contributed and Awaiting Approval are period figures and re-scope above.
+     Arrears, Next Payment, Loans and Borrowing Power are positions as of today
+     — narrowing them by month would invent a figure that never existed. The
+     filter used to move two tiles silently while the rest sat unchanged and
+     unexplained, which reads as the filter being broken. */
+  applyScopeNoteToBalances(scope);
   /* "Pending" READ AS "what I still owe". It does not mean that: it is money
      the member has SUBMITTED that an admin has not yet approved. QA Admin paid
      100 of a 10,000 contribution — the 100 was approved, so Pending was 0 while
@@ -4903,9 +4960,17 @@ function buildArrearsDrilldown(frag, data) {
   });
 
   frag.appendChild(ddTotal("Total owed", formatCurrency(summary.totalOwed || "0.00")));
-  frag.appendChild(ddActions([
-    ["Full breakdown & pay", () => { closeHeroDrilldown(); openArrearsModalGuarded(); }, "btn btn-accent"],
-  ]));
+
+  /* PAY IS THE POINT. A member reading what they owe wants to clear it, so the
+     primary action pays the oldest debt directly rather than only offering a
+     table to look at. The secondary route keeps the full modal with its penalty
+     derivations for anyone who wants to check the arithmetic first. */
+  const actions = [];
+  if (nextPaymentAction.kind !== "none") {
+    actions.push(["Pay now", () => { closeHeroDrilldown(); handleNextPaymentActivate(); }, "btn btn-accent"]);
+  }
+  actions.push(["See full breakdown", () => { closeHeroDrilldown(); openArrearsModalGuarded(); }, "btn btn-secondary"]);
+  frag.appendChild(ddActions(actions));
 }
 
 /** What falls due next, so "Next Payment" is not a single unexplained figure. */
@@ -5169,6 +5234,10 @@ function setupHeroDrilldowns() {
       openHeroDrilldown(statId);
     });
   });
+
+  // The visible "there is more here" cue. Without it the drill-downs were
+  // undiscoverable on touch, where cursor:pointer does not exist.
+  markDrillableCards();
 }
 
 /**
@@ -5220,4 +5289,65 @@ function renderGuarantorFields(policy) {
   if (nameField) nameField.required = min >= 1;
   const name2 = document.getElementById("loanGuarantor2Name");
   if (name2) name2.required = min >= 2;
+}
+
+/**
+ * Mark which hero tiles the month filter does NOT re-scope.
+ *
+ * Contributed and Awaiting Approval are period figures and move with the
+ * filter. Arrears, Next Payment, Loans and Borrowing Power are positions as of
+ * today: narrowing "what I owe" to January would invent a historical balance
+ * the group never recorded. The filter previously moved two tiles in silence
+ * while the rest sat unchanged and unexplained, which reads as a broken filter
+ * rather than a deliberate distinction.
+ *
+ * @param {string} scope month name, or "all"
+ */
+function applyScopeNoteToBalances(scope) {
+  /* SAID ONCE, BESIDE THE FILTER — not repeated on every tile.
+     The first version put this sentence on all four balance cards, which put
+     the same words on screen four times in one glance: that is noise, and it
+     buried the figures it was meant to qualify. One line under the control
+     that causes the behaviour is where it belongs. */
+  // AFTER the filter pill, not inside it — .hero-month-filter is an
+  // inline-flex pill, so a paragraph appended into it would land between the
+  // label and the select and break the control.
+  const pill = document.getElementById("dashboardMonthFilter")?.closest(".hero-month-filter");
+  if (!pill || !pill.parentElement) return;
+
+  let el = pill.parentElement.querySelector(":scope > .hero-scope-note");
+  if (scope === "all") {
+    if (el) el.remove();
+    return;
+  }
+  if (!el) {
+    el = document.createElement("p");
+    el.className = "hero-scope-note";
+    pill.insertAdjacentElement("afterend", el);
+  }
+  el.textContent = `Showing ${scope} contributions. What you owe, your next payment `
+    + "and your loans are always today's position.";
+}
+
+/**
+ * Give every drillable hero tile a VISIBLE affordance.
+ *
+ * The tiles have been tappable since the drill-downs shipped, but the only cue
+ * was `cursor: pointer` — which does not exist on a touch screen. On a phone
+ * the breakdown was therefore invisible: present, working, and undiscoverable.
+ * That is what "the arrears card is not showing the breakdown" actually was.
+ *
+ * A chevron is added once per card and flipped by the aria-expanded state the
+ * drill-down already maintains, so it can never disagree with the panel.
+ */
+function markDrillableCards() {
+  Object.keys(HERO_DRILLDOWNS).forEach((id) => {
+    const card = document.getElementById(id);
+    if (!card || card.querySelector(".hero-drill-cue")) return;
+    const cue = document.createElement("span");
+    cue.className = "hero-drill-cue";
+    cue.setAttribute("aria-hidden", "true");   // the card's own role/label carries the meaning
+    cue.textContent = "▾";
+    card.appendChild(cue);
+  });
 }
