@@ -496,7 +496,12 @@ const LOCAL_BODY_ATTR = "data-spa-page-body-el";
  */
 const SHARED_BODY_CHROME_SELECTOR =
     "#mainContent, #sidebar, #sidebarOverlay, .mobile-nav, #toastContainer, " +
-    ".top-nav, #mobileMenuOverlay, #mobileMenu";
+    ".top-nav, #mobileMenuOverlay, #mobileMenu, .bn-info-panel";
+    /* .bn-info-panel is SHARED, not page-local. card_info.js creates ONE panel
+       for the whole app and appends it to <body>, reusing it for every "i"
+       toggle on every page — exactly like #toastContainer above. It was being
+       swept away on each navigation, leaving card_info holding a detached node
+       and every info toggle silently dead until a hard refresh. */
 
 /**
  * @param {Element} el A direct child of <body> (in either the live document

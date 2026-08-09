@@ -75,7 +75,18 @@ const GAP = 8;
 const MARGIN = 8;
 
 function ensurePanel() {
-  if (panel) return panel;
+  /* `panel` being non-null is NOT proof it is still on the page.
+     The panel is appended to <body>, and the SPA router's body-level sync
+     (spa-router.js::swapLocalBodyElements) removes every direct child of
+     <body> that is not shared chrome — which included this one. So after any
+     in-app navigation the cached node was DETACHED: ensurePanel() handed it
+     back, the toggle set aria-expanded="true", and nothing appeared. The panel
+     only returned after a hard refresh, which re-ran this module and reset the
+     cache. That is exactly the reported symptom.
+     `isConnected` is the check that makes this self-healing whatever any
+     future code does to the DOM; the router has also been told to leave the
+     panel alone, so in practice it now survives. */
+  if (panel && panel.isConnected) return panel;
   panel = document.createElement("div");
   panel.className = "bn-info-panel";
   panel.setAttribute("role", "status");
