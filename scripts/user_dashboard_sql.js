@@ -534,6 +534,12 @@ async function safeGet(action, params) {
 // to a genuinely empty/zero account (see FIX 2).
 let fetchFailureWarned = false;
 
+/** Last loans.eligibility payload, for the Borrowing Power drill-down. */
+let lastEligibility = null;
+
+/** Which hero card's drill-down is currently open, or null. */
+let openDrilldown = null;
+
 /**
  * Show a single, page-load-scoped toast the first time any dashboard
  * section fails to load. Subsequent failures in the same load are silent
@@ -1905,6 +1911,10 @@ async function renderBorrowingPower(groupId) {
 
   const eligible = data.eligible === true;
   const reasons = Array.isArray(data.reasons) ? data.reasons : [];
+  // Kept so the Borrowing Power drill-down can explain the answer without
+  // asking the server the same question a second time.
+  lastEligibility = data;
+  renderGuarantorFields(data.guarantors);
 
   /* THE QUICK ACTION FOLLOWS THE SAME ANSWER.
      The server already refuses an over-limit request (409 from
@@ -2525,6 +2535,8 @@ function openArrearsModal() {
   const table = document.createElement("table");
   table.className = "table";
   const thead = document.createElement("thead");
+  // Arrears and Late penalty are money; makeRow now aligns them to match the
+  // cells below, which makeCell() right-aligns.
   thead.appendChild(makeRow(["Type", "Due", "Arrears", "Late penalty", "Action"], "th"));
   table.appendChild(thead);
 
@@ -2813,30 +2825,15 @@ function wireStaticHandlers() {
   // because its nested badge is itself a button — button-in-button is
   // invalid HTML). Guard against double-firing when Enter/Space is
   // pressed while focus is on the nested badge button.
-  // J13: the Loans card now opens the repayment modal in place rather than
-  // navigating to loan_payments.html. That page is still the full loan history;
-  // this is the "pay it" shortcut the owner asked for.
-  const activeLoansStat = document.getElementById("activeLoansStat");
-  activeLoansStat?.addEventListener("keydown", (e) => {
-    if ((e.key === "Enter" || e.key === " ") && e.target === activeLoansStat) {
-      e.preventDefault();
-      openLoanRepayModal();
-    }
-  });
-  activeLoansStat?.addEventListener("click", (e) => {
-    // Let the nested "i" popover toggle and any inner button do their own job.
-    if (e.target.closest("button") && e.target !== activeLoansStat) return;
-    openLoanRepayModal();
-  });
-
-  // Arrears modal (tapping/clicking the amount opens the full arrears modal —
-  // unchanged). The popover toggle below is scoped to the rest of the card so
-  // it doesn't fight with this click.
-  const totalArrears = document.getElementById("totalArrears");
-  if (totalArrears) {
-    totalArrears.style.cursor = "pointer";
-    totalArrears.addEventListener("click", () => openArrearsModalGuarded());
-  }
+  /* The Loans and Arrears tiles used to fire their modals straight from a tap.
+     They now open their drill-down first (setupHeroDrilldowns below), and the
+     modal is a button INSIDE that panel — "Make a repayment" and "Full
+     breakdown & pay" respectively. Nothing is lost: both modals are still one
+     tap away, and every hero tile now behaves the same way instead of six
+     tiles behaving six different ways. Two handlers were removed here rather
+     than left in place, because a card carrying both would fire the modal AND
+     the panel from a single tap. */
+  setupHeroDrilldowns();
 
   // Hero-stat popovers: hover/focus-within (CSS) already covers mouse and
   // keyboard; the click-toggle below is the touch fallback (no :hover there).
@@ -2913,19 +2910,11 @@ function wireStaticHandlers() {
   /* Next Payment card → pay it, without leaving the dashboard (J13).
      The dismiss badge lives INSIDE this card and has its own handler, so
      clicks originating there must not also fire a payment. */
-  const nextPaymentStatEl = document.getElementById("nextPaymentStat");
-  if (nextPaymentStatEl) {
-    nextPaymentStatEl.addEventListener("click", (e) => {
-      if (e.target.closest("#nextPaymentBadge")) return;
-      handleNextPaymentActivate();
-    });
-    nextPaymentStatEl.addEventListener("keydown", (e) => {
-      if (e.key !== "Enter" && e.key !== " ") return;
-      if (e.target.closest("#nextPaymentBadge")) return;
-      e.preventDefault(); // Space would otherwise scroll the page
-      handleNextPaymentActivate();
-    });
-  }
+  /* Next Payment likewise opens its drill-down first — which shows everything
+     falling due in the next 60 days, not just the one figure — and carries
+     "Pay now" inside the panel when there is genuinely something to pay.
+     Its old direct handlers were removed for the same reason as the two above:
+     leaving them would fire the payment flow and the panel from one tap. */
 
   /* The member-initiated loan-request flow. (The comment that used to sit
      here said no such flow existed anywhere in the app — that was true when
@@ -3492,11 +3481,21 @@ function makeRow(values, tag) {
   const tr = document.createElement("tr");
   for (const value of values) {
     const cell = document.createElement(tag);
+    // Same set the cells use, so a header and its column always agree.
+    if (MODAL_MONEY_LABELS.has(value)) {
+      cell.className = "cell-right cell-nowrap";
+    }
     cell.textContent = value;
     tr.appendChild(cell);
   }
   return tr;
 }
+
+/**
+ * Modal table columns holding a figure. "Due" and "Paid" are excluded
+ * deliberately — in these tables they are DATES, not amounts.
+ */
+const MODAL_MONEY_LABELS = new Set(["Amount", "Arrears", "Late penalty"]);
 
 /**
  * A td with a data-label, built with textContent.
@@ -3507,6 +3506,12 @@ function makeRow(values, tag) {
 function makeCell(value, label) {
   const td = document.createElement("td");
   td.setAttribute("data-label", label);
+  // Money columns line up on their decimals, same as every other table in the
+  // app. This helper applied no alignment, so the arrears and upcoming-payment
+  // modals rendered their figures left-aligned against right-aligned headers.
+  if (MODAL_MONEY_LABELS.has(label)) {
+    td.className = "cell-right cell-nowrap";
+  }
   td.textContent = value;
   return td;
 }
@@ -4302,11 +4307,22 @@ async function handleLoanSubmit(event) {
   if (submitBtn) submitBtn.disabled = true;
 
   try {
+    const gv = (id) => (document.getElementById(id)?.value || "").trim();
+
     await apiPost("loans.request", {
       groupId,
       principalAmount,
       repaymentPeriod: Number(repaymentPeriod),
       purpose,
+      // Sent always; the server ignores empty ones and enforces the group's own
+      // policy. Client-side "is this required" is UX only — see
+      // renderGuarantorFields().
+      guarantorName: gv("loanGuarantorName"),
+      guarantorPhone: gv("loanGuarantorPhone"),
+      guarantorRelationship: gv("loanGuarantorRelationship"),
+      guarantor2Name: gv("loanGuarantor2Name"),
+      guarantor2Phone: gv("loanGuarantor2Phone"),
+      guarantor2Relationship: gv("loanGuarantor2Relationship"),
       // The chosen purpose IS the loan's type — sent as its own field so the
       // server can store it on loans.loanType and lending can be reported by
       // type. The server re-validates it against its own allowlist.
@@ -4722,4 +4738,486 @@ async function submitLoanRepayment() {
 function closeLoanRepayModal() {
   document.getElementById("loanRepayModal")?.classList.add("hidden");
   loanRepayChoices = [];
+}
+
+/* ── Hero card drill-downs ───────────────────────────────────────────────────
+   Tapping a hero tile opens a full-width panel below the grid breaking that
+   figure down into the rows behind it: which months the arrears are for, what
+   each one fell due, how late it is, and what penalty it carries.
+
+   NOTHING here re-derives money. Every figure is a server string taken from the
+   payload already cached in window.__dashboardData, and the only arithmetic is
+   toMinor() comparisons choosing which branch of wording to show — the same
+   rule the rest of this file follows.
+
+   Each card's existing action is preserved as a BUTTON inside its panel rather
+   than dropped: the Loans tile still reaches the repayment modal, Next Payment
+   still pays, Contributed still opens the full payment list, and Arrears still
+   opens the detailed modal with its penalty derivations. The tap that used to
+   fire those directly now shows the breakdown first, which is what makes every
+   tile behave the same way instead of six different ways.
+──────────────────────────────────────────────────────────────────────────── */
+
+/** Title + builder for each drillable hero card, keyed by its card element id. */
+const HERO_DRILLDOWNS = {
+  totalArrearsStat: { title: "What your arrears are made of", build: buildArrearsDrilldown },
+  nextPaymentStat: { title: "What is coming up", build: buildNextPaymentDrilldown },
+  activeLoansStat: { title: "Your loans", build: buildLoansDrilldown },
+  pendingPaymentsStat: { title: "Waiting for approval", build: buildPendingDrilldown },
+  totalContributedStat: { title: "What you have contributed", build: buildContributedDrilldown },
+  borrowingPowerStat: { title: "Your borrowing power", build: buildBorrowingDrilldown },
+};
+
+/**
+ * One breakdown row: what it is, a line of context, and the amount.
+ * @param {string} label
+ * @param {string} sub context line ("" to omit)
+ * @param {string} amount already-formatted money, or "" to omit
+ * @param {"late"|"ok"|""} tone applied to the context line, never alone —
+ *        the wording always states the status too
+ * @param {boolean} owed colours the amount as money still owed
+ * @return {HTMLElement}
+ */
+function ddRow(label, sub, amount, tone, owed) {
+  const row = document.createElement("div");
+  row.className = "dd-row";
+
+  const what = document.createElement("div");
+  what.className = "dd-what";
+  const l = document.createElement("div");
+  l.className = "dd-label";
+  l.textContent = label;
+  what.appendChild(l);
+  if (sub) {
+    const s = document.createElement("div");
+    s.className = "dd-sub" + (tone === "late" ? " is-late" : tone === "ok" ? " is-ok" : "");
+    s.textContent = sub;
+    what.appendChild(s);
+  }
+  row.appendChild(what);
+
+  if (amount) {
+    const a = document.createElement("div");
+    a.className = "dd-amt" + (owed ? " is-owed" : "");
+    a.textContent = amount;
+    row.appendChild(a);
+  }
+  return row;
+}
+
+/**
+ * The bold summing line at the foot of a panel.
+ * @param {string} label
+ * @param {string} value already-formatted
+ * @return {HTMLElement}
+ */
+function ddTotal(label, value) {
+  const t = document.createElement("div");
+  t.className = "dd-total";
+  const l = document.createElement("span");
+  l.textContent = label;
+  const v = document.createElement("span");
+  v.className = "dd-total-value";
+  v.textContent = value;
+  t.append(l, v);
+  return t;
+}
+
+/**
+ * @param {string} text
+ * @return {HTMLElement}
+ */
+function ddEmpty(text) {
+  const p = document.createElement("p");
+  p.className = "dd-empty";
+  p.textContent = text;
+  return p;
+}
+
+/**
+ * A row of buttons at the foot of a panel.
+ * @param {Array<[string, Function, string]>} actions [label, handler, className]
+ * @return {HTMLElement}
+ */
+function ddActions(actions) {
+  const wrap = document.createElement("div");
+  wrap.className = "dd-actions";
+  actions.forEach(([label, handler, cls]) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = cls || "btn btn-secondary";
+    b.textContent = label;
+    b.addEventListener("click", handler);
+    wrap.appendChild(b);
+  });
+  return wrap;
+}
+
+/**
+ * "How many days late", from a due date the server sent.
+ * @param {Date|null} due
+ * @return {number|null}
+ */
+function ddDaysLate(due) {
+  if (!due || Number.isNaN(due.getTime())) return null;
+  const days = Math.floor((Date.now() - due.getTime()) / 86400000);
+  return days > 0 ? days : 0;
+}
+
+/** THE headline drill-down: exactly which obligations the arrears are for. */
+function buildArrearsDrilldown(frag, data) {
+  const items = overdueObligationItems(data.obligations);
+  const summary = data.obligationsSummary || {};
+
+  if (!items.length) {
+    frag.appendChild(ddEmpty("You have no arrears — everything due so far is paid."));
+    return;
+  }
+
+  items.forEach((it) => {
+    const late = ddDaysLate(it.due);
+    const bits = [];
+    if (it.due) bits.push(`Due ${formatDate(it.due)}`);
+    if (late !== null && late > 0) bits.push(`${late} ${late === 1 ? "day" : "days"} late`);
+    frag.appendChild(ddRow(
+      it.month === it.type ? it.type : `${it.type} — ${it.month}`,
+      bits.join(" · "),
+      formatCurrency(it.amountStr),
+      late ? "late" : "",
+      true
+    ));
+
+    // The penalty is a SEPARATE debt from the contribution, so it gets its own
+    // line with the server's own derivation rather than being folded into the
+    // figure above and left unexplained.
+    const pen = it.penalty;
+    if (pen && toMinor(pen.amountOutstanding) > 0) {
+      frag.appendChild(ddRow(
+        "↳ Late penalty",
+        penaltyDerivationText(pen) || "Charged for paying after the due date",
+        formatCurrency(pen.amountOutstanding),
+        "late",
+        true
+      ));
+    }
+  });
+
+  frag.appendChild(ddTotal("Total owed", formatCurrency(summary.totalOwed || "0.00")));
+  frag.appendChild(ddActions([
+    ["Full breakdown & pay", () => { closeHeroDrilldown(); openArrearsModalGuarded(); }, "btn btn-accent"],
+  ]));
+}
+
+/** What falls due next, so "Next Payment" is not a single unexplained figure. */
+function buildNextPaymentDrilldown(frag, data) {
+  // 60 days: far enough to show next month's contribution alongside this one.
+  const items = upcomingObligationItems(data.obligations, 60);
+
+  if (!items.length) {
+    frag.appendChild(ddEmpty("Nothing falls due in the next 60 days."));
+    return;
+  }
+
+  items.forEach((it) => {
+    // `days` and `overdue` come from upcomingObligationItems(), which measures
+    // against startOfToday() — recomputing from Date.now() here would put the
+    // two a few hours apart and let a row read "due today" while the card above
+    // called it overdue.
+    const due = formatDate(it.due);
+    const when = it.overdue ? `${due} · overdue`
+      : it.days === 0 ? `${due} · due today`
+        : `${due} · in ${it.days} ${it.days === 1 ? "day" : "days"}`;
+    frag.appendChild(ddRow(
+      it.month === it.type ? it.type : `${it.type} — ${it.month}`,
+      when,
+      formatCurrency(it.amountStr),
+      it.overdue ? "late" : "",
+      true
+    ));
+  });
+
+  if (nextPaymentAction.kind !== "none") {
+    frag.appendChild(ddActions([
+      ["Pay now", () => { closeHeroDrilldown(); handleNextPaymentActivate(); }, "btn btn-accent"],
+    ]));
+  }
+}
+
+/** Each loan with its balance — the count on the tile is not the whole story. */
+function buildLoansDrilldown(frag, data) {
+  const loans = Array.isArray(data.loans) ? data.loans : [];
+  const active = loans.filter((l) => isActiveLoan(l.status));
+
+  if (!active.length) {
+    frag.appendChild(ddEmpty("You have no loans to repay."));
+  } else {
+    active.forEach((l) => {
+      const ref = l.loanNumber || `#${String(l.loanId || "").substring(0, 8).toUpperCase()}`;
+      const bits = [];
+      if (l.dueDate) bits.push(`Due ${formatDate(parseServerDate(l.dueDate))}`);
+      if (l.amountRepaid != null) bits.push(`${formatCurrency(l.amountRepaid)} repaid so far`);
+      frag.appendChild(ddRow(
+        `Loan ${ref}`,
+        bits.join(" · "),
+        formatCurrency(l.remainingBalance),
+        "",
+        toMinor(l.remainingBalance) > 0
+      ));
+    });
+    frag.appendChild(ddActions([
+      ["Make a repayment", () => { closeHeroDrilldown(); openLoanRepayModal(); }, "btn btn-accent"],
+    ]));
+  }
+
+  // Settled loans are part of the answer to "what are my loans" — they are the
+  // proof a debt is finished, which is exactly what a member wants to see.
+  const settled = loans.filter((l) => !isActiveLoan(l.status) && String(l.status) !== "pending"
+    && String(l.status) !== "rejected");
+  if (settled.length) {
+    const note = document.createElement("p");
+    note.className = "dd-note";
+    note.textContent = `${settled.length} fully repaid ${settled.length === 1 ? "loan" : "loans"} not shown above.`;
+    frag.appendChild(note);
+  }
+}
+
+/** The individual payments sitting unverified behind the "Awaiting" count. */
+function buildPendingDrilldown(frag, data) {
+  const pending = (Array.isArray(data.payments) ? data.payments : [])
+    .filter((p) => String(p.approvalStatus) === "pending");
+
+  if (!pending.length) {
+    frag.appendChild(ddEmpty("Nothing is waiting — every payment you have made is verified."));
+    return;
+  }
+
+  pending.forEach((p) => {
+    const type = PAYMENT_TYPE_LABELS[p.paymentType] || String(p.paymentType);
+    const when = p.paidAt ? `Submitted ${formatDate(parseServerDate(p.paidAt))}` : "Awaiting verification";
+    frag.appendChild(ddRow(
+      p.month ? `${type} — ${p.month}` : type,
+      `${when} · not counted until an admin approves it`,
+      formatCurrency(p.amountPaid),
+      "",
+      false
+    ));
+  });
+}
+
+/** Contributions split by what they were FOR, not one undifferentiated total. */
+function buildContributedDrilldown(frag, data) {
+  const approved = (Array.isArray(data.payments) ? data.payments : [])
+    .filter((p) => ["approved", "completed"].includes(String(p.approvalStatus)));
+
+  if (!approved.length) {
+    frag.appendChild(ddEmpty("No approved contributions yet for the period shown."));
+    return;
+  }
+
+  // Group by type. Minor units throughout, formatted once at the end.
+  const byType = new Map();
+  approved.forEach((p) => {
+    const key = PAYMENT_TYPE_LABELS[p.paymentType] || String(p.paymentType);
+    const cur = byType.get(key) || { minor: 0, count: 0 };
+    cur.minor += toMinor(p.amountPaid);
+    cur.count += 1;
+    byType.set(key, cur);
+  });
+
+  let totalMinor = 0;
+  [...byType.entries()].forEach(([label, v]) => {
+    totalMinor += v.minor;
+    frag.appendChild(ddRow(
+      label,
+      `${v.count} ${v.count === 1 ? "payment" : "payments"}`,
+      formatCurrency(fromMinor(v.minor)),
+      "ok",
+      false
+    ));
+  });
+
+  frag.appendChild(ddTotal("Total contributed", formatCurrency(fromMinor(totalMinor))));
+  frag.appendChild(ddActions([
+    ["See every payment", () => { closeHeroDrilldown(); showAllPaymentsModal(); }, "btn btn-secondary"],
+  ]));
+}
+
+/** Why the borrowing limit is what it is — never a bare "not eligible". */
+function buildBorrowingDrilldown(frag) {
+  const e = lastEligibility;
+  if (!e) {
+    frag.appendChild(ddEmpty("We could not check your borrowing power just now. Please refresh."));
+    return;
+  }
+
+  const eligible = e.eligible === true;
+  const hasCap = e.maxLoanAmount !== null && e.maxLoanAmount !== undefined;
+  // The cap is only shown when it is actually available to borrow. Printing
+  // "MWK 100,000.00" beside "You cannot request a loan right now" states two
+  // opposite things in one row — the group's ceiling is not this member's
+  // borrowing power while something is blocking them.
+  frag.appendChild(ddRow(
+    eligible ? "You can request a loan" : "You cannot request a loan right now",
+    eligible ? "" : "The group's limit is not available to you until the reasons below are cleared",
+    eligible ? (hasCap ? formatCurrency(e.maxLoanAmount) : "No fixed limit") : "",
+    eligible ? "ok" : "late",
+    false
+  ));
+
+  const reasons = Array.isArray(e.reasons) ? e.reasons : [];
+  reasons.forEach((r) => frag.appendChild(ddRow("↳ " + r, "", "", "late", false)));
+
+  if (e.minRepaymentMonths != null && e.maxRepaymentMonths != null) {
+    frag.appendChild(ddRow(
+      "Repayment term",
+      "How long you would have to repay",
+      `${e.minRepaymentMonths}–${e.maxRepaymentMonths} months`,
+      "",
+      false
+    ));
+  }
+
+  if (eligible) {
+    frag.appendChild(ddActions([
+      ["Request a loan", () => { closeHeroDrilldown(); document.getElementById("requestLoanBtn")?.click(); }, "btn btn-accent"],
+    ]));
+  }
+}
+
+/** Close the panel and clear the marker on whichever tile opened it. */
+function closeHeroDrilldown() {
+  const panel = document.getElementById("heroDrilldown");
+  if (panel) panel.hidden = true;
+  if (openDrilldown) {
+    document.getElementById(openDrilldown)?.setAttribute("aria-expanded", "false");
+    openDrilldown = null;
+  }
+}
+
+/**
+ * Open (or toggle shut) the drill-down for one hero card.
+ * @param {string} statId the card element's id
+ */
+function openHeroDrilldown(statId) {
+  const spec = HERO_DRILLDOWNS[statId];
+  const panel = document.getElementById("heroDrilldown");
+  const titleEl = document.getElementById("heroDrilldownTitle");
+  const bodyEl = document.getElementById("heroDrilldownBody");
+  if (!spec || !panel || !bodyEl || !titleEl) return;
+
+  // Tapping the open card again closes it.
+  if (openDrilldown === statId) {
+    closeHeroDrilldown();
+    return;
+  }
+
+  closeHeroDrilldown();
+
+  const data = window.__dashboardData;
+  bodyEl.replaceChildren();
+  titleEl.textContent = spec.title;
+
+  if (!data) {
+    bodyEl.appendChild(ddEmpty("Still loading your figures — try again in a moment."));
+  } else {
+    const frag = document.createDocumentFragment();
+    try {
+      spec.build(frag, data);
+    } catch (err) {
+      // One panel must never take the dashboard down with it.
+      frag.replaceChildren();
+      frag.appendChild(ddEmpty("We could not build this breakdown just now."));
+    }
+    bodyEl.appendChild(frag);
+  }
+
+  panel.hidden = false;
+  openDrilldown = statId;
+  document.getElementById(statId)?.setAttribute("aria-expanded", "true");
+
+  // Bring it into view on a phone, where the panel opens below the fold.
+  panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
+}
+
+/** Wire every drillable hero card. Called once, from setupEventListeners(). */
+function setupHeroDrilldowns() {
+  document.getElementById("heroDrilldownClose")
+    ?.addEventListener("click", closeHeroDrilldown);
+
+  Object.keys(HERO_DRILLDOWNS).forEach((statId) => {
+    const el = document.getElementById(statId);
+    if (!el) return;
+
+    el.setAttribute("aria-expanded", "false");
+    el.setAttribute("aria-controls", "heroDrilldown");
+    if (!el.hasAttribute("role") && el.tagName !== "BUTTON" && el.tagName !== "A") {
+      el.setAttribute("role", "button");
+    }
+    el.classList.add("clickable");
+
+    el.addEventListener("click", (e) => {
+      // The nested "i" toggle and the dismiss badges own their own clicks.
+      if (e.target.closest(".bn-info-toggle")) return;
+      if (e.target.closest(".hero-stat-badge")) return;
+      openHeroDrilldown(statId);
+    });
+
+    el.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter" && e.key !== " ") return;
+      if (e.target !== el) return;
+      e.preventDefault(); // Space would scroll the page
+      openHeroDrilldown(statId);
+    });
+  });
+}
+
+/**
+ * Show the guarantor fields only when this group actually uses them, and only
+ * as many as it allows.
+ *
+ * Most groups do not require a guarantor (the owner's rule: "not all groups
+ * need a guarantor"), and an unexplained empty field invites a member to think
+ * something is missing. The policy comes from loans.eligibility, which reads
+ * the SAME loan_guarantor_policy() the server's refusal uses — so the form can
+ * never ask for something the server would reject, or omit something it demands.
+ *
+ * This is presentation only. The server re-checks every request.
+ *
+ * @param {{required:boolean, min:number, max:number}|undefined} policy
+ */
+function renderGuarantorFields(policy) {
+  const section = document.getElementById("loanGuarantorSection");
+  const heading = document.getElementById("loanGuarantorHeading");
+  const hint = document.getElementById("loanGuarantorHint");
+  const second = document.getElementById("loanGuarantor2Fields");
+  if (!section) return;
+
+  // Shown only when this group REQUIRES a guarantor. No policy (older server,
+  // or the read failed) hides it too: guessing would either ask for something
+  // unnecessary or imply something optional is mandatory.
+  if (!policy || policy.required !== true) {
+    section.hidden = true;
+    return;
+  }
+
+  section.hidden = false;
+  const min = Number(policy.min) || 0;
+  const max = Number(policy.max) || 1;
+
+  if (heading) {
+    heading.textContent = min > 1 ? `Guarantors (${min} required)` : "Guarantor (required)";
+  }
+  if (hint) {
+    hint.textContent = max > min
+      ? `This group requires ${min}. You may add up to ${max}.`
+      : `This group requires ${min} guarantor${min === 1 ? "" : "s"} on every loan.`;
+  }
+
+  // The second set appears only when the group allows two.
+  if (second) second.hidden = max < 2;
+
+  const nameField = document.getElementById("loanGuarantorName");
+  if (nameField) nameField.required = min >= 1;
+  const name2 = document.getElementById("loanGuarantor2Name");
+  if (name2) name2.required = min >= 2;
 }

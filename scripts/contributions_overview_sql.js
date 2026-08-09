@@ -444,7 +444,13 @@ function moneyCell(label, amount) {
   const td = document.createElement("td");
   td.dataset.label = label;
   td.className = "cell-right cell-nowrap";
-  td.textContent = numberOf(amount).toLocaleString();
+  // Always two decimals: toLocaleString() drops them on a whole number, so a
+  // column mixed "40,000" with "6,533.34" and the decimal points did not line
+  // up — which is the one thing a right-aligned money column is for.
+  td.textContent = numberOf(amount).toLocaleString(undefined, {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
   return td;
 }
 

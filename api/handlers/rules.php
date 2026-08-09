@@ -14,6 +14,10 @@ require_once __DIR__ . '/../lib/http.php';
 require_once __DIR__ . '/../lib/session.php';
 require_once __DIR__ . '/../lib/money.php';
 require_once __DIR__ . '/../../config/database.php';
+// GUARANTOR_HARD_CAP lives with the loan logic that enforces it. Imported rather
+// than re-declared so the settings screen and the loan gate cannot disagree
+// about how many guarantors a loan can actually hold.
+require_once __DIR__ . '/loans.php';
 
 const RULES_SELECT_COLUMNS = 'groupId, '
     . 'seedMoneyAmount, seedMoneyDueDate, seedMoneyRequired, seedMoneyAllowPartialPayment, '
@@ -44,7 +48,12 @@ const RULES_SELECT_COLUMNS = 'groupId, '
     // 0), so a group that has never configured this behaves exactly as
     // before these columns existed.
     . 'loanTermBandEnabled, loanTermBandThreshold, '
-    . 'loanTermBandLowerMaxMonths, loanTermBandUpperMaxMonths';
+    . 'loanTermBandLowerMaxMonths, loanTermBandUpperMaxMonths, '
+    // Guarantors (owner rule, 2026-08-09): OPTIONAL — "not all groups need a
+    // guarantor" — so guarantorsRequired defaults to 0 and no existing group
+    // starts demanding one. A group that DOES require them is capped at 2,
+    // which is also structural: loans carries exactly two guarantor slots.
+    . 'guarantorsRequired, guarantorsMinCount, guarantorsMaxCount';
 
 if (!function_exists('rules_select_row')) {
     function rules_select_row(PDO $pdo, string $groupId): ?array
@@ -747,6 +756,41 @@ if (!function_exists('update_rules')) {
             }
             $updates[] = 'loanTermBandEnabled = :loanTermBandEnabled';
             $params[':loanTermBandEnabled'] = $bool ? 1 : 0;
+        }
+
+        /* GUARANTORS. Optional by default — a group only demands one if it says
+           so. The cap is 2 whether or not they are required, because `loans`
+           physically carries two guarantor slots; validating a larger number
+           would accept data the table cannot hold. */
+        if (array_key_exists('guarantorsRequired', $body)) {
+            $bool = filter_var($body['guarantorsRequired'], FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
+            if ($bool === null) {
+                json_error('guarantorsRequired must be a boolean value.', 422);
+            }
+            $updates[] = 'guarantorsRequired = :guarantorsRequired';
+            $params[':guarantorsRequired'] = $bool ? 1 : 0;
+        }
+
+        if (array_key_exists('guarantorsMinCount', $body)) {
+            $n = rules_nonneg_int($body['guarantorsMinCount'], 'guarantorsMinCount');
+            if ($n < 1 || $n > GUARANTOR_HARD_CAP) {
+                json_error('guarantorsMinCount must be 1 or ' . GUARANTOR_HARD_CAP . '.', 422);
+            }
+            $updates[] = 'guarantorsMinCount = :guarantorsMinCount';
+            $params[':guarantorsMinCount'] = $n;
+        }
+
+        if (array_key_exists('guarantorsMaxCount', $body)) {
+            $n = rules_nonneg_int($body['guarantorsMaxCount'], 'guarantorsMaxCount');
+            if ($n < 1 || $n > GUARANTOR_HARD_CAP) {
+                json_error(
+                    'guarantorsMaxCount must be between 1 and ' . GUARANTOR_HARD_CAP
+                    . ' — a loan can carry at most ' . GUARANTOR_HARD_CAP . ' guarantors.',
+                    422
+                );
+            }
+            $updates[] = 'guarantorsMaxCount = :guarantorsMaxCount';
+            $params[':guarantorsMaxCount'] = $n;
         }
 
         if (array_key_exists('loanTermBandThreshold', $body)) {

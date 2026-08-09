@@ -556,9 +556,15 @@
                 </div>
                 <div>
                   <label class="form-label" for="loanPenaltyTypeInput">Penalty Basis</label>
+                  <!-- Fixed only. The owner confirmed (2026-08-09) that
+                       percentage-based penalties are not needed, so the option
+                       is no longer offered — it was the one thing blocking J2,
+                       and an unused choice on a money rule is a way to
+                       misconfigure a group by accident.
+                       The server still UNDERSTANDS 'percentage' so no existing
+                       group can break; it simply cannot be selected here. -->
                   <select id="loanPenaltyTypeInput" class="form-select">
-                    <option value="fixed">Fixed amount</option>
-                    <option value="percentage">Percentage of overdue amount</option>
+                    <option value="fixed">Fixed amount per period</option>
                   </select>
                 </div>
               </div>
@@ -609,9 +615,9 @@
                 </div>
                 <div>
                   <label class="form-label" for="contributionPenaltyTypeInput">Penalty Basis</label>
+                  <!-- Fixed only — see the loan penalty basis above. -->
                   <select id="contributionPenaltyTypeInput" class="form-select">
-                    <option value="fixed">Fixed amount</option>
-                    <option value="percentage">Percentage of full obligation</option>
+                    <option value="fixed">Fixed amount per period</option>
                   </select>
                 </div>
               </div>

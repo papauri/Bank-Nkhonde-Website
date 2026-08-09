@@ -43,6 +43,9 @@ import {
   downloadExport,
 } from "./api.js";
 import { makeStatClickable, scrollToId } from "./ui.js";
+// The exit panels show money, and a bare "100000.00" is not a figure anyone
+// should be asked to authorise a payout against.
+import { formatCurrency } from "./utils_financial.js";
 
 // ── Global state ────────────────────────────────────────────────────────────
 let currentUser = null;
@@ -84,6 +87,9 @@ if (!window.__bnSpa) {
 
 // ── Event listeners ─────────────────────────────────────────────────────────
 function setupEventListeners() {
+  // Termination / death, and the estate settlement that follows a death.
+  setupMemberExit();
+
   // Headline tiles now take you to the detail they summarise.
   makeStatClickable("totalMembers", {onClick: scrollToId("membersList"), label: "Show all members"});
   makeStatClickable("activeMembers", {onClick: scrollToId("membersList"), label: "Show the members list"});
@@ -348,7 +354,23 @@ function createMemberRow(member) {
   // Status
   const statusCell = el("td");
   statusCell.dataset.label = "Status";
-  statusCell.textContent = member.status || "N/A";
+  // A member who has LEFT is not an ordinary member with an unusual status —
+  // say so in words, so an admin cannot read "terminated" as a passing state.
+  const exited = ["terminated", "deceased"].includes(String(member.status));
+  if (exited) {
+    const badge = el("span", "exit-badge");
+    badge.textContent = member.status === "deceased" ? "Deceased" : "Terminated";
+    statusCell.appendChild(badge);
+    if (member.exitSettledAt) {
+      const paid = el("div");
+      paid.style.cssText = "font-size: var(--bn-text-xs); color: var(--bn-gray); margin-top: 3px;";
+      paid.textContent = "Estate settled";
+      statusCell.appendChild(paid);
+    }
+    row.classList.add("member-exited");
+  } else {
+    statusCell.textContent = member.status || "N/A";
+  }
   row.appendChild(statusCell);
 
   // Actions — only the writes the SQL backend actually supports.
@@ -373,6 +395,25 @@ function createMemberRow(member) {
     removeBtn.style.color = "var(--bn-danger)";
     removeBtn.addEventListener("click", () => openDeleteMemberModal(member));
     actions.appendChild(removeBtn);
+
+    /* EXIT — termination or death. Offered only to a senior admin, because the
+       server refuses anyone else; showing it to an admin or treasurer would be
+       offering a button that always fails. A deceased member whose estate is
+       unsettled gets the settle action instead, so the second step cannot be
+       forgotten. */
+    if (selectedGroupRole() === "senior_admin") {
+      if (member.status === "deceased" && !member.exitSettledAt) {
+        const settleBtn = el("button", "btn btn-accent btn-sm");
+        settleBtn.textContent = "Settle estate";
+        settleBtn.addEventListener("click", () => openSettleEstateModal(member));
+        actions.appendChild(settleBtn);
+      } else if (!exited) {
+        const exitBtn = el("button", "btn btn-ghost btn-sm");
+        exitBtn.textContent = "Record exit";
+        exitBtn.addEventListener("click", () => openMemberExitModal(member));
+        actions.appendChild(exitBtn);
+      }
+    }
   }
   actionsCell.appendChild(actions);
   row.appendChild(actionsCell);
@@ -878,4 +919,284 @@ function showToast(message, type = "info") {
     toast.classList.remove("show");
     setTimeout(() => toast.remove(), 300);
   }, 5000);
+}
+
+/* ── Member exit: termination and death ──────────────────────────────────────
+   Two deliberately separate steps, mirroring the API:
+
+     lifecycle.exit    — records WHAT HAPPENED. Moves no money.
+     lifecycle.settle  — pays a DECEASED member's estate and removes that money
+                         from the group. Deceased only; a terminated member is
+                         paid by the cycle-end share-out, where the admin sets
+                         the final figure.
+
+   Every figure shown here is a formatted string from lifecycle.preview. This
+   file computes no money — it only chooses which of the server's own numbers to
+   display for the reason the admin has picked.
+
+   The server gates all three endpoints to senior_admin. Any role check here is
+   UX (do not offer what will be refused), never the gate.
+──────────────────────────────────────────────────────────────────────────── */
+
+/** The member the exit/settle modals are currently acting on. */
+let exitTarget = null;
+/** Last lifecycle.preview payload, so switching reason needs no new request. */
+let exitPreview = null;
+
+/**
+ * One labelled line in the consequence panel.
+ * @param {string} label
+ * @param {string} value already formatted by the server
+ * @param {"out"|"total"|""} tone
+ * @return {HTMLElement}
+ */
+function exitLine(label, value, tone) {
+  const row = el("div", "exit-line");
+  const l = el("span", "exit-line-label");
+  l.textContent = label;
+  const v = el("span", "exit-line-value" + (tone === "out" ? " is-out" : tone === "total" ? " is-total" : ""));
+  // The server sends a bare money string ("100000.00"). Formatted here so the
+  // admin authorising a payout reads MWK 100,000.00, not a raw decimal.
+  v.textContent = formatCurrency(value);
+  row.append(l, v);
+  return row;
+}
+
+/**
+ * Redraw the consequence panel for whichever reason is selected. Reads only the
+ * cached preview, so changing the reason costs no request.
+ */
+function renderExitConsequence() {
+  const host = document.getElementById("exitConsequence");
+  const reasonEl = document.getElementById("exitReason");
+  const paidToGroup = document.getElementById("exitPaidToGroup");
+  if (!host || !reasonEl) return;
+
+  const reason = reasonEl.value;
+  // "Paid to" only means anything when someone else receives the money.
+  if (paidToGroup) paidToGroup.hidden = reason !== "deceased";
+
+  host.replaceChildren();
+  if (!exitPreview) {
+    const p = el("p", "exit-note");
+    p.textContent = "Checking what this member is owed…";
+    host.appendChild(p);
+    return;
+  }
+
+  const ent = exitPreview.entitlement || {};
+  const loan = exitPreview.outstandingLoan || {};
+
+  if (reason === "deceased") {
+    const d = exitPreview.ifDeceased || {};
+    host.appendChild(exitLine("Savings returned", d.savingsReturned || "0.00", ""));
+    host.appendChild(exitLine("Interest share", d.interestRefund || "0.00", ""));
+    if (Number(d.penaltyShare) > 0) {
+      host.appendChild(exitLine("Penalty share", d.penaltyShare, ""));
+    }
+    host.appendChild(exitLine("Paid to next of kin", d.payout || "0.00", "total"));
+    if (Number(d.loanWrittenOff) > 0) {
+      host.appendChild(exitLine("Loan written off (a loss to the group)", d.loanWrittenOff, "out"));
+    }
+    const note = el("p", "exit-note");
+    note.textContent = d.note || "";
+    host.appendChild(note);
+    return;
+  }
+
+  // Terminated / resigned — nothing is paid now.
+  const t = exitPreview.ifTerminated || {};
+  host.appendChild(exitLine("Owed at cycle end (today's figure)", ent.total || "0.00", "total"));
+  if (Number(loan.total) > 0) {
+    host.appendChild(exitLine("Loan they still owe", loan.total, "out"));
+  }
+  const note = el("p", "exit-note");
+  note.textContent = t.note || "";
+  host.appendChild(note);
+
+  if (ent.returnsCapital === false) {
+    const cap = el("p", "exit-note");
+    cap.textContent = "This group does not return savings at cycle end, so the figure above is "
+      + "their share of interest and penalties only.";
+    host.appendChild(cap);
+  }
+}
+
+/**
+ * Open the exit modal for one member and load what it would cost.
+ * @param {Object} member
+ */
+async function openMemberExitModal(member) {
+  const modal = document.getElementById("memberExitModal");
+  if (!modal) return;
+
+  if (member.uid === (currentUser && currentUser.uid)) {
+    showToast("You cannot record your own exit. Ask another senior admin.", "warning");
+    return;
+  }
+
+  exitTarget = member;
+  exitPreview = null;
+  setText("exitMemberName", member.fullName || "This member");
+  const reasonEl = document.getElementById("exitReason");
+  if (reasonEl) reasonEl.value = "terminated";
+  ["exitDate", "exitPaidTo", "exitNotes"].forEach((id) => {
+    const f = document.getElementById(id);
+    if (f) f.value = "";
+  });
+  renderExitConsequence();
+  modal.classList.add("open");
+  modal.style.display = "flex";
+
+  try {
+    exitPreview = await apiGet("lifecycle.preview", {
+      groupId: selectedGroupId,
+      uid: member.uid,
+    });
+  } catch (e) {
+    exitPreview = null;
+    const host = document.getElementById("exitConsequence");
+    if (host) {
+      host.replaceChildren();
+      const p = el("p", "exit-note");
+      // Never imply a figure we could not confirm.
+      p.textContent = (e instanceof ApiError && e.status === 403)
+        ? "Only a senior admin can record a member exit."
+        : "We could not work out what this member is owed just now.";
+      host.appendChild(p);
+    }
+    return;
+  }
+  renderExitConsequence();
+}
+
+/** Close both exit modals. */
+function closeExitModals() {
+  ["memberExitModal", "settleEstateModal"].forEach((id) => {
+    const m = document.getElementById(id);
+    if (m) { m.classList.remove("open"); m.style.display = "none"; }
+  });
+}
+
+/** POST the exit. Records only — never pays. */
+async function submitMemberExit() {
+  if (!exitTarget) return;
+  const btn = document.getElementById("confirmMemberExit");
+  const reason = (document.getElementById("exitReason") || {}).value || "terminated";
+  const payload = {
+    groupId: selectedGroupId,
+    uid: exitTarget.uid,
+    reason,
+    exitDate: (document.getElementById("exitDate") || {}).value || "",
+    notes: (document.getElementById("exitNotes") || {}).value || "",
+    paidTo: (document.getElementById("exitPaidTo") || {}).value || "",
+  };
+
+  if (btn) { btn.disabled = true; btn.textContent = "Recording…"; }
+  try {
+    const res = await apiPost("lifecycle.exit", payload);
+    closeExitModals();
+    showToast(res.message || "Exit recorded.", "success");
+    await loadMembers();
+    // A death needs its estate settling, so go straight there rather than
+    // leaving the admin to remember a second step.
+    if (res.settlementRequired) {
+      openSettleEstateModal(Object.assign({}, exitTarget, { status: "deceased" }));
+    }
+  } catch (e) {
+    showToast(e instanceof ApiError ? e.message : "Could not record the exit.", "error");
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = "Record Exit"; }
+  }
+}
+
+/**
+ * Open the estate-settlement confirmation for a deceased member.
+ * @param {Object} member
+ */
+async function openSettleEstateModal(member) {
+  const modal = document.getElementById("settleEstateModal");
+  if (!modal) return;
+
+  exitTarget = member;
+  setText("settleMemberName", member.fullName || "This member");
+  const host = document.getElementById("settleBreakdown");
+  if (host) {
+    host.replaceChildren();
+    const p = el("p", "exit-note");
+    p.textContent = "Working out what the estate is owed…";
+    host.appendChild(p);
+  }
+  modal.classList.add("open");
+  modal.style.display = "flex";
+
+  try {
+    exitPreview = await apiGet("lifecycle.preview", {
+      groupId: selectedGroupId,
+      uid: member.uid,
+    });
+  } catch (e) {
+    if (host) {
+      host.replaceChildren();
+      const p = el("p", "exit-note");
+      p.textContent = "We could not work out what the estate is owed just now.";
+      host.appendChild(p);
+    }
+    return;
+  }
+
+  const d = exitPreview.ifDeceased || {};
+  if (host) {
+    host.replaceChildren();
+    host.appendChild(exitLine("Savings returned", d.savingsReturned || "0.00", ""));
+    host.appendChild(exitLine("Interest share", d.interestRefund || "0.00", ""));
+    if (Number(d.penaltyShare) > 0) {
+      host.appendChild(exitLine("Penalty share", d.penaltyShare, ""));
+    }
+    host.appendChild(exitLine("Total to pay", d.payout || "0.00", "total"));
+    if (Number(d.loanWrittenOff) > 0) {
+      host.appendChild(exitLine("Loan written off (a loss to the group)", d.loanWrittenOff, "out"));
+    }
+  }
+}
+
+/** POST the settlement. This is the step that moves money. */
+async function submitSettleEstate() {
+  if (!exitTarget || !exitPreview) return;
+  const btn = document.getElementById("confirmSettleEstate");
+  // The server re-computes and refuses if this no longer matches — that is what
+  // makes a stale panel fail loudly instead of paying an unapproved figure.
+  const confirmAmount = (exitPreview.ifDeceased || {}).payout;
+
+  if (btn) { btn.disabled = true; btn.textContent = "Paying…"; }
+  try {
+    const res = await apiPost("lifecycle.settle", {
+      groupId: selectedGroupId,
+      uid: exitTarget.uid,
+      confirmAmount,
+      paidTo: (document.getElementById("exitPaidTo") || {}).value || "",
+    });
+    closeExitModals();
+    showToast("Estate settled — " + res.paidOut + " paid out.", "success");
+    await loadMembers();
+  } catch (e) {
+    showToast(e instanceof ApiError ? e.message : "Could not settle the estate.", "error");
+  } finally {
+    if (btn) { btn.disabled = false; btn.textContent = "Pay the estate"; }
+  }
+}
+
+/** Wire the exit modals. Called once from init. */
+function setupMemberExit() {
+  const r = document.getElementById("exitReason");
+  if (r) r.addEventListener("change", renderExitConsequence);
+  const c = document.getElementById("confirmMemberExit");
+  if (c) c.addEventListener("click", submitMemberExit);
+  const s = document.getElementById("confirmSettleEstate");
+  if (s) s.addEventListener("click", submitSettleEstate);
+  ["closeMemberExitModal", "cancelMemberExit", "closeSettleEstateModal", "cancelSettleEstate"]
+    .forEach((id) => {
+      const b = document.getElementById(id);
+      if (b) b.addEventListener("click", closeExitModals);
+    });
 }

@@ -964,6 +964,16 @@
       white-space: nowrap;
     }
 
+    /* Says which figures the month filter does NOT narrow. A balance is a
+       position as of today, so filtering it by month would invent a figure the
+       group never recorded — the note is what stops the page implying it. */
+    .stat-scope-note {
+      font-size: var(--bn-text-xs);
+      color: var(--bn-gray);
+      margin-top: 2px;
+      line-height: 1.4;
+    }
+
     /* ── Group Health at a Glance ──────────────────────────────────────────
        Three blocks: collections split by stream, the same split month by
        month against target, and the named list of who owes what.

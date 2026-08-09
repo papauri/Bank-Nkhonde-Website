@@ -31,6 +31,9 @@ require_once __DIR__ . '/handlers/rules.php';
 require_once __DIR__ . '/handlers/profile.php';
 require_once __DIR__ . '/handlers/reminders.php';
 require_once __DIR__ . '/handlers/cycle.php';
+// lifecycle.php AFTER cycle.php — it reuses cycle_compute_payout() so an exit
+// payout and the cycle share-out can never disagree about what a member is owed.
+require_once __DIR__ . '/handlers/lifecycle.php';
 require_once __DIR__ . '/handlers/notifications.php';
 require_once __DIR__ . '/handlers/messages.php';
 require_once __DIR__ . '/handlers/password_reset.php';
@@ -118,6 +121,11 @@ const ROUTES = [
     'cycle.settle'         => ['POST', 'cycle_settle'],
     'cycle.forced.preview' => ['GET', 'forced_loans_preview'],
     'cycle.payouts.list'   => ['GET', 'cycle_payouts_list'],
+
+    // Member lifecycle. senior_admin only — these move money out of the group.
+    'lifecycle.preview' => ['GET', 'lifecycle_exit_preview'],
+    'lifecycle.exit'    => ['POST', 'lifecycle_record_exit'],
+    'lifecycle.settle'  => ['POST', 'lifecycle_settle_estate'],
 
     'notifications.list'    => ['GET', 'list_notifications'],
     'notifications.read'    => ['POST', 'mark_read'],

@@ -167,7 +167,8 @@ if (!function_exists('cycle_collect_member_figures')) {
         PDO $pdo,
         string $groupId,
         ?string $cycleStart = null,
-        ?string $cycleEnd = null
+        ?string $cycleEnd = null,
+        ?string $includeUid = null
     ): array {
         // CYCLE WINDOW — load-bearing. Without it every aggregate would sum the
         // group's ENTIRE history, so on the second cycle a member would be
@@ -195,11 +196,38 @@ if (!function_exists('cycle_collect_member_figures')) {
             return str_replace('%s', $col, $window);
         };
 
-        $memberStmt = $pdo->prepare(
-            'SELECT uid, fullName, role FROM members '
-            . "WHERE groupId = :groupId AND status = 'active' ORDER BY joinedAt ASC"
-        );
-        $memberStmt->execute([':groupId' => $groupId]);
+        /* WHO IS IN THE SHARE-OUT.
+           'terminated' is included deliberately. The owner's rule is that a
+           terminated member "gets paid at the end of the cycle" — so they must
+           appear here, or their savings simply stay in the pot and are shared
+           among everyone else, which is not termination, it is confiscation.
+           The admin's discretion over the final figure is applied at settle
+           time, not by dropping them from the calculation.
+
+           'deceased' is excluded, and equally deliberately: a deceased member
+           is settled IMMEDIATELY by lifecycle.settle and their money has
+           already left the group. Including them here would pay the estate a
+           second time.
+
+           'inactive'/'suspended' keep their existing treatment (excluded) —
+           neither is an exit, and this cycle changes nothing about them. */
+        /* $includeUid pulls ONE member back in regardless of status.
+           Needed to settle a deceased member's estate: the moment they are
+           marked deceased they drop out of the query above, so asking "what are
+           they owed" returned 0.00 and the settle refused to pay a family
+           anything. They were in the cycle up to their death and their figures
+           are real, so the estate is computed with them present. */
+        $sql = 'SELECT uid, fullName, role, status FROM members '
+            . "WHERE groupId = :groupId AND (status IN ('active', 'terminated')";
+        $params = [':groupId' => $groupId];
+        if ($includeUid !== null && $includeUid !== '') {
+            $sql .= ' OR uid = :includeUid';
+            $params[':includeUid'] = $includeUid;
+        }
+        $sql .= ') ORDER BY joinedAt ASC';
+
+        $memberStmt = $pdo->prepare($sql);
+        $memberStmt->execute($params);
         $members = $memberStmt->fetchAll();
 
         $figures = [];
@@ -208,6 +236,10 @@ if (!function_exists('cycle_collect_member_figures')) {
                 'uid' => (string) $member['uid'],
                 'fullName' => $member['fullName'],
                 'role' => $member['role'],
+                // Carried through so the share-out UI can mark a terminated
+                // member as such — an admin setting their payout has to know
+                // WHY that row is different from the others.
+                'status' => (string) $member['status'],
                 'contributedMinor' => 0,
                 'borrowedMinor' => 0,
                 'interestCommittedMinor' => 0,
@@ -408,12 +440,17 @@ if (!function_exists('cycle_compute_payout')) {
      * @return array{members:array,poolMinor:int,penaltyPoolMinor:int,shareOutPenalties:bool,
      *               distributedPenaltyMinor:int,payoutSumMinor:int}
      */
-    function cycle_compute_payout(PDO $pdo, string $groupId): array
+    /**
+     * @param string|null $includeUid include this member even if their status
+     *        would normally exclude them (a deceased member being settled).
+     *        Never used by the ordinary share-out — see cycle_collect_member_figures().
+     */
+    function cycle_compute_payout(PDO $pdo, string $groupId, ?string $includeUid = null): array
     {
         // Derive the cycle window here rather than taking it from the caller, so
         // preview and settle can never disagree about which cycle they are paying.
         [$cycleStart, $cycleEnd] = cycle_window($pdo, $groupId);
-        $figures = cycle_collect_member_figures($pdo, $groupId, $cycleStart, $cycleEnd);
+        $figures = cycle_collect_member_figures($pdo, $groupId, $cycleStart, $cycleEnd, $includeUid);
 
         $rules = cycle_fetch_rules($pdo, $groupId);
         // No rules row => the toggle is off. Never share out by default.
@@ -760,6 +797,11 @@ if (!function_exists('cycle_payout_preview')) {
             $members[] = [
                 'uid' => $row['uid'],
                 'fullName' => $row['fullName'],
+                // A terminated member is still paid at cycle end, but the admin
+                // may pay less than the computed figure. Flagged so the row is
+                // visibly different from an ordinary member's.
+                'status' => $row['status'] ?? 'active',
+                'isTerminated' => ($row['status'] ?? 'active') === 'terminated',
                 'totalContributed' => money_from_minor($row['contributedMinor']),
                 'totalBorrowed' => money_from_minor($row['borrowedMinor']),
                 'totalInterestPaid' => money_from_minor($row['interestPaidMinor']),
@@ -823,6 +865,34 @@ if (!function_exists('cycle_settle')) {
             json_error('confirm must be true to settle a cycle.', 422);
         }
 
+        /* DISCRETIONARY OVERRIDES on TERMINATED members only.
+           Owner's rule: a terminated member is paid at cycle end "at admins
+           discretion as they can also get paid only what they are entitled to
+           based on terms". So the admin may pay less than the computed figure.
+
+           Shape: overrides = [{uid, amount, reason}, …]. Anything withheld
+           STAYS WITH THE GROUP (owner's decision, 2026-08-09) and is written to
+           cycle_payouts.payoutWithheld — money that is withheld but not recorded
+           is money that cannot be accounted for afterwards.
+
+           Restricted to terminated members deliberately: this is not a general
+           power to alter what an ordinary member is owed. */
+        $overrides = [];
+        if (isset($body['overrides'])) {
+            if (!is_array($body['overrides'])) {
+                json_error('overrides must be a list.', 422);
+            }
+            foreach ($body['overrides'] as $o) {
+                if (!is_array($o) || !isset($o['uid'])) {
+                    json_error('Each override needs a uid and an amount.', 422);
+                }
+                $overrides[(string) $o['uid']] = [
+                    'amount' => trim((string) ($o['amount'] ?? '')),
+                    'reason' => trim((string) ($o['reason'] ?? '')),
+                ];
+            }
+        }
+
         $caller = require_role($groupId, ['senior_admin']);
 
         $pdo = getDbConnection();
@@ -871,6 +941,67 @@ if (!function_exists('cycle_settle')) {
             json_error('The share-out does not balance; the cycle cannot be settled.', 500);
         }
 
+        /* APPLY THE OVERRIDES, and validate every one before writing anything.
+           Each is checked against the member it names: only a TERMINATED member
+           may be overridden, the amount must be real money, it may not exceed
+           what they are owed (an override is discretion to pay LESS, never a
+           way to invent a larger payout), and it may not be negative. */
+        $paidSumMinor = 0;
+        $withheldSumMinor = 0;
+        foreach ($computed['members'] as $i => $row) {
+            $entitledMinor = (int) $row['payoutMinor'];
+            $uid = (string) $row['uid'];
+
+            $paidMinor = $entitledMinor;
+            $withheldMinor = 0;
+            $overridden = false;
+            $reason = null;
+
+            if (isset($overrides[$uid])) {
+                if (($row['status'] ?? 'active') !== 'terminated') {
+                    json_error(
+                        'Only a terminated member\'s payout may be adjusted. '
+                        . $row['fullName'] . ' is not terminated.',
+                        422
+                    );
+                }
+                $raw = $overrides[$uid]['amount'];
+                if ($raw === '' || !preg_match('/^\d+(\.\d{1,2})?$/', $raw)) {
+                    json_error('The adjusted amount for ' . $row['fullName'] . ' is not a valid amount.', 422);
+                }
+                $paidMinor = money_to_minor($raw);
+                if ($paidMinor > $entitledMinor) {
+                    json_error(
+                        'The adjusted amount for ' . $row['fullName'] . ' (' . $raw . ') is more than they are '
+                        . 'owed (' . money_from_minor($entitledMinor) . '). An adjustment can only pay less.',
+                        422
+                    );
+                }
+                $withheldMinor = $entitledMinor - $paidMinor;
+                $overridden = true;
+                $reason = $overrides[$uid]['reason'] === '' ? null : $overrides[$uid]['reason'];
+            }
+
+            $computed['members'][$i]['entitledMinor'] = $entitledMinor;
+            $computed['members'][$i]['paidMinor'] = $paidMinor;
+            $computed['members'][$i]['withheldMinor'] = $withheldMinor;
+            $computed['members'][$i]['overridden'] = $overridden;
+            $computed['members'][$i]['overrideReason'] = $reason;
+
+            $paidSumMinor += $paidMinor;
+            $withheldSumMinor += $withheldMinor;
+        }
+
+        /* THE GATE, EXTENDED — NOT RELAXED.
+           What is actually handed out plus what the group keeps back must still
+           equal every tambala the share-out set out to distribute. With no
+           overrides, withheld is 0 and this is the identical assertion it has
+           always been. An override that did not reconcile fails here, exactly as
+           an unbalanced interest split always has. */
+        if ($paidSumMinor + $withheldSumMinor !== $expectedMinor) {
+            json_error('The share-out does not balance after adjustments; the cycle cannot be settled.', 500);
+        }
+
         $poolAmount = money_from_minor($computed['poolMinor']);
         $penaltyPoolAmount = money_from_minor($computed['penaltyPoolMinor']);
 
@@ -882,12 +1013,14 @@ if (!function_exists('cycle_settle')) {
                 'INSERT INTO cycle_payouts '
                 . '(groupId, uid, cycleStartDate, cycleEndDate, totalContributed, totalBorrowed, '
                 . 'totalInterestPaid, totalPenaltiesPaid, groupInterestPool, groupPenaltyPool, '
-                . 'interestRefund, penaltyShare, payoutAmount, '
+                . 'interestRefund, penaltyShare, capitalReturn, payoutAmount, '
+                . 'payoutEntitled, payoutWithheld, payoutOverridden, payoutOverrideReason, memberStatus, '
                 . 'status, settledBy, settledAt, createdAt, updatedAt) '
                 . 'VALUES (:groupId, :uid, :cycleStartDate, :cycleEndDate, :totalContributed, '
                 . ':totalBorrowed, :totalInterestPaid, :totalPenaltiesPaid, :groupInterestPool, '
-                . ':groupPenaltyPool, :interestRefund, :penaltyShare, '
-                . ":payoutAmount, 'settled', :settledBy, NOW(), NOW(), NOW())"
+                . ':groupPenaltyPool, :interestRefund, :penaltyShare, :capitalReturn, '
+                . ':payoutAmount, :payoutEntitled, :payoutWithheld, :payoutOverridden, '
+                . ":payoutOverrideReason, :memberStatus, 'settled', :settledBy, NOW(), NOW(), NOW())"
             );
 
             foreach ($computed['members'] as $row) {
@@ -904,7 +1037,17 @@ if (!function_exists('cycle_settle')) {
                     ':groupPenaltyPool' => $penaltyPoolAmount,
                     ':interestRefund' => money_from_minor($row['interestRefundMinor']),
                     ':penaltyShare' => money_from_minor($row['penaltyShareMinor']),
-                    ':payoutAmount' => money_from_minor($row['payoutMinor']),
+                    ':capitalReturn' => money_from_minor($row['capitalReturnMinor']),
+                    // payoutAmount is what the member is ACTUALLY handed — the
+                    // adjusted figure where one was set. payoutEntitled keeps
+                    // what they were owed before the adjustment, so the record
+                    // shows both and the difference is never guesswork.
+                    ':payoutAmount' => money_from_minor($row['paidMinor']),
+                    ':payoutEntitled' => money_from_minor($row['entitledMinor']),
+                    ':payoutWithheld' => money_from_minor($row['withheldMinor']),
+                    ':payoutOverridden' => $row['overridden'] ? 1 : 0,
+                    ':payoutOverrideReason' => $row['overrideReason'],
+                    ':memberStatus' => $row['status'] ?? 'active',
                     ':settledBy' => $caller['uid'],
                 ]);
             }
@@ -921,7 +1064,9 @@ if (!function_exists('cycle_settle')) {
             'SELECT cp.payoutId, cp.groupId, cp.uid, cp.cycleStartDate, cp.cycleEndDate, '
             . 'cp.totalContributed, cp.totalBorrowed, cp.totalInterestPaid, cp.totalPenaltiesPaid, '
             . 'cp.groupInterestPool, cp.groupPenaltyPool, cp.interestRefund, cp.penaltyShare, '
-            . 'cp.payoutAmount, cp.status, cp.settledBy, cp.settledAt, cp.createdAt, cp.updatedAt, '
+            . 'cp.capitalReturn, cp.payoutAmount, cp.payoutEntitled, cp.payoutWithheld, '
+            . 'cp.payoutOverridden, cp.payoutOverrideReason, cp.memberStatus, '
+            . 'cp.status, cp.settledBy, cp.settledAt, cp.createdAt, cp.updatedAt, '
             . 'm.fullName '
             . 'FROM cycle_payouts cp '
             . 'LEFT JOIN members m ON m.groupId = cp.groupId AND m.uid = cp.uid '
@@ -938,7 +1083,13 @@ if (!function_exists('cycle_settle')) {
             'groupPenaltyPool' => $penaltyPoolAmount,
             'shareOutPenalties' => $computed['shareOutPenalties'],
             'distributedPenalties' => money_from_minor($computed['distributedPenaltyMinor']),
-            'totalPayout' => money_from_minor($computed['payoutSumMinor']),
+            // What was ACTUALLY handed out, not the pre-adjustment figure —
+            // reporting the latter would overstate the money that left the group
+            // by exactly the amount withheld.
+            'totalPayout' => money_from_minor($paidSumMinor),
+            'totalEntitled' => money_from_minor($expectedMinor),
+            // Withheld from terminated members; stays with the group.
+            'totalWithheld' => money_from_minor($withheldSumMinor),
             'balances' => true,
             'payouts' => $rowsStmt->fetchAll(),
         ], 201);
@@ -993,7 +1144,9 @@ if (!function_exists('cycle_payouts_list')) {
             'SELECT cp.payoutId, cp.groupId, cp.uid, cp.cycleStartDate, cp.cycleEndDate, '
             . 'cp.totalContributed, cp.totalBorrowed, cp.totalInterestPaid, cp.totalPenaltiesPaid, '
             . 'cp.groupInterestPool, cp.groupPenaltyPool, cp.interestRefund, cp.penaltyShare, '
-            . 'cp.payoutAmount, cp.status, cp.settledBy, cp.settledAt, cp.createdAt, cp.updatedAt, '
+            . 'cp.capitalReturn, cp.payoutAmount, cp.payoutEntitled, cp.payoutWithheld, '
+            . 'cp.payoutOverridden, cp.payoutOverrideReason, cp.memberStatus, '
+            . 'cp.status, cp.settledBy, cp.settledAt, cp.createdAt, cp.updatedAt, '
             . 'm.fullName '
             . 'FROM cycle_payouts cp '
             . 'LEFT JOIN members m ON m.groupId = cp.groupId AND m.uid = cp.uid '

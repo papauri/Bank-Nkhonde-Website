@@ -436,8 +436,11 @@ function memberContributionsSection() {
 
   const thead = document.createElement("thead");
   const headRow = document.createElement("tr");
+  // The (MWK) columns are built by moneyCell(), which right-aligns; the headers
+  // did not, so each label sat away from its own figures.
   ["Member", "Total Paid (MWK)", "Outstanding (MWK)", "Standing"].forEach((label) => {
     const th = document.createElement("th");
+    if (label.includes("(MWK)")) th.className = "cell-right";
     th.textContent = label;
     headRow.appendChild(th);
   });
@@ -509,6 +512,7 @@ function loanSummarySection() {
   const headRow = document.createElement("tr");
   ["Borrower", "Principal (MWK)", "Interest (MWK)", "Repaid (MWK)", "Remaining (MWK)", "Status"].forEach((label) => {
     const th = document.createElement("th");
+    if (label.includes("(MWK)")) th.className = "cell-right";
     th.textContent = label;
     headRow.appendChild(th);
   });
@@ -604,6 +608,11 @@ function buildLedgerTable(headers) {
   const headRow = el("tr");
   headers.forEach((h) => {
     const th = el("th");
+    // The header labels ARE the ledgerCell() labels, so one set aligns the
+    // header and its column together and they cannot drift apart.
+    if (LEDGER_MONEY_LABELS.has(h)) {
+      th.className = "cell-right";
+    }
     th.textContent = h;
     headRow.appendChild(th);
   });
@@ -614,9 +623,38 @@ function buildLedgerTable(headers) {
   return {wrapper, tbody};
 }
 
+/**
+ * Column labels that carry a FIGURE, so their cells are right-aligned.
+ *
+ * Every statement ledger on this page was built through ledgerCell(), which
+ * applied no alignment at all — so "Amount" and "Running Balance" rendered
+ * left-aligned while the same figures elsewhere in the app sit right. A column
+ * of money is only comparable by eye when the decimal points line up, which is
+ * the whole reason the .cell-right utility exists.
+ *
+ * Keyed on the label rather than sniffing the text, because the label is
+ * already the column's identity here (it doubles as data-label for the mobile
+ * card view), and a footer cell like "Charged: MWK 1,000.00" would defeat any
+ * text-based test.
+ */
+const LEDGER_MONEY_LABELS = new Set([
+  "Amount", "Running Balance", "Running Outstanding", "Charged", "Waived", "Net",
+  "Balance", "Outstanding", "Total", "Total Paid", "Principal", "Interest",
+  "Repaid", "Remaining", "Payout",
+]);
+
+/**
+ * A ledger td with its data-label, right-aligned when it holds a figure.
+ * @param {string} label column name; also the mobile card's row label
+ * @param {string} text already-formatted content
+ * @return {HTMLElement}
+ */
 function ledgerCell(label, text) {
   const td = el("td");
   td.setAttribute("data-label", label);
+  if (LEDGER_MONEY_LABELS.has(label)) {
+    td.className = "cell-right cell-nowrap";
+  }
   td.textContent = text;
   return td;
 }
@@ -737,7 +775,16 @@ function moneyCell(label, amount, cssClass) {
   const td = document.createElement("td");
   td.dataset.label = label;
   td.className = cssClass ? `cell-right cell-nowrap ${cssClass}` : "cell-right cell-nowrap";
-  td.textContent = numberOf(amount).toLocaleString();
+  /* ALWAYS two decimals. `toLocaleString()` drops them when a figure happens to
+     be whole, so a single column printed "40,000" next to "6,533.34" — the
+     decimal points did not line up and right-alignment bought nothing, which is
+     the whole point of a money column.
+     minimumFractionDigits, not formatCurrency(), because these column headers
+     already say "(MWK)" and repeating the unit in every cell would be noise. */
+  td.textContent = numberOf(amount).toLocaleString(undefined, {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
   return td;
 }
 

@@ -134,6 +134,29 @@ if (!function_exists('create_group')) {
             // column defaults and the 'fixed'/'fixed' override.
             rules_ensure_row($pdo, $groupId);
 
+            /* GUARANTORS AT CREATION (owner rule, 2026-08-09).
+               The rules row is born with guarantors OPTIONAL and the cap already
+               at 2, so a group that never thinks about it behaves exactly as
+               before. A founder who knows their group requires guarantors can
+               say so here rather than having to open the settings screen after
+               creating the group.
+               Only the boolean is accepted: the count is capped at 2 by
+               GUARANTOR_HARD_CAP, and offering a number at creation would imply
+               a choice that does not exist. */
+            if (array_key_exists('guarantorsRequired', $body)) {
+                $wants = filter_var($body['guarantorsRequired'], FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
+                if ($wants === null) {
+                    json_error('guarantorsRequired must be a boolean value.', 422);
+                }
+                if ($wants) {
+                    $gStmt = $pdo->prepare(
+                        'UPDATE group_rules SET guarantorsRequired = 1, guarantorsMinCount = 1, '
+                        . 'guarantorsMaxCount = :cap, updatedAt = NOW() WHERE groupId = :groupId'
+                    );
+                    $gStmt->execute([':cap' => GUARANTOR_HARD_CAP, ':groupId' => $groupId]);
+                }
+            }
+
             $pdo->commit();
         } catch (Throwable $e) {
             $pdo->rollBack();

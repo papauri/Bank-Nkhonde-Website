@@ -1570,7 +1570,8 @@ if (!function_exists('group_member_breakdown')) {
             int $minor,
             ?array $penalty = null,
             ?string $paymentType = null,
-            ?string $month = null
+            ?string $month = null,
+            ?string $dueDate = null
         ): void {
             if ($minor <= 0) {
                 return;
@@ -1579,6 +1580,20 @@ if (!function_exists('group_member_breakdown')) {
                 $byMember[$uid] = ['uid' => $uid, 'memberName' => $name, 'minor' => 0, 'breakdown' => []];
             }
             $item = ['label' => $label, 'amount' => money_from_minor($minor)];
+            /* WHEN it fell due, and how late that makes it.
+               The breakdown carried the amount and nothing else, so an admin
+               reading "Monthly - March 10,000" could not tell whether it was a
+               week late or six months late — which is the difference between a
+               reminder and a termination. Computed server-side; the client does
+               no date arithmetic on money it is chasing. */
+            if ($dueDate !== null) {
+                $item['dueDate'] = $dueDate;
+                $ts = strtotime($dueDate);
+                if ($ts !== false) {
+                    $days = (int) floor((time() - $ts) / 86400);
+                    $item['daysLate'] = $days > 0 ? $days : 0;
+                }
+            }
             if ($penalty !== null) {
                 $item['penalty'] = $penalty;
             }
@@ -1663,8 +1678,8 @@ if (!function_exists('group_member_breakdown')) {
                         $seedDueMinor,
                         $row === null ? null : (string) $row['paymentId']
                     );
-                    $add($byMember, $totalMinor, $uid, $name, 'Seed Money', $a, null, 'seed_money');
-                    $add($byMember, $totalMinor, $uid, $name, 'Seed Money penalty', money_to_minor($pen['amountOutstanding']), $pen, 'seed_money');
+                    $add($byMember, $totalMinor, $uid, $name, 'Seed Money', $a, null, 'seed_money', null, payment_due_date($rules, 'seed_money', null, $year));
+                    $add($byMember, $totalMinor, $uid, $name, 'Seed Money penalty', money_to_minor($pen['amountOutstanding']), $pen, 'seed_money', null, payment_due_date($rules, 'seed_money', null, $year));
                 }
 
                 if ($monthlyDueMinor !== null) {
@@ -1679,8 +1694,8 @@ if (!function_exists('group_member_breakdown')) {
                             $monthlyDueMinor,
                             $row === null ? null : (string) $row['paymentId']
                         );
-                        $add($byMember, $totalMinor, $uid, $name, 'Monthly - ' . $month, $a, null, 'monthly_contribution', $month);
-                        $add($byMember, $totalMinor, $uid, $name, 'Monthly - ' . $month . ' penalty', money_to_minor($pen['amountOutstanding']), $pen, 'monthly_contribution', $month);
+                        $add($byMember, $totalMinor, $uid, $name, 'Monthly - ' . $month, $a, null, 'monthly_contribution', $month, payment_due_date($rules, 'monthly_contribution', $month, $year));
+                        $add($byMember, $totalMinor, $uid, $name, 'Monthly - ' . $month . ' penalty', money_to_minor($pen['amountOutstanding']), $pen, 'monthly_contribution', $month, payment_due_date($rules, 'monthly_contribution', $month, $year));
                     }
                 }
 

@@ -80,20 +80,26 @@
               <table class="table table-responsive" id="payoutTable">
                 <thead>
                   <tr>
+                    <!-- Every column but Member holds money, and its cells are
+                         built right-aligned by moneyTd(). The headers were left
+                         aligned, so each label floated away from the figures it
+                         names. -->
                     <th rowspan="2">Member</th>
-                    <th rowspan="2">Contributed</th>
-                    <th rowspan="2">Borrowed</th>
-                    <th rowspan="2">Interest Paid</th>
-                    <th rowspan="2">Penalties Paid</th>
+                    <th rowspan="2" class="cell-right">Contributed</th>
+                    <th rowspan="2" class="cell-right">Borrowed</th>
+                    <th rowspan="2" class="cell-right">Interest Paid</th>
+                    <th rowspan="2" class="cell-right">Penalties Paid</th>
                     <!-- colspan is set by renderInterestHeading(): the capital
                          column only exists when the group returns capital. -->
-                    <th colspan="4" class="payout-group-header" id="payoutGroupHeader">Payout</th>
+                    <!-- Spans the four payout columns, so it is centred over the
+                         group rather than aligned to any one of them. -->
+                    <th colspan="4" class="payout-group-header cell-center" id="payoutGroupHeader">Payout</th>
                   </tr>
                   <tr>
-                    <th class="cell-payout" id="capitalReturnHeading" hidden>Savings Returned</th>
-                    <th class="cell-payout" id="interestShareHeading">Interest Refund</th>
-                    <th class="cell-payout">Penalty Share</th>
-                    <th class="cell-payout">Payout</th>
+                    <th class="cell-payout cell-right" id="capitalReturnHeading" hidden>Savings Returned</th>
+                    <th class="cell-payout cell-right" id="interestShareHeading">Interest Refund</th>
+                    <th class="cell-payout cell-right">Penalty Share</th>
+                    <th class="cell-payout cell-right">Payout</th>
                   </tr>
                 </thead>
                 <tbody id="payoutTableBody"></tbody>

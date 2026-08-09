@@ -478,6 +478,68 @@
       cursor: pointer; padding: 0; line-height: 1; opacity: 0.7;
     }
     .toast-close:hover { opacity: 1; }
+    /* Exit / estate consequence panel — what recording this will actually do,
+       in money, shown before the admin commits to it. */
+    .exit-consequence {
+      margin-top: var(--bn-space-4);
+      padding: var(--bn-space-3) var(--bn-space-4);
+      background: var(--bn-gray-50);
+      border: 1px solid var(--bn-gray-lighter);
+      border-radius: var(--bn-radius-md);
+      min-width: 0;
+    }
+
+    .exit-line {
+      display: flex;
+      justify-content: space-between;
+      gap: var(--bn-space-3);
+      padding: var(--bn-space-2) 0;
+      border-bottom: 1px solid var(--bn-gray-100);
+      font-size: var(--bn-text-sm);
+      min-width: 0;
+    }
+
+    .exit-line:last-child { border-bottom: none; }
+
+    .exit-line-label { color: var(--bn-gray); min-width: 0; overflow-wrap: anywhere; }
+
+    .exit-line-value {
+      font-weight: 700;
+      font-feature-settings: 'tnum' 1;
+      white-space: nowrap;
+    }
+
+    .exit-line-value.is-out { color: var(--bn-danger-dark); }
+    .exit-line-value.is-total { font-size: var(--bn-text-base); }
+
+    .exit-note {
+      margin-top: var(--bn-space-2);
+      font-size: var(--bn-text-xs);
+      color: var(--bn-gray-600);
+      line-height: 1.5;
+    }
+
+    /* A member who has left is visually distinct in the roster — an admin must
+       not read a terminated member as an ordinary one. */
+    .member-exited td { opacity: 0.75; }
+
+    .exit-badge {
+      display: inline-block;
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: var(--bn-danger-light);
+      color: var(--bn-danger-dark);
+      white-space: nowrap;
+    }
+
+    @media (max-width: 480px) {
+      .exit-line { flex-wrap: wrap; }
+      .exit-line-value { width: 100%; text-align: left; }
+    }
   </style>
 </head>
 <body data-nav-variant="admin" data-nav-active-page="members" data-nav-page-title="Manage Members">
@@ -802,6 +864,82 @@
   </div>
 
 
+
+  <!-- MEMBER EXIT — termination / death.
+       Two steps on purpose: recording that someone has left moves no money, and
+       a deceased member's estate is settled by a second, explicit confirmation
+       that states the exact amount first. Senior admin only; the server enforces
+       that regardless of what this page shows. -->
+  <div class="modal-overlay" id="memberExitModal">
+    <div class="modal-content" style="max-width: 560px;">
+      <div class="modal-header">
+        <h2 class="modal-title">Record Member Exit</h2>
+        <button class="modal-close" id="closeMemberExitModal" aria-label="Close">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p style="margin-bottom: var(--bn-space-4);">
+          <strong id="exitMemberName"></strong>
+        </p>
+
+        <div class="form-group">
+          <label class="form-label" for="exitReason">What has happened?</label>
+          <select class="form-select" id="exitReason">
+            <option value="terminated">Terminated — removed by the group</option>
+            <option value="deceased">Deceased</option>
+            <option value="resigned">Resigned / left voluntarily</option>
+          </select>
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="exitDate">Date this took effect</label>
+          <input type="date" class="form-input" id="exitDate">
+          <small class="form-hint">Leave blank for today. A future date is not accepted.</small>
+        </div>
+
+        <div class="form-group" id="exitPaidToGroup" hidden>
+          <label class="form-label" for="exitPaidTo">Paid to (next of kin)</label>
+          <input type="text" class="form-input" id="exitPaidTo" placeholder="Who receives the payout">
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="exitNotes">Notes</label>
+          <textarea class="form-input" id="exitNotes" rows="2" placeholder="Optional"></textarea>
+        </div>
+
+        <!-- Filled from lifecycle.preview — the consequences, in money, BEFORE
+             anything is recorded. -->
+        <div id="exitConsequence" class="exit-consequence"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-ghost" id="cancelMemberExit">Cancel</button>
+        <button type="button" class="btn btn-danger" id="confirmMemberExit">Record Exit</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ESTATE SETTLEMENT — the second step, for a deceased member only. -->
+  <div class="modal-overlay" id="settleEstateModal">
+    <div class="modal-content" style="max-width: 520px;">
+      <div class="modal-header">
+        <h2 class="modal-title">Settle Estate</h2>
+        <button class="modal-close" id="closeSettleEstateModal" aria-label="Close">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p style="margin-bottom: var(--bn-space-4);">
+          <strong id="settleMemberName"></strong>
+        </p>
+        <div id="settleBreakdown" class="exit-consequence"></div>
+        <p class="form-hint" style="margin-top: var(--bn-space-4);">
+          This pays the estate and removes the money from the group. Any outstanding
+          loan balance is written off. It cannot be undone here.
+        </p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-ghost" id="cancelSettleEstate">Cancel</button>
+        <button type="button" class="btn btn-danger" id="confirmSettleEstate">Pay the estate</button>
+      </div>
+    </div>
+  </div>
 
   <!-- Toast Container -->
   <div id="toastContainer" style="position: fixed; top: 20px; right: 20px; z-index: 10000; display: flex; flex-direction: column; gap: 8px;"></div>

@@ -181,9 +181,11 @@ async function loadDashboardAfterGroupSelection() {
   groupData.members =
     members && Array.isArray(members.members) ? members.members : [];
 
-  // J13 Group Health — fire-and-forget, so its two extra reads never delay the
-  // stat cards. It renders its own error state.
-  renderGroupHealth(groupId);
+  /* Group Health is rendered by applyDashboardMonthFilter() below, which knows
+     the selected scope. It used to be called here as well — but that call
+     carried no scope, so the card was fetched and drawn twice on every load
+     (three API reads wasted) and the first draw showed the whole year for a
+     moment even when a month was selected. */
 
   // A failed section renders as an empty list above (by design, so the rest of
   // the dashboard still works) — but "zero" must never be silently confused
@@ -383,6 +385,59 @@ function applyDashboardMonthFilter() {
         ? `Collections — ${currentYear}`
         : `Collections — ${scope.slice(0, 3)} ${currentYear}`;
   }
+
+  /* THE FILTER NOW SCOPES THE PAGE, NOT ONE TILE.
+     It previously re-scoped `totalCollections` alone, so choosing "August" left
+     the trend chart, Group Health and the other three tiles showing the whole
+     year — the page said "August" in one place and meant "2026" everywhere
+     else, which is worse than not filtering at all.
+
+     FLOWS are re-scoped: collections, the month-by-month chart, and Group
+     Health's per-stream figures. BALANCES are not, and must not be — "how much
+     is outstanding" is a position as of today, not a thing that happened in
+     August, and filtering it would invent a figure that never existed. Those
+     tiles are LABELLED instead, so the distinction is visible rather than
+     assumed. */
+  applyScopeToBalanceCards(scope, currentYear);
+  renderGroupHealth(currentGroupId(), scope);
+}
+
+/**
+ * The group whose dashboard is on screen.
+ * @return {string|null}
+ */
+function currentGroupId() {
+  return (currentGroup && currentGroup.groupId) || null;
+}
+
+/**
+ * Say plainly which figures the month filter does NOT re-scope.
+ *
+ * Active Loans, Pending and Contributions Owed are positions as of today. A
+ * month filter cannot narrow them without fabricating a historical balance the
+ * group never recorded, so they carry an explicit "as of today" instead.
+ * @param {string} scope month name, or "all"
+ * @param {number} year
+ */
+function applyScopeToBalanceCards(scope, year) {
+  const asOf = scope === "all" ? `As of today · ${year}` : "As of today — not filtered by month";
+  [
+    ["activeLoans", "Active Loans"],
+    ["pendingApprovals", "Pending"],
+    ["totalArrears", "Contributions Owed"],
+  ].forEach(([id, base]) => {
+    const v = document.getElementById(id);
+    const label = v ? v.nextElementSibling : null;
+    if (!label) return;
+    label.textContent = base;
+    let note = label.nextElementSibling;
+    if (!note || !note.classList.contains("stat-scope-note")) {
+      note = document.createElement("div");
+      note.className = "stat-scope-note";
+      label.insertAdjacentElement("afterend", note);
+    }
+    note.textContent = asOf;
+  });
 }
 
 /* ------------------------------------------------------------------ *
@@ -1453,7 +1508,17 @@ async function loadMemberBreakdown(figure, body) {
     name: m.memberName,
     amountStr: m.amount,
     breakdown: Array.isArray(m.breakdown)
-      ? m.breakdown.map((b) => ({ type: b.label, amountStr: b.amount }))
+      ? m.breakdown.map((b) => ({
+        type: b.label,
+        amountStr: b.amount,
+        /* WHERE THE FIGURE CAME FROM. This mapping previously kept the label
+           and the amount and threw the rest away, so "Monthly - March 10,000"
+           gave an admin no way to tell a week late from six months late, and a
+           penalty line asserted a number with nothing behind it. The server
+           sends the due date, the lateness and the penalty's own derivation —
+           all of it is shown. */
+        note: statBreakdownNote(b),
+      }))
       : [],
   }));
 
@@ -1649,13 +1714,38 @@ function buildStatModalItem(item, type) {
   detail.className = "stat-modal-item-detail";
   detail.textContent = item.detail || "";
   if (Array.isArray(item.breakdown) && item.breakdown.length) {
-    const small = document.createElement("small");
-    small.style.cssText =
-      "color: var(--bn-gray); font-size: 0.75rem; display: block;";
-    small.textContent = item.breakdown
-      .map((b) => `${b.type}: ${formatCurrency(b.amountStr != null ? b.amountStr : "0.00")}`)
-      .join(", ");
-    detail.appendChild(small);
+    /* ONE ROW PER OBLIGATION, each with WHERE ITS FIGURE CAME FROM.
+       This was a single comma-joined line — "Monthly - March: MWK 10,000.00,
+       Monthly - March penalty: MWK 11,800.00" — which stated two numbers and
+       explained neither. Each obligation now carries its due date, how late it
+       is, and for a penalty the server's own derivation, so an admin can see
+       how the total was arrived at instead of being asked to trust it. */
+    const list = document.createElement("div");
+    list.style.cssText = "margin-top: 4px;";
+    item.breakdown.forEach((b) => {
+      const line = document.createElement("div");
+      line.style.cssText =
+        "display:flex; justify-content:space-between; gap:8px; font-size:0.75rem; "
+        + "color:var(--bn-gray); padding:2px 0; min-width:0;";
+
+      const left = document.createElement("span");
+      left.style.cssText = "min-width:0; overflow-wrap:anywhere;";
+      left.textContent = b.type;
+      if (b.note) {
+        const note = document.createElement("span");
+        note.style.cssText = "display:block; font-size:0.7rem; opacity:0.85;";
+        note.textContent = b.note;
+        left.appendChild(note);
+      }
+
+      const val = document.createElement("span");
+      val.style.cssText = "font-weight:600; white-space:nowrap; font-feature-settings:'tnum' 1;";
+      val.textContent = formatCurrency(b.amountStr != null ? b.amountStr : "0.00");
+
+      line.append(left, val);
+      list.appendChild(line);
+    });
+    detail.appendChild(list);
   }
   info.appendChild(name);
   info.appendChild(detail);
@@ -1777,10 +1867,14 @@ function appendStatModalActions(actions, item, type) {
  * one card, and a hiccup on it must not blank the rest of the dashboard.
  * @param {string} groupId
  */
-async function renderGroupHealth(groupId) {
+async function renderGroupHealth(groupId, scope) {
   const host = document.getElementById("groupHealth");
   const badge = document.getElementById("groupHealthBadge");
-  if (!host) return;
+  if (!host || !groupId) return;
+
+  // "all" (or absent) = the whole year. A month name narrows every FLOW below
+  // to that month, so the card agrees with the filter above it.
+  const monthScope = scope && scope !== "all" ? scope : null;
 
   const [compliance, accounting, collections] = await Promise.all([
     apiGet("payments.compliance", { groupId }).catch(() => null),
@@ -1818,18 +1912,37 @@ async function renderGroupHealth(groupId) {
   }
 
   // ── Collections by stream ─────────────────────────────────────────────────
-  if (collections && Array.isArray(collections.streams) && collections.streams.length) {
-    host.appendChild(healthSectionTitle("Collected by type", "Cycle to date, each against its own target"));
+  // When a month is selected the streams are rebuilt from THAT month's row, so
+  // "Collected by type" means the same period as the filter. The percentages
+  // are recomputed from the server's own per-month figures — see monthStreams().
+  const streams = monthScope
+    ? monthStreams(collections, monthScope)
+    : (collections && Array.isArray(collections.streams) ? collections.streams : []);
+
+  if (streams.length) {
+    host.appendChild(healthSectionTitle(
+      "Collected by type",
+      monthScope ? `${monthScope} only, each against its own target`
+        : "Cycle to date, each against its own target"
+    ));
     const grid = document.createElement("div");
     grid.className = "health-stream-grid";
-    collections.streams.forEach((s) => grid.appendChild(streamTile(s)));
+    streams.forEach((s) => grid.appendChild(streamTile(s)));
     host.appendChild(grid);
   }
 
   // ── Month by month, per stream, against target ────────────────────────────
   if (collections && Array.isArray(collections.months) && collections.months.length) {
-    host.appendChild(healthSectionTitle("Month by month", "Bar is collected, outline is the target"));
-    host.appendChild(collectionsChart(collections.months));
+    const months = monthScope
+      ? collections.months.filter((m) => m.month === monthScope)
+      : collections.months;
+    if (months.length) {
+      host.appendChild(healthSectionTitle(
+        monthScope ? monthScope : "Month by month",
+        "Bar is collected, outline is the target"
+      ));
+      host.appendChild(collectionsChart(months));
+    }
   }
 
   // ── Who owes what ─────────────────────────────────────────────────────────
@@ -1961,6 +2074,12 @@ function healthSectionTitle(title, note) {
 function streamTile(s) {
   const pct = Number(s.percentCollected) || 0;
   const color = HEALTH_STREAM_COLORS[s.key] || "var(--bn-gray)";
+  /* NOTHING WAS DUE this period. Seed money falls due once, so in any other
+     month its target is legitimately zero — and "MWK 0.00 of MWK 0.00 · 0%"
+     reads as a failure to collect, while "MWK 31,500.00 of MWK 0.00 · 100%"
+     (seed banked in a month it was not due) is simply nonsense. Both are
+     stated in words instead. */
+  const noTarget = toMinor(s.target) === 0;
 
   const tile = document.createElement("div");
   tile.className = "health-stream";
@@ -1976,7 +2095,8 @@ function streamTile(s) {
   const pctEl = document.createElement("span");
   pctEl.className = "health-stream-pct";
   // Same rule as the badge: money that came in is never reported as 0%.
-  pctEl.textContent = pct === 0 && s.hasCollected ? "<1%" : `${pct}%`;
+  // A percentage of nothing is meaningless, so it is omitted rather than faked.
+  pctEl.textContent = noTarget ? "—" : (pct === 0 && s.hasCollected ? "<1%" : `${pct}%`);
   head.append(dot, name, pctEl);
 
   const track = document.createElement("div");
@@ -1985,7 +2105,9 @@ function streamTile(s) {
   fill.className = "health-stream-fill";
   // Draw a hairline for a nonzero-but-tiny collection, so "something came in"
   // is visible rather than an empty bar contradicting the figure beside it.
-  fill.style.width = `${s.hasCollected ? Math.max(2, Math.min(100, pct)) : 0}%`;
+  // No target ⇒ no bar. A full bar against nothing due would read as a
+  // completed collection that never existed.
+  fill.style.width = noTarget ? "0%" : `${s.hasCollected ? Math.max(2, Math.min(100, pct)) : 0}%`;
   fill.style.background = color;
   track.appendChild(fill);
 
@@ -1994,12 +2116,14 @@ function streamTile(s) {
   const got = document.createElement("strong");
   got.textContent = formatCurrency(s.collected);
   const of = document.createElement("span");
-  of.textContent = ` of ${formatCurrency(s.target)}`;
+  of.textContent = noTarget
+    ? (s.hasCollected ? " collected — none was due this period" : " — nothing due this period")
+    : ` of ${formatCurrency(s.target)}`;
   figures.append(got, of);
 
   tile.append(head, track, figures);
 
-  if (Number(s.outstanding) > 0) {
+  if (!noTarget && Number(s.outstanding) > 0) {
     const short = document.createElement("div");
     short.className = "health-stream-short";
     short.textContent = `${formatCurrency(s.outstanding)} still to collect`;
@@ -3285,4 +3409,90 @@ function penaltyOwed(penalty) {
   return penalty.amountOutstanding != null
     ? penalty.amountOutstanding
     : penalty.amountAccrued;
+}
+
+/**
+ * Rebuild the per-stream tiles for ONE month, from the server's own per-month
+ * figures.
+ *
+ * The percentage is the only thing derived here, and it is derived exactly the
+ * way payment_stream_row() derives it server-side, including the "never report
+ * 0% when money actually came in" floor — otherwise choosing a month would
+ * re-introduce the very bug the owner reported.
+ *
+ * No money is summed or divided: `collected` and `target` are the server's own
+ * strings for that month, and `outstanding` is their difference in minor units.
+ *
+ * @param {Object} collections payments.collections payload
+ * @param {string} monthName e.g. "August"
+ * @return {Array<Object>} stream rows in the same shape streamTile() expects
+ */
+function monthStreams(collections, monthName) {
+  if (!collections || !Array.isArray(collections.months)) return [];
+  const row = collections.months.find((m) => m.month === monthName);
+  if (!row) return [];
+
+  return [
+    ["seed_money", "Seed Money", row.seed],
+    ["monthly_contribution", "Monthly Contributions", row.monthly],
+    ["loan_repayments", "Loan Repayments", row.loans],
+  ].map(([key, label, cell]) => {
+    const collectedMinor = toMinor(cell.collected);
+    const targetMinor = toMinor(cell.target);
+
+    let pct;
+    if (targetMinor > 0) {
+      pct = Math.min(100, Math.floor((collectedMinor * 100) / targetMinor));
+      // Same floor as the server: money that came in is never reported as 0%.
+      if (pct === 0 && collectedMinor > 0) pct = 1;
+    } else {
+      pct = collectedMinor > 0 ? 100 : 0;
+    }
+
+    return {
+      key,
+      label,
+      collected: cell.collected,
+      target: cell.target,
+      outstanding: fromMinor(Math.max(0, targetMinor - collectedMinor)),
+      percentCollected: pct,
+      hasCollected: collectedMinor > 0,
+    };
+  });
+}
+
+/**
+ * The one-line derivation under an arrears row: when it fell due, how late it
+ * is, and for a penalty, the sum the server actually used.
+ *
+ * Every part comes from the server. `daysLate` is computed server-side in
+ * group_member_breakdown(); the penalty terms come from the penalty engine's
+ * own output. Nothing here recomputes money or dates.
+ *
+ * @param {Object} b one breakdown entry from payments.memberBreakdown
+ * @return {string} "" when there is nothing truthful to add
+ */
+function statBreakdownNote(b) {
+  const bits = [];
+
+  const due = b.dueDate ? formatServerDate(b.dueDate) : "";
+  if (due) bits.push("due " + due);
+
+  if (typeof b.daysLate === "number" && b.daysLate > 0) {
+    bits.push(b.daysLate + (b.daysLate === 1 ? " day late" : " days late"));
+  }
+
+  // A penalty must never assert a figure without the sum behind it.
+  const pen = b.penalty;
+  if (pen) {
+    const rate = pen.dailyAmount || pen.monthlyAmount || pen.amountPerPeriod;
+    const periods = pen.periodsCharged != null ? pen.periodsCharged : pen.daysLate;
+    if (rate && periods != null) {
+      bits.push(`${periods} × ${formatCurrency(rate)}`);
+    } else if (pen.penaltyType) {
+      bits.push(String(pen.penaltyType) + " penalty");
+    }
+  }
+
+  return bits.join(" · ");
 }

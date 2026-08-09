@@ -741,6 +741,11 @@ function buildLedgerTable(headers) {
   const headRow = el("tr");
   headers.forEach((h) => {
     const th = el("th");
+    // The header labels ARE the ledgerCell() labels, so one set aligns the
+    // header and its column together and they cannot drift apart.
+    if (LEDGER_MONEY_LABELS.has(h)) {
+      th.className = "cell-right";
+    }
     th.textContent = h;
     headRow.appendChild(th);
   });
@@ -751,9 +756,32 @@ function buildLedgerTable(headers) {
   return {wrapper, tbody};
 }
 
+/**
+ * Column labels that carry a FIGURE, so their cells are right-aligned.
+ *
+ * These ledgers were built through ledgerCell(), which applied no alignment —
+ * so "Amount" and "Running Balance" sat left-aligned while the same figures
+ * elsewhere in the app sit right. A money column is only comparable by eye when
+ * the decimals line up. Kept identical to financial_reports_sql.js so a member
+ * and an admin see the same statement laid out the same way.
+ */
+const LEDGER_MONEY_LABELS = new Set([
+  "Amount", "Running Balance", "Running Outstanding", "Charged", "Waived", "Net",
+  "Balance", "Outstanding", "Total",
+]);
+
+/**
+ * A ledger td with its data-label, right-aligned when it holds a figure.
+ * @param {string} label column name; also the mobile card's row label
+ * @param {string} text already-formatted content
+ * @return {HTMLElement}
+ */
 function ledgerCell(label, text) {
   const td = el("td");
   td.setAttribute("data-label", label);
+  if (LEDGER_MONEY_LABELS.has(label)) {
+    td.className = "cell-right cell-nowrap";
+  }
   td.textContent = text;
   return td;
 }

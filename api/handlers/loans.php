@@ -30,6 +30,14 @@ const LOAN_FALLBACK_MAX_ACTIVE_LOANS = 1;
 // Statuses that count against a member's active-loan allowance.
 const LOAN_ACTIVE_STATUSES = ['pending', 'approved', 'disbursed'];
 
+/* THE GUARANTOR CAP. Owner's rule (2026-08-09): guarantors are OPTIONAL — not
+   every group needs one — but a group that requires them is capped at 2.
+   This is a HARD cap, not a default: `loans` carries exactly two guarantor
+   slots, so a third could not be stored even if a rule allowed it. Defined here
+   and read by rules.php so the settings screen cannot accept a number the loans
+   table is unable to hold. */
+const GUARANTOR_HARD_CAP = 2;
+
 // What a loan is FOR. Stored on loans.loanType (VARCHAR(40) NOT NULL DEFAULT
 // 'Other') so lending can be reported by purpose. Server-side allowlist: an
 // unrecognised or absent value falls back to 'Other' rather than being trusted
@@ -111,7 +119,7 @@ if (!function_exists('loan_fetch_row')) {
             . 'l.interestRateMonth1, l.interestRateMonth2, l.interestRateMonth3, '
             . 'l.totalInterest, l.totalRepayment, l.monthlyPayment, l.disbursedAmount, l.disbursedAt, '
             . 'l.disbursedBy, l.disbursementMethod, l.requestedAt, l.approvedBy, l.approvedAt, l.rejectedBy, '
-            . 'l.rejectedAt, l.rejectionReason, l.purpose, l.loanType, l.collateral, l.guarantorName, l.guarantorPhone, '
+            . 'l.rejectedAt, l.rejectionReason, l.purpose, l.loanType, l.collateral, l.guarantorName, l.guarantorPhone, l.guarantor2Name, l.guarantor2Phone, l.guarantor2Relationship, '
             . 'l.guarantorRelationship, l.amountRepaid, l.remainingBalance, l.penaltiesCharged, '
             . 'l.createdAt, l.updatedAt, l.completedAt, '
             /* Same last-received-payment pair as list_loans(), so the detail
@@ -821,6 +829,10 @@ if (!function_exists('request_loan')) {
             json_error(loan_repayment_period_error($termBounds), 422);
         }
 
+        // Guarantors, if this group requires them. Validated before the loan is
+        // written, never after.
+        $guarantors = loan_validate_guarantors($rules, $body);
+
         // Single source of truth shared with loans.eligibility (loan_eligibility_endpoint)
         // — the modal preview and this server-side gate can never disagree.
         $standing = loan_member_standing($pdo, $groupId, (string) $caller['uid']);
@@ -860,12 +872,14 @@ if (!function_exists('request_loan')) {
             . 'interestRateMonth1, interestRateMonth2, interestRateMonth3, '
             . 'totalInterest, totalRepayment, monthlyPayment, requestedAt, purpose, loanType, '
             . 'collateral, guarantorName, guarantorPhone, guarantorRelationship, '
+            . 'guarantor2Name, guarantor2Phone, guarantor2Relationship, '
             . 'amountRepaid, remainingBalance, penaltiesCharged, createdAt, updatedAt) '
             . 'VALUES (:loanId, :groupId, :loanNumber, :borrowerId, :borrowerName, :borrowerEmail, '
             . ":principalAmount, 'pending', :repaymentPeriod, "
             . ':rate1, :rate2, :rate3, '
             . ":totalInterest, :totalRepayment, :monthlyPayment, NOW(), :purpose, :loanType, "
             . ':collateral, :guarantorName, :guarantorPhone, :guarantorRelationship, '
+            . ':guarantor2Name, :guarantor2Phone, :guarantor2Relationship, '
             . ":amountRepaid, :remainingBalance, :penaltiesCharged, NOW(), NOW())"
         );
 
@@ -889,15 +903,119 @@ if (!function_exists('request_loan')) {
             ':purpose' => $purpose,
             ':loanType' => $loanType,
             ':collateral' => loan_optional_text($body['collateral'] ?? null),
-            ':guarantorName' => loan_optional_text($body['guarantorName'] ?? null),
-            ':guarantorPhone' => loan_optional_text($body['guarantorPhone'] ?? null),
-            ':guarantorRelationship' => loan_optional_text($body['guarantorRelationship'] ?? null),
+            // From loan_validate_guarantors(), which has already enforced the
+            // group's policy and normalised the slots — NOT re-read from the
+            // body, or a request could bypass the check by ordering its fields
+            // differently.
+            ':guarantorName' => $guarantors[0]['name'],
+            ':guarantorPhone' => $guarantors[0]['phone'],
+            ':guarantorRelationship' => $guarantors[0]['relationship'],
+            ':guarantor2Name' => $guarantors[1]['name'],
+            ':guarantor2Phone' => $guarantors[1]['phone'],
+            ':guarantor2Relationship' => $guarantors[1]['relationship'],
             ':amountRepaid' => '0.00',
             ':remainingBalance' => '0.00',
             ':penaltiesCharged' => '0.00',
         ]);
 
         json_response(['loan' => loan_fetch_row($pdo, $loanId)], 201);
+    }
+}
+
+if (!function_exists('loan_guarantor_policy')) {
+    /**
+     * The group's guarantor policy, resolved and clamped.
+     *
+     * Read by both the request gate and loans.eligibility, so the member's
+     * preview and the server's refusal can never disagree about whether a
+     * guarantor is needed.
+     *
+     * @return array{required:bool, min:int, max:int}
+     */
+    function loan_guarantor_policy(?array $rules): array
+    {
+        $required = (int) ($rules['guarantorsRequired'] ?? 0) === 1;
+        $min = (int) ($rules['guarantorsMinCount'] ?? 1);
+        $max = (int) ($rules['guarantorsMaxCount'] ?? GUARANTOR_HARD_CAP);
+
+        // Clamp to what the table can actually hold, whatever the rules row says.
+        $max = max(1, min($max, GUARANTOR_HARD_CAP));
+        $min = max(1, min($min, $max));
+
+        return [
+            'required' => $required,
+            // A group that does not require guarantors has no minimum — that is
+            // the owner's rule: "no min or max as it's optional".
+            'min' => $required ? $min : 0,
+            'max' => $max,
+        ];
+    }
+}
+
+if (!function_exists('loan_validate_guarantors')) {
+    /**
+     * Read and check the guarantors on a loan request.
+     *
+     * OWNER'S RULE (2026-08-09): guarantors are OPTIONAL — "not all groups need
+     * a guarantor" — so a group that has not opted in imposes no minimum and a
+     * request without one is perfectly valid. A group that DOES require them
+     * takes at least its configured minimum and at most 2.
+     *
+     * The cap of 2 is enforced even when guarantors are optional, because the
+     * loans table has exactly two slots: accepting a third would silently
+     * discard it, which is worse than refusing it.
+     *
+     * @param array $body the request body
+     * @return array{0:array<string,?string>,1:array<string,?string>} the two slots
+     */
+    function loan_validate_guarantors(?array $rules, array $body): array
+    {
+        $policy = loan_guarantor_policy($rules);
+
+        $slots = [];
+        foreach ([['guarantorName', 'guarantorPhone', 'guarantorRelationship'],
+                  ['guarantor2Name', 'guarantor2Phone', 'guarantor2Relationship']] as $keys) {
+            [$nameKey, $phoneKey, $relKey] = $keys;
+            $name = loan_optional_text($body[$nameKey] ?? null);
+            $slots[] = [
+                'name' => $name,
+                'phone' => loan_optional_text($body[$phoneKey] ?? null),
+                'relationship' => loan_optional_text($body[$relKey] ?? null),
+            ];
+        }
+
+        // A guarantor IS a name. Phone and relationship are detail about one.
+        $supplied = 0;
+        foreach ($slots as $s) {
+            if ($s['name'] !== null && $s['name'] !== '') {
+                $supplied++;
+            }
+        }
+
+        if ($policy['required'] && $supplied < $policy['min']) {
+            json_error(
+                'This group requires ' . $policy['min'] . ' guarantor'
+                . ($policy['min'] === 1 ? '' : 's') . ' on a loan request.',
+                422
+            );
+        }
+        if ($supplied > $policy['max']) {
+            json_error(
+                'A loan can have at most ' . $policy['max'] . ' guarantor'
+                . ($policy['max'] === 1 ? '' : 's') . '.',
+                422
+            );
+        }
+
+        // A second guarantor without a first would be stored in slot 2 with an
+        // empty slot 1, which reads as "no guarantor" everywhere else.
+        if (($slots[0]['name'] === null || $slots[0]['name'] === '')
+            && $slots[1]['name'] !== null && $slots[1]['name'] !== '') {
+            $slots[0] = $slots[1];
+            $slots[1] = ['name' => null, 'phone' => null, 'relationship' => null];
+        }
+
+        return $slots;
     }
 }
 
@@ -1134,6 +1252,10 @@ if (!function_exists('loan_eligibility_endpoint')) {
                 : money_from_minor(money_to_minor(trim((string) $rules['loanRulesMaxLoanAmount']))),
             'requireArrearsCleared' => (int) ($rules['requireArrearsClearedBeforeLoan'] ?? 0) === 1,
             'requirePenaltiesCleared' => (int) ($rules['requirePenaltiesClearedBeforeLoan'] ?? 0) === 1,
+            // The guarantor policy, from the SAME helper the request gate uses,
+            // so the form can show the right number of guarantor fields and
+            // never let a member fill in a request the server will refuse.
+            'guarantors' => loan_guarantor_policy($rules),
             'eligible' => $eligibility['eligible'],
             'reasons' => $eligibility['reasons'],
             // J6 — the borrower's full position, so an admin approving a loan is
