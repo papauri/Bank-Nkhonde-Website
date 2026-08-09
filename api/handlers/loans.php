@@ -129,7 +129,20 @@ if (!function_exists('loan_fetch_row')) {
             . "  WHERE lp.loanId = l.loanId AND lp.status = 'approved') AS lastPaymentAt, "
             . '(SELECT lp2.amount FROM loan_payments lp2 '
             . "  WHERE lp2.loanId = l.loanId AND lp2.status = 'approved' "
-            . '  ORDER BY lp2.paidAt DESC, lp2.paymentId DESC LIMIT 1) AS lastPaymentAmount '
+            . '  ORDER BY lp2.paidAt DESC, lp2.paymentId DESC LIMIT 1) AS lastPaymentAmount, '
+            /* WHEN THE NEXT INSTALMENT FALLS DUE — the earliest schedule row
+               still carrying a balance. The list previously exposed no due date
+               at all, so every caller wanting "when is this next payable" had
+               either to fetch the schedule per loan or invent a date from
+               approvedAt + term. Read from loan_repayment_schedule, which is
+               the loan's own promise, so this cannot drift from what the
+               repayment screens show. NULL on a settled loan, which is
+               correct: nothing is next when nothing is owed. */
+            . '(SELECT MIN(s.dueDate) FROM loan_repayment_schedule s '
+            . '  WHERE s.loanId = l.loanId AND s.balance > 0) AS nextDueDate, '
+            . '(SELECT s2.totalDue - s2.amountPaid FROM loan_repayment_schedule s2 '
+            . '  WHERE s2.loanId = l.loanId AND s2.balance > 0 '
+            . '  ORDER BY s2.dueDate ASC LIMIT 1) AS nextDueAmount '
             . 'FROM loans l '
             . 'LEFT JOIN members m ON m.groupId = l.groupId AND m.uid = l.borrowerId '
             . 'LEFT JOIN users u ON u.uid = l.borrowerId '
@@ -398,7 +411,20 @@ if (!function_exists('list_loans')) {
             . "  WHERE lp.loanId = l.loanId AND lp.status = 'approved') AS lastPaymentAt, "
             . '(SELECT lp2.amount FROM loan_payments lp2 '
             . "  WHERE lp2.loanId = l.loanId AND lp2.status = 'approved' "
-            . '  ORDER BY lp2.paidAt DESC, lp2.paymentId DESC LIMIT 1) AS lastPaymentAmount '
+            . '  ORDER BY lp2.paidAt DESC, lp2.paymentId DESC LIMIT 1) AS lastPaymentAmount, '
+            /* WHEN THE NEXT INSTALMENT FALLS DUE — the earliest schedule row
+               still carrying a balance. The list previously exposed no due date
+               at all, so every caller wanting "when is this next payable" had
+               either to fetch the schedule per loan or invent a date from
+               approvedAt + term. Read from loan_repayment_schedule, which is
+               the loan's own promise, so this cannot drift from what the
+               repayment screens show. NULL on a settled loan, which is
+               correct: nothing is next when nothing is owed. */
+            . '(SELECT MIN(s.dueDate) FROM loan_repayment_schedule s '
+            . '  WHERE s.loanId = l.loanId AND s.balance > 0) AS nextDueDate, '
+            . '(SELECT s2.totalDue - s2.amountPaid FROM loan_repayment_schedule s2 '
+            . '  WHERE s2.loanId = l.loanId AND s2.balance > 0 '
+            . '  ORDER BY s2.dueDate ASC LIMIT 1) AS nextDueAmount '
             . 'FROM loans l '
             . 'LEFT JOIN members m ON m.groupId = l.groupId AND m.uid = l.borrowerId '
             . 'LEFT JOIN users u ON u.uid = l.borrowerId '

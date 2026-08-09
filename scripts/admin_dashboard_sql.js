@@ -420,7 +420,7 @@ function currentGroupId() {
  * @param {number} year
  */
 function applyScopeToBalanceCards(scope, year) {
-  const asOf = scope === "all" ? `As of today · ${year}` : "As of today — not filtered by month";
+  // Labels stay clean; the qualifier is said ONCE below.
   [
     ["activeLoans", "Active Loans"],
     ["pendingApprovals", "Pending"],
@@ -428,16 +428,31 @@ function applyScopeToBalanceCards(scope, year) {
   ].forEach(([id, base]) => {
     const v = document.getElementById(id);
     const label = v ? v.nextElementSibling : null;
-    if (!label) return;
-    label.textContent = base;
-    let note = label.nextElementSibling;
-    if (!note || !note.classList.contains("stat-scope-note")) {
-      note = document.createElement("div");
-      note.className = "stat-scope-note";
-      label.insertAdjacentElement("afterend", note);
-    }
-    note.textContent = asOf;
+    if (label) label.textContent = base;
+    // Remove the per-card note the first version wrote.
+    const stale = v?.closest(".stat-card")?.querySelector(".stat-scope-note");
+    if (stale) stale.remove();
   });
+
+  /* SAID ONCE, BESIDE THE FILTER.
+     The first version put "As of today — not filtered by month" on all three
+     balance cards, which put the same sentence on screen three times in one
+     glance and crowded out the figures it was meant to qualify. One line under
+     the control that causes the behaviour is where it belongs. */
+  const filter = document.querySelector(".dashboard-month-filter");
+  if (!filter) return;
+  let note = filter.querySelector(".stat-scope-note");
+  if (scope === "all") {
+    if (note) note.remove();
+    return;
+  }
+  if (!note) {
+    note = document.createElement("p");
+    note.className = "stat-scope-note";
+    filter.appendChild(note);
+  }
+  note.textContent = `Showing ${scope} ${year} collections. Active loans, pending approvals `
+    + "and contributions owed are always today's position.";
 }
 
 /* ------------------------------------------------------------------ *
@@ -1882,6 +1897,11 @@ async function renderGroupHealth(groupId, scope) {
     apiGet("payments.collections", { groupId }).catch(() => null),
   ]);
 
+  // Shared with the stat cards above, so "Contributions Owed" can say WHO and
+  // SINCE WHEN without asking the server the same question a second time.
+  lastCompliance = compliance;
+  renderStatCardDetails();
+
   host.replaceChildren();
   if (!compliance && !accounting) {
     const p = document.createElement("p");
@@ -2753,6 +2773,10 @@ window.navigateToStatPage = function navigateToStatPage(type) {
  * Wire the static buttons/menus that exist independent of loaded data.
  */
 function setupEventListeners() {
+  // The visible "this leads somewhere" cue. Without it the cards were
+  // undiscoverable on touch, where cursor:pointer does not exist.
+  markStatCardsActionable();
+
   document
     .getElementById("logoutBtnSidebar")
     ?.addEventListener("click", handleLogout);
@@ -3495,4 +3519,120 @@ function statBreakdownNote(b) {
   }
 
   return bits.join(" · ");
+}
+
+/** Last payments.compliance payload, shared with the stat cards. */
+let lastCompliance = null;
+
+/**
+ * Put the ONE fact that matters under each stat card.
+ *
+ * The four cards each showed a bare figure. "MWK 304,700.00" tells an admin how
+ * much is owed but not by how many people or since when, and "1" tells them a
+ * loan is out but not how much of it. The answers were already on the page —
+ * further down, in Group Health — but a figure that needs you to scroll to
+ * interpret it is a figure you cannot act on at a glance.
+ *
+ * Every value here is a server string or a count of server rows; the only
+ * arithmetic is choosing which sentence to write.
+ */
+function renderStatCardDetails() {
+  const setDetail = (valueId, text) => {
+    const v = document.getElementById(valueId);
+    const card = v && v.closest(".stat-card");
+    if (!card) return;
+    let el = card.querySelector(".stat-card-detail");
+    if (!text) { if (el) el.remove(); return; }
+    if (!el) {
+      el = document.createElement("div");
+      el.className = "stat-card-detail";
+      // After the label, so it reads as a qualifier on the figure.
+      const label = card.querySelector(".stat-label");
+      if (label) label.insertAdjacentElement("afterend", el);
+      else card.appendChild(el);
+    }
+    el.textContent = text;
+  };
+
+  /* ── Collections: when money last actually came in ────────────────────────
+     The admin equivalent of the member's "last paid". A collections total with
+     no sense of recency cannot tell an admin whether the group is still
+     collecting or has gone quiet. Future-dated rows are excluded — money that
+     has not arrived cannot be the last received. */
+  const now = Date.now();
+  const received = (Array.isArray(groupData.payments) ? groupData.payments : [])
+    .filter((p) => isVerifiedPayment(p) && p.paidAt)
+    .map((p) => parseServerDate(p.paidAt))
+    .filter((d) => d && d.getTime() <= now)
+    .sort((a, b) => b - a);
+  if (received.length) {
+    const days = Math.floor((now - received[0].getTime()) / 86400000);
+    const ago = days === 0 ? "today" : days === 1 ? "yesterday" : `${days} days ago`;
+    setDetail("totalCollections", `Last received ${formatServerDate(received[0].toISOString())} (${ago})`);
+  } else {
+    setDetail("totalCollections", "No payments received yet");
+  }
+
+  // ── Contributions Owed: who, and since when ───────────────────────────────
+  const behind = Array.isArray(lastCompliance && lastCompliance.behind)
+    ? lastCompliance.behind : [];
+  if (behind.length) {
+    const oldest = behind
+      .map((b) => b.oldestDueDate)
+      .filter(Boolean)
+      .sort()[0];
+    const when = oldest ? formatServerDate(oldest) : "";
+    setDetail("totalArrears",
+      `${behind.length} ${behind.length === 1 ? "member" : "members"}`
+      + (when ? ` · oldest due ${when}` : ""));
+  } else if (lastCompliance) {
+    setDetail("totalArrears", "Everyone is up to date");
+  }
+
+  // ── Active Loans: the money still out, not just the count ─────────────────
+  const ls = groupData.loansSummary || {};
+  if (ls.activeBalance != null) {
+    setDetail("activeLoans", `${formatCurrency(ls.activeBalance)} still to collect`);
+  }
+
+  // ── Pending: how long the oldest claim has been waiting ───────────────────
+  const pending = (Array.isArray(groupData.payments) ? groupData.payments : [])
+    .filter((p) => String(p.approvalStatus) === "pending");
+  if (!pending.length) {
+    setDetail("pendingApprovals", "Nothing waiting for review");
+  } else {
+    const dates = pending.map((p) => parseServerDate(p.paidAt)).filter(Boolean);
+    if (dates.length) {
+      const oldest = new Date(Math.min(...dates.map((d) => d.getTime())));
+      const days = Math.floor((Date.now() - oldest.getTime()) / 86400000);
+      setDetail("pendingApprovals", days > 0
+        ? `Oldest waiting ${days} ${days === 1 ? "day" : "days"}`
+        : "Submitted today");
+    } else {
+      setDetail("pendingApprovals", `${pending.length} awaiting review`);
+    }
+  }
+}
+
+/**
+ * Give each stat card a visible cue that it opens something.
+ *
+ * The cards have always been buttons, but the only signal was `cursor:pointer`
+ * — which does not exist on a touch screen, so on a phone an admin had no way
+ * to know the figures led anywhere. Same defect, and same fix, as the member
+ * dashboard's hero tiles.
+ *
+ * These cards NAVIGATE (to manage_payments / manage_loans) rather than
+ * expanding in place, so the cue is an arrow rather than a chevron: it should
+ * not imply a panel is about to open below.
+ */
+function markStatCardsActionable() {
+  document.querySelectorAll(".stat-card.clickable").forEach((card) => {
+    if (card.querySelector(".stat-card-cue")) return;
+    const cue = document.createElement("span");
+    cue.className = "stat-card-cue";
+    cue.setAttribute("aria-hidden", "true");
+    cue.textContent = "→";
+    card.appendChild(cue);
+  });
 }

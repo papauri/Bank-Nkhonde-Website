@@ -194,6 +194,11 @@ async function loadGroupData() {
   if (!currentGroupId) return;
   await loadContributions();
   await loadLoans();
+  /* Called AGAIN after loadLoans(). loadContributions() runs first and fills
+     the arrears half, but myLoans is still empty at that point, so the loan
+     card's "next instalment due" would silently keep its placeholder. Both
+     halves are only knowable once both loaders have finished. */
+  renderWhenDetails();
   await loadAccountStatement();
   await loadGroupStats();
 }
@@ -220,6 +225,9 @@ async function loadContributions() {
     renderPaymentBreakdown(obligations);
 
     renderTopStats();
+    // WHEN, not just what: which month is owed and how late, and when the next
+    // loan instalment falls. The two cards a member acts on.
+    renderWhenDetails();
     renderContributionTrendChart();
   } catch (error) {
     obligations = null;
@@ -966,4 +974,78 @@ function showToast(message, type = "info") {
     toast.classList.remove("show");
     setTimeout(() => toast.remove(), 300);
   }, 5000);
+}
+
+/**
+ * Put the WHEN on the two cards a member actually acts on.
+ *
+ * "Contributions Owed / Late or unpaid contributions" says what the figure
+ * means but not which month it is for or how late it is — and lateness is the
+ * thing that decides whether a member pays today or next week. Same for the
+ * loan balance and its next instalment.
+ *
+ * Everything comes from payments.obligations, already loaded by
+ * loadContributions(). No new request, no money arithmetic — the only
+ * computation is days between two dates, for wording.
+ */
+function renderWhenDetails() {
+  const setText2 = (id, text) => {
+    const el = document.getElementById(id);
+    if (el && text) el.textContent = text;
+  };
+
+  if (!obligations) return;
+
+  // ── Contributions Owed: the oldest unpaid month, and how late ────────────
+  const owed = [];
+  const consider = (label, month, o) => {
+    if (!o || numberOf(o.arrears) <= 0) return;
+    const due = o.dueDate ? new Date(String(o.dueDate).replace(" ", "T")) : null;
+    owed.push({ label, month, due: due && !isNaN(due.getTime()) ? due : null });
+  };
+  if (obligations.seedMoney && obligations.seedMoney.configured) {
+    consider("Seed money", "Seed money", obligations.seedMoney);
+  }
+  const months = (obligations.monthlyContributions && obligations.monthlyContributions.months) || [];
+  months.forEach((m) => { if (m.counts) consider("contribution", m.month, m); });
+  if (obligations.serviceFee) consider("Service fee", "Service fee", obligations.serviceFee);
+
+  owed.sort((a, b) => (a.due || 0) - (b.due || 0));
+
+  if (!owed.length) {
+    setText2("arrearsDetail", "Nothing owed — you are up to date");
+  } else {
+    const first = owed[0];
+    const what = first.month === first.label ? first.label : `${first.month} ${first.label}`;
+    let line = what;
+    if (first.due) {
+      const days = Math.floor((Date.now() - first.due.getTime()) / 86400000);
+      line += days > 0
+        ? ` · ${days} ${days === 1 ? "day" : "days"} late`
+        : ` · due ${first.due.toLocaleDateString("en-GB", { day: "numeric", month: "short" })}`;
+    }
+    if (owed.length > 1) line += ` (+${owed.length - 1} more)`;
+    setText2("arrearsDetail", line);
+  }
+
+  // ── Loan Balance: when the next instalment falls due ──────────────────────
+  // myLoans is already filtered to this member by loadLoans().
+  // nextDueDate is the earliest schedule row still carrying a balance — the
+  // loan's own promise. loans.list exposed NO due date until this was added;
+  // an earlier version of this code read `l.dueDate`, a field that does not
+  // exist, and silently rendered nothing.
+  const live = (Array.isArray(myLoans) ? myLoans : [])
+    .filter((l) => numberOf(l.remainingBalance) > 0 && l.nextDueDate)
+    .map((l) => new Date(String(l.nextDueDate).replace(" ", "T")))
+    .filter((d) => !isNaN(d.getTime()))
+    .sort((a, b) => a - b);
+
+  if (live.length) {
+    const d = live[0];
+    const days = Math.ceil((d.getTime() - Date.now()) / 86400000);
+    const when = d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+    setText2("outstandingDetail", days < 0
+      ? `Was due ${when} · ${Math.abs(days)} days overdue`
+      : days === 0 ? `Due today (${when})` : `Next due ${when} · in ${days} days`);
+  }
 }

@@ -967,11 +967,50 @@
     /* Says which figures the month filter does NOT narrow. A balance is a
        position as of today, so filtering it by month would invent a figure the
        group never recorded — the note is what stops the page implying it. */
-    .stat-scope-note {
+    /* One line under the filter saying what it does and does not narrow.
+       .dashboard-month-filter is a wrapping flex row, so this claims a full
+       row of its own rather than squeezing in beside the select. */
+    .dashboard-month-filter .stat-scope-note {
+      flex: 1 0 100%;
+      margin: 0;
       font-size: var(--bn-text-xs);
-      color: var(--bn-gray);
-      margin-top: 2px;
+      color: var(--bn-gray-600);
+      line-height: 1.45;
+      max-width: 62ch;
+    }
+
+    /* The one fact that makes the figure above it actionable — who owes it, how
+       much is still out, how long the oldest claim has waited. */
+    .stat-card-detail {
+      margin-top: 4px;
+      font-size: var(--bn-text-xs);
+      color: var(--bn-gray-700);
+      font-weight: 600;
       line-height: 1.4;
+      overflow-wrap: anywhere;
+    }
+
+    /* "This leads somewhere." An arrow, not a chevron: these cards NAVIGATE
+       rather than expanding in place, and a chevron would promise a panel. */
+    .stat-card-cue {
+      position: absolute;
+      right: 10px;
+      bottom: 8px;
+      font-size: 13px;
+      line-height: 1;
+      color: var(--bn-accent-dark);
+      opacity: 0.85;
+      pointer-events: none;
+    }
+
+    .stat-card.clickable {
+      position: relative;
+      padding-bottom: 24px;
+    }
+
+    .stat-card.clickable:hover .stat-card-cue {
+      opacity: 1;
+      transform: translateX(2px);
     }
 
     /* ── Group Health at a Glance ──────────────────────────────────────────
