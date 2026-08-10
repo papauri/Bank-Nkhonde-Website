@@ -1377,7 +1377,7 @@ function createLoanRow(loan) {
     const standingBtn = el("button", "btn btn-ghost btn-sm");
     standingBtn.textContent = "Borrower standing";
     actions.append(approveBtn, rejectBtn, standingBtn);
-  } else if (loan.status === "approved" || loan.status === "disbursed") {
+  } else if (isLoanActive(loan)) {
     const paymentBtn = el("button", "btn btn-accent btn-sm");
     paymentBtn.textContent = "Record Payment";
     paymentBtn.addEventListener("click", () => openRecordPaymentModal(loan.loanId));

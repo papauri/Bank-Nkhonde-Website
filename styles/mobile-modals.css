@@ -184,23 +184,89 @@
   max-width: 200px !important;
 }
 
-/* Tables in Modals - Mobile Scrollable */
-.modal-content table {
-  width: 100% !important;
-  display: block !important;
-  overflow-x: auto !important;
-  -webkit-overflow-scrolling: touch !important;
+/* Tables in Modals - Mobile Scrollable.
+   MOBILE ONLY (<=768px): the standard no-wrapper trick for horizontal table
+   scroll — turn thead/tbody into blocks and each <tr> into its OWN
+   mini-table. It only stays visually aligned because table-layout:fixed
+   splits every row's mini-table into the same equal-% columns; it must never
+   run on desktop, because there each row would size its columns from only
+   its own cells, independent of every other row. That row-independence —
+   not a missing alignment class — was the actual cause of "rows in
+   different positions": a longer member name in one row shoves every LATER
+   column in THAT row sideways while every other row's columns stay put. */
+@media (max-width: 768px) {
+  .modal-content table {
+    width: 100% !important;
+    display: block !important;
+    overflow-x: auto !important;
+    -webkit-overflow-scrolling: touch !important;
+  }
+
+  .modal-content table thead,
+  .modal-content table tbody {
+    display: block !important;
+  }
+
+  .modal-content table tr {
+    display: table !important;
+    width: 100% !important;
+    table-layout: fixed !important;
+  }
 }
 
-.modal-content table thead,
-.modal-content table tbody {
-  display: block !important;
+/* Desktop (>768px): keep tables in modals as REAL tables — one column grid
+   computed once and shared by every row, so columns always line up — and
+   scroll the table itself horizontally if it's wider than the modal, rather
+   than squeezing it into fixed equal columns. */
+@media (min-width: 769px) {
+  .modal-content table {
+    display: table !important;
+    width: 100% !important;
+    table-layout: auto !important;
+    overflow-x: auto !important;
+  }
+
+  .modal-content table thead {
+    display: table-header-group !important;
+  }
+
+  .modal-content table tbody {
+    display: table-row-group !important;
+  }
+
+  .modal-content table tr {
+    display: table-row !important;
+    width: auto !important;
+  }
 }
 
-.modal-content table tr {
+/* .data-table (e.g. "All Payment Details") is deliberately NOT
+   .table-responsive — it never collapses into mobile cards, so it needs the
+   real single-grid table behaviour above on MOBILE too, not just desktop,
+   otherwise it would fall back into the row-independent mobile hack and
+   suffer the same "rows in different positions" bug on small screens. These
+   selectors carry more classes than ".modal-content table ..." above, so
+   they win at every width regardless of which media query last applied. */
+.modal-content .data-table {
   display: table !important;
   width: 100% !important;
-  table-layout: fixed !important;
+  table-layout: auto !important;
+  min-width: 100% !important;
+  overflow-x: auto !important;
+}
+
+.modal-content .data-table thead {
+  display: table-header-group !important;
+}
+
+.modal-content .data-table tbody {
+  display: table-row-group !important;
+}
+
+.modal-content .data-table tr {
+  display: table-row !important;
+  width: auto !important;
+  table-layout: auto !important;
 }
 
 /* Responsive tables inside a modal: let them COLLAPSE INTO CARDS (like page
@@ -332,7 +398,8 @@ body.modal-open {
 
 /* Extra Large Modals */
 .modal-content[style*="max-width: 800px"],
-.modal-content[style*="max-width: 900px"] {
+.modal-content[style*="max-width: 900px"],
+.modal-content[style*="max-width: 1400px"] {
   max-width: 95vw !important;
 }
 
@@ -343,6 +410,16 @@ body.modal-open {
 
   .modal-content[style*="max-width: 900px"] {
     max-width: 900px !important;
+  }
+
+  /* Without this, the generic ".modal-content { max-width: 700px }" desktop
+     rule below (min-width: 1024px) silently clamped this modal to 700px even
+     though its inline style requests 1400px — same specificity tie as the
+     800/900 rules above, just missing its own entry. That's why "All Payment
+     Details" (manage_payments.html) rendered as a narrow ~700px box with an
+     8-column table squeezed inside it instead of the wide table it needs. */
+  .modal-content[style*="max-width: 1400px"] {
+    max-width: min(1400px, 95vw) !important;
   }
 }
 

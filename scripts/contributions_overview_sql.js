@@ -410,8 +410,14 @@ function renderContributionsList(rows) {
 
   const thead = document.createElement("thead");
   const headRow = document.createElement("tr");
+  // The money columns below are right-aligned (moneyCell()); these headers
+  // were not, so "Expected (MWK)" sat left/centred while every 10,000.00
+  // under it hugged the right edge — the header and its column never shared
+  // an edge to scan down, which is what read as "the rows aren't aligned".
+  const MONEY_HEADERS = new Set(["Expected (MWK)", "Paid (MWK)", "Arrears (MWK)"]);
   ["Member Name", "Expected (MWK)", "Paid (MWK)", "Arrears (MWK)", "Status", "Due Date"].forEach((label) => {
     const th = document.createElement("th");
+    if (MONEY_HEADERS.has(label)) th.className = "cell-right";
     th.textContent = label;
     headRow.appendChild(th);
   });

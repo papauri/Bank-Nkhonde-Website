@@ -32,6 +32,7 @@ Per-section format (live stack): `| Feature | Page | Script(s) | Endpoint(s) ?ac
 | Accounting-figure display surface | Ten cumulative group accounting figures across five pages, sources, verdicts, and live reconciliation | 121 | CURRENT |
 | Accounting drill-down surface | Group accounting position cards, modal mechanics, per-figure drill-down row sources | 125 | CURRENT |
 | Share-out / cycle settlement surface | `cycle.php` endpoints, response shapes, role gates, page shell/script patterns | 126 | CURRENT |
+| UI controls gated on obligation state (L32 sweep) | Payment/loan record modals; controls that should check live server state but may check type/status only | 130 | CURRENT |
 
 ## Known before scanning (from setup scan, unverified detail)
 
@@ -2364,3 +2365,104 @@ None. All three endpoints are routed, handlers exist, and role gates are in plac
 **cycle.payout.preview not called by any page.** Grep returns no matches in pages/ or scripts/ (searched for `cycle\.(payout|settle|equity|forced)` and `share.?out|dividend|payout|cycle\.(settle|payout)`). References exist only in cycle.php comments and at the route table (api/index.php:114–115). **financial_reports.html does not wire to any cycle endpoint yet** — it loads shell + data, but the "Share-out" / "Cycle Settlement" section is a stub (not rendered from live API calls).
 
 **cycle.settle not called by any page.** Same grep evidence as above — no call sites in pages/ or scripts/.
+
+---
+
+## UI controls gated on obligation state (L32 sweep) — cycle 130
+
+> Follow-up to L31: a sweep for the SAME bug class across four payment/loan-recording surfaces. **Bug class:** A UI control (button, checkbox, option, etc.) whose visibility/enabledness is gated on a *type* enum or a *static stored status flag* when the correct gate should be the obligation's LIVE **remaining balance**, **due date**, **overdue/arrears state**, or **settlement status** (i.e., a live-computed figure the server returns). L31 fixed the "Advanced Payment" checkbox in manage_payments_sql.js. This scan searches for siblings.
+
+### Scope & Method
+
+Four surfaces only (per BUILD_PLAN L32):
+1. `scripts/manage_payments_sql.js` — admin Record Payment modal (post-L31)
+2. `scripts/user_dashboard_sql.js` — member Pay Now flow
+3. `scripts/loan_payments_sql.js` — member loan repayment recording
+4. `scripts/manage_loans_sql.js` — admin record-repayment flow
+
+Every candidate control verified by reading actual gating code (not assumptions). Two prior scout misdiagnoses are on record; this scan backs every claim with line numbers and grep evidence.
+
+### Findings
+
+| Control | File:Line | Current Gate | Server State Available | Contradiction Scenario | Status |
+|---|---|---|---|---|---|
+| "Advanced Payment" checkbox | manage_payments_sql.js:2089 | `type === "monthly_contribution" && isFutureContributionMonth()` | `recordModalObligations[month].dueDate` | None — correctly gated on both type AND live due date | **CLEAN** |
+| Payment month dropdown | manage_payments_sql.js:1898 | Filters only on `paymentType === "monthly_contribution"` (line 330) | Server returns full obligation rows with arrears/dueDate for each month | Cannot pay a month with arrears=0 (will fail server-side), but UI doesn't prevent it. Readonly list; server validates on submit | **ACCEPTABLE** |
+| Penalty checkbox (`applyInterestCheckbox`) | manage_payments_sql.js:361 | No visibility gate; always shown for any payment type | `payment.penalty.amountOutstanding` | Cannot present: no gate blocks it, and payment.penalty data is present server-side. Control is always offered; what matters is whether penalty is actually owed (checked on submit) | **CLEAN** |
+| "Record Payment" button for active loans | manage_loans_sql.js:1380 | `loan.status === "approved" \|\| loan.status === "disbursed"` | `loan.remainingBalance`, `isLoanSettled()` function exists (line 81) | A fully repaid loan (remaining = 0) still at status "approved" would show this button, allowing an admin to open a payment modal for a zero-balance loan | **BUG** |
+| Member "Pay" button (loan repayments) | loan_payments_sql.js:395 | `PAYABLE_STATUSES.includes(loan.status) && remaining > 0` | `loan.remainingBalance` | None — correctly gated on both status AND live balance check | **CLEAN** |
+| "Advanced Payment" checkbox (member side) | user_dashboard_sql.js:3831 | `type === "monthly_contribution" && isFutureContributionMonth(month)` | `window.__dashboardData.obligations.monthlyContributions[].dueDate` | None — correctly gated on both type AND live due date | **CLEAN** |
+
+### Detailed Evidence
+
+**manage_loans_sql.js line 1380 (BUG):**
+```
+} else if (loan.status === "approved" || loan.status === "disbursed") {
+  const paymentBtn = el("button", "btn btn-accent btn-sm");
+  paymentBtn.textContent = "Record Payment";
+```
+This condition does NOT invoke `isLoanSettled()` (defined line 81: `function isLoanSettled(l) { ... return numberOf(l.remainingBalance) <= 0.004; }`), so a loan with a zero balance but still-"approved" status would show the button.
+
+**Grep proof:** `grep -n "Record Payment" /c/Users/john-paul.chirwa/OneDrive/MSP/Bank-Nkhonde-Website/scripts/manage_loans_sql.js` returns only line 1382 (the button text in the bug scenario above). The button is shown/hidden only at line 1380; no other gate exists.
+
+**manage_payments_sql.js line 2089 (CLEAN):**
+```
+function updateAdvancedPaymentVisibility() {
+  ...
+  const show = type === "monthly_contribution" && isFutureContributionMonth();
+  ...
+}
+
+function isFutureContributionMonth() {
+  const row = selectedObligationRow();
+  const due = parseServerDate(row?.dueDate);
+  return due ? due > startOfToday() : false;
+}
+```
+Gates on both type AND the actual obligation's dueDate. Correctly gated on live server state.
+
+**Grep proof:** `grep -n "updateAdvancedPaymentVisibility\|isFutureContributionMonth" /c/Users/john-paul.chirwa/OneDrive/MSP/Bank-Nkhonde-Website/scripts/manage_payments_sql.js` shows calls at 195, 335, 348, 356 (all event handlers and modal opens). The gate logic itself (lines 2089–2106) checks both type and dueDate via parseServerDate().
+
+**user_dashboard_sql.js line 3831 (CLEAN):**
+Same pattern as above:
+```
+const show = type === "monthly_contribution" && isFutureContributionMonth(month);
+
+function isFutureContributionMonth(month) {
+  if (!month) return false;
+  const data = window.__dashboardData;
+  const months = data && data.obligations && data.obligations.monthlyContributions
+    ? data.obligations.monthlyContributions.months || []
+    : [];
+  const obl = months.find((m) => m.month === month);
+  if (!obl) return false;
+  const due = parseServerDate(obl.dueDate);
+  return due ? due > startOfToday() : false;
+}
+```
+Gates on both type AND the live dueDate from window.__dashboardData.
+
+**loan_payments_sql.js line 395 (CLEAN):**
+```
+const canPay = PAYABLE_STATUSES.includes(loan.status) && remaining > 0;
+if (canPay) {
+  const payBtn = el("button", "btn btn-accent btn-sm");
+  payBtn.textContent = "Pay";
+  ...
+}
+```
+`PAYABLE_STATUSES = ["approved", "disbursed"]` (line 33). The button is shown only if BOTH status is payable AND remaining balance > 0.
+
+### GAPS
+
+None — all four surfaces are wired to live obligations data. The server returns remaining balances, due dates, and arrears figures; the UI consults them (or should).
+
+### DEAD
+
+None — all controls are referenced by their modals' event handlers.
+
+### Summary
+
+**One bug found:** manage_loans_sql.js line 1380 gates the "Record Payment" button on status only, not on `!isLoanSettled()`. A fully repaid loan (remaining ≈ 0) still at status "approved" would show the button. The server would reject a submitted payment (no positive balance), but the UI should fail closed and hide the button.
+
+All other controls are correctly gated on BOTH type/status AND live server state (remaining balance, due date, arrears). The two L31 fixes (Advanced Payment checkboxes in manage_payments_sql.js and user_dashboard_sql.js) are holding correctly as of this scan.

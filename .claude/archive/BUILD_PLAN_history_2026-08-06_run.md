@@ -340,3 +340,36 @@ Verbatim text of the 2026-08-05 "handing back to Cline" summary that headed BUIL
 - `node --input-type=module --check` clean on all changed scripts.
 - No innerHTML with user data.
 - All money server-side, minor units. No client money math.
+
+---
+
+## CLOSED CYCLE DETAILS — 2026-08-10 ROTATION
+
+### CYCLE L31: "Advanced Payment" checkbox validation (2026-08-10)
+
+**What shipped:** server-side coercion (`payments.php:2898-2906`) so `isAdvancedPayment` can only be true when the period's due date is strictly in the future — never a 422, the payment still records, only the classification is corrected. Client-side (`manage_payments_sql.js`) ports the member flow's due-date predicate into one shared `updateAdvancedPaymentVisibility()`, wired to all four inputs that can change the answer, force-unchecking the box whenever it hides.
+
+**Proven live (real API + DB, QA group, live-verifier):** overdue month + `isAdvancedPayment=true` → 201, DB row reads `0`. Future month + `true` → 201, DB row reads `1` (regression guard). Omitted flag → `0` both cases. Auth boundary unchanged: 401 unauthenticated, 403 cross-member. **Browser-proven (main session, QA group, QA Member Three):** August (overdue) → checkbox hidden, `checked === false`. September (future) → visible, tickable. Ticked on September then switched to August → hidden **and** unchecked (the stale-tick ordering bug closed). Seed Money → hidden. Zero console errors.
+
+**One defect caught by QA that was NOT this diff:** an unrelated, already-in-the-working-tree table-alignment change (`renderAllPaymentDetailsTable` cell classes) sat in the same file — confirmed pre-existing from an earlier session task, not introduced by this cycle's specialists.
+
+**Follow-up found during verification, not fixed this cycle:** `record_payment()` can commit a row and still return a 501 to the client if contribution penalties are misconfigured, risking an admin retry double-recording an already-successful payment (logged as L33 in the plan).
+
+### CYCLES K1, K2, K3: End-of-cycle share-out / dividend (2026-08-07)
+
+**What shipped:** a dedicated Share-Out page showing every member's payout at cycle end, the pool summary, an explicit reconciliation line, and a senior-admin-only two-step settle gate; plus `cycle.payouts.list` so a settled cycle stays readable as a permanent record instead of silently becoming a recomputed preview.
+
+**Proven live (real authenticated browser, QA Test Savings Group `cf4156a1…`):** preview renders 5 members reconciling to MWK 10,050.00 — every rendered cell byte-identical to the server string, zero client-side money math; the reconciliation line is green and driven by the server's own `balances` flag; the settled state proven via a stubbed endpoint response (banner flips green, settle section disappears, absent `shareOutPenalties` renders `—` not `undefined`); the confirm gate opens, restates 5 members / MWK 10,050.00, gates on the checkbox in both directions, and cancels clean. Auth boundary probed four ways: 401 · 422 · 405 · 403. `cycle_payouts` COUNT(*) = 0 before and after every probe — the live cycle was never settled. No page-body horizontal overflow at CSS 320 · 1024 · 1025 · 1440; the 8-column table scrolls inside its own container and collapses to per-member cards at ≤768.
+
+**Three defects caught that the static gates had all passed:**
+1. **The page was silently dead on arrival** — `pages/cycle_shareout.html` was missing from `PAGE_CONFIG` in `scripts/spa-router.js`. Because `window.__bnSpa === true`, the module's own `if (!window.__bnSpa)` DOMContentLoaded fallback correctly stood down and waited for the router, and the router had no entry — so nothing ever called `init()`. Zero console errors. `php -l`, module-parse, the QA diff review and the API itself all passed it. Only opening the page in a browser found it. (See K3 for the three-registration rule this produced.)
+2. **A dead optimistic-render branch** (caught by QA REVIEW) — gated on `result.summary`, a key `cycle.settle` never returns. Inert today, but it would have shipped blank member names the moment someone "fixed" the shape mismatch without also fixing `cycle_settle`'s missing `members` JOIN. Removed.
+3. **A cascade trap caught pre-ship by `ui-designer`** — a bare `.cell-payout` selector (0,1,0) would have lost to the existing `.table th` rule (0,1,1), silently dropping the payout-column tint regardless of source order. Rescoped to (0,2,1).
+
+**Known-and-accepted (recorded, not fixed):** `cycle_settle`'s own 201 response builds `payouts[]` from `cycle_payouts` alone with no `members` JOIN, so those rows carry no `fullName`. Harmless as shipped — the page always re-reads `cycle.payouts.list`, which does join. Left untouched deliberately: this cycle's acceptance criteria forbade editing `cycle_settle`. Fix that JOIN before anyone renders the 201 directly.
+
+---
+
+## L1–L30 DETAILED NARRATIVES (rotated from section 3, 2026-08-11)
+
+All 30 L-series items are closed and marked [x] in the live file. Their one-line outcomes remain in `BUILD_PLAN.md` section 3; the detailed narratives about what was built, bugs found, autonomous decisions, and proofs follow below, grouped by date and organized as they appeared in the live file.

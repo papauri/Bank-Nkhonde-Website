@@ -905,8 +905,12 @@ function renderAccountingDrillResult(host, field, data) {
   const table = el("table", "table table-responsive");
   const thead = el("thead");
   const headRow = el("tr");
-  for (const [, heading] of spec.columns) {
+  // The data cell below gets cell-right when key === spec.money (below); this
+  // header discarded `key` entirely (`[, heading]`), so the money column's
+  // label never matched where its figures actually sat.
+  for (const [key, heading] of spec.columns) {
     const th = el("th");
+    if (key === spec.money) th.className = "cell-right";
     th.textContent = heading;
     headRow.appendChild(th);
   }

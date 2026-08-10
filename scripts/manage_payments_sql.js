@@ -189,8 +189,10 @@ function applyUrlDeepLink() {
       if (monthGroup) {
         monthGroup.style.display = paymentType === "monthly_contribution" ? "block" : "none";
       }
-      const advancedWrap = document.getElementById("isAdvancedPayment")?.parentElement?.parentElement;
-      if (advancedWrap) advancedWrap.style.display = paymentType === "monthly_contribution" ? "block" : "none";
+      // Obligations aren't loaded yet at this point (openRecordPaymentModal's
+      // fetch is still in flight) — fail closed here; refreshRecordModal below
+      // re-evaluates for real once the data (and the month, set next) land.
+      updateAdvancedPaymentVisibility();
     }
   }
 
@@ -201,7 +203,9 @@ function applyUrlDeepLink() {
     }
   }
 
-  // Re-derive the owed panel + penalty for the pre-selected obligation.
+  // Re-derive the owed panel + penalty for the pre-selected obligation. Also
+  // re-evaluates the advanced-payment control now that obligations + month
+  // are both settled.
   refreshRecordModal({reloadMonths: false});
 }
 
@@ -325,12 +329,10 @@ function setupEventListeners() {
     const isMonthly = e.target.value === "monthly_contribution";
     if (monthGroup) monthGroup.style.display = isMonthly ? "block" : "none";
 
-    const advancedWrap = document.getElementById("isAdvancedPayment")?.parentElement?.parentElement;
-    if (advancedWrap) advancedWrap.style.display = isMonthly ? "block" : "none";
-    if (!isMonthly) {
-      const checkbox = document.getElementById("isAdvancedPayment");
-      if (checkbox) checkbox.checked = false;
-    }
+    // Obligations for the current member are still cached from before this
+    // type change, so this re-evaluates immediately (no flash of stale
+    // state); refreshRecordModal below re-confirms once its fetch resolves.
+    updateAdvancedPaymentVisibility();
 
     refreshRecordModal();
   });
@@ -341,11 +343,17 @@ function setupEventListeners() {
   // member's paid/unpaid months.
   document.getElementById("memberSelect")?.addEventListener("change", () => {
     recordModalObligations = null;
+    // Cache just went stale — fail closed (hidden, unchecked) until
+    // refreshRecordModal's fetch below lands the new member's real position.
+    updateAdvancedPaymentVisibility();
     refreshRecordModal();
   });
   // The month list itself does not change when the month changes — only the
   // owed panel and the penalty do. Rebuilding it here would fight the select.
   document.getElementById("paymentMonth")?.addEventListener("change", () => {
+    // Obligations are already cached for this member; the newly selected
+    // month's due date can be re-checked immediately.
+    updateAdvancedPaymentVisibility();
     refreshRecordModal({reloadMonths: false});
   });
 
@@ -2056,6 +2064,70 @@ function populateMonthSelect() {
 }
 
 /**
+ * Advanced payment = paying a monthly contribution for a month whose due date
+ * has NOT yet arrived (paying ahead). It is NOT valid for a payment that is
+ * already due or overdue, so the "Advanced Payment" checkbox is shown ONLY
+ * when the selected member+month's obligation has a due date strictly in the
+ * future; otherwise it is hidden and force-unchecked (a due/overdue payment
+ * can never be an advance). A stale tick made while a future month was
+ * selected must not survive a switch to an overdue month, hence the
+ * force-uncheck whenever the control becomes ineligible.
+ *
+ * Mirrors isFutureContributionMonth()/updateAdvancedPaymentVisibility() in
+ * user_dashboard_sql.js (the member-side flow) using the same admin-visible
+ * obligations row (recordModalObligations) instead of window.__dashboardData
+ * — no extra API call.
+ *
+ * Call this every time the type, month or member selection changes.
+ */
+function updateAdvancedPaymentVisibility() {
+  const group = document.getElementById("advancedPaymentGroup");
+  const checkbox = document.getElementById("isAdvancedPayment");
+  if (!group) return;
+
+  const type = document.getElementById("paymentType")?.value || "";
+  const show = type === "monthly_contribution" && isFutureContributionMonth();
+  group.style.display = show ? "block" : "none";
+  if (!show && checkbox) checkbox.checked = false;
+}
+
+/**
+ * True only when the currently selected member+month's monthly-contribution
+ * obligation has a due date strictly in the future — the one case where
+ * paying it is genuinely an advance. Missing/unparseable data (no member or
+ * month selected yet, obligations not loaded, no dueDate on the row) is NOT
+ * advance-eligible — fail closed rather than show a control that would be
+ * refused server-side as a contradiction.
+ */
+function isFutureContributionMonth() {
+  const row = selectedObligationRow();
+  const due = parseServerDate(row?.dueDate);
+  return due ? due > startOfToday() : false;
+}
+
+/**
+ * Parse a server datetime ("Y-m-d H:i:s" or "Y-m-d") into a Date, or null.
+ * @param {*} value
+ * @return {?Date}
+ */
+function parseServerDate(value) {
+  if (!value) return null;
+  const s = String(value).trim().replace(" ", "T");
+  const d = new Date(s);
+  return isNaN(d.getTime()) ? null : d;
+}
+
+/**
+ * Today at local midnight.
+ * @return {Date}
+ */
+function startOfToday() {
+  const d = new Date();
+  d.setHours(0, 0, 0, 0);
+  return d;
+}
+
+/**
  * The "Apply Interest/Penalty" breakdown.
  *
  * WHAT IT MEANS: this obligation is late, so the group's rules have charged a
@@ -2128,6 +2200,7 @@ async function refreshRecordModal({reloadMonths = true} = {}) {
     }
   }
   if (reloadMonths) populateMonthSelect();
+  updateAdvancedPaymentVisibility();
   await updatePaymentOwedInfo();
   updatePenaltyBreakdown();
 }
@@ -2672,8 +2745,15 @@ function renderAllPaymentDetailsTable() {
 
   const thead = document.createElement("thead");
   const headRow = document.createElement("tr");
-  ["Member", "Type", "Month", "Total Due", "Paid", "Arrears", "Status", "Date"].forEach((label) => {
+  const COL_LABELS = ["Member", "Type", "Month", "Total Due", "Paid", "Arrears", "Status", "Date"];
+  // This table had NO right-alignment anywhere — not just a header/data
+  // mismatch like the other tables fixed alongside this one, but three money
+  // columns (Total Due, Paid, Arrears) sitting flush left with everything
+  // else, so the figures never lined up on their decimal points at all.
+  const MONEY_COLS = new Set(["Total Due", "Paid", "Arrears"]);
+  COL_LABELS.forEach((label) => {
     const th = document.createElement("th");
+    if (MONEY_COLS.has(label)) th.className = "cell-right";
     th.textContent = label;
     headRow.appendChild(th);
   });
@@ -2681,7 +2761,6 @@ function renderAllPaymentDetailsTable() {
   table.appendChild(thead);
 
   const tbody = document.createElement("tbody");
-  const COL_LABELS = ["Member", "Type", "Month", "Total Due", "Paid", "Arrears", "Status", "Date"];
   rows.forEach((p) => {
     const tr = document.createElement("tr");
     const cells = [
@@ -2696,8 +2775,15 @@ function renderAllPaymentDetailsTable() {
     ];
     cells.forEach((value, i) => {
       const td = document.createElement("td");
+      const label = COL_LABELS[i] || "";
+      // Every column (not just the money ones) stays single-line: with the
+      // modal now wide enough and the table auto-laid-out (design-system.css),
+      // columns size to their content instead of being squeezed into equal
+      // fixed-width slots — nowrap here just guarantees a long member name or
+      // "Monthly Contribution" never wraps into a second line.
+      td.className = MONEY_COLS.has(label) ? "cell-right cell-nowrap" : "cell-nowrap";
       td.textContent = value;
-      td.dataset.label = COL_LABELS[i] || "";
+      td.dataset.label = label;
       tr.appendChild(td);
     });
     tbody.appendChild(tr);

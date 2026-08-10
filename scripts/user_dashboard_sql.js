@@ -1221,6 +1221,7 @@ function renderMyStanding(ob, loans, loansSummary, obligationsSummary) {
     v.textContent = value;
     row.append(l, v);
     body.appendChild(row);
+    if (STANDING_ROW_DRILLDOWNS[label]) makeStandingRowDrillable(row, STANDING_ROW_DRILLDOWNS[label]);
   }
 
   // Next payment
@@ -1234,7 +1235,84 @@ function renderMyStanding(ob, loans, loansSummary, obligationsSummary) {
     v.textContent = `${formatCurrency(next.amountStr)} on ${formatDate(next.due)}`;
     row.append(l, v);
     body.appendChild(row);
+    makeStandingRowDrillable(row, "nextPaymentStat");
   }
+}
+
+/* My Standing rows that a member can tap/expand for the itemised breakdown
+   behind the figure — dates, penalty derivations, per-loan balances — using
+   the SAME builder functions the top hero stat tiles use (see
+   HERO_DRILLDOWNS below), so it is one server-derived breakdown feeding both
+   surfaces rather than two independent summations of the same money. Unlike
+   the hero tiles, this drops the detail open INLINE, directly under the row
+   that was tapped, instead of scrolling to the shared panel near the top of
+   the page — a member reading "My Standing" wants the detail right there.
+   "Overdue now" and "Late penalties" both map to totalArrearsStat because
+   buildArrearsDrilldown already itemises the overdue contributions AND their
+   penalties in one list. */
+const STANDING_ROW_DRILLDOWNS = {
+  "Total outstanding": "totalArrearsStat",
+  "Overdue now": "totalArrearsStat",
+  "Late penalties": "totalArrearsStat",
+  "Loan balance": "activeLoansStat",
+};
+
+/**
+ * Turn a plain My Standing row into a tappable/keyboard-operable disclosure
+ * whose breakdown panel is inserted as the row's own next sibling — a real
+ * inline dropdown, not a jump to a panel elsewhere on the page. Works
+ * identically with touch, mouse, or keyboard on any screen size.
+ * @param {HTMLElement} row a .payment-due-row already attached to the DOM
+ * @param {string} statId key into HERO_DRILLDOWNS
+ */
+function makeStandingRowDrillable(row, statId) {
+  const spec = HERO_DRILLDOWNS[statId];
+  if (!spec) return;
+
+  const panel = document.createElement("div");
+  panel.className = "standing-row-panel";
+  panel.hidden = true;
+  row.after(panel);
+
+  row.classList.add("standing-row-drillable");
+  row.setAttribute("role", "button");
+  row.setAttribute("tabindex", "0");
+  row.setAttribute("aria-expanded", "false");
+
+  const toggle = () => {
+    const opening = panel.hidden;
+    row.setAttribute("aria-expanded", String(opening));
+    if (!opening) {
+      panel.hidden = true;
+      return;
+    }
+
+    // Rebuilt on every open from the live cache, exactly like the hero
+    // panel, so a figure never shows a breakdown from before a refresh.
+    const data = window.__dashboardData;
+    panel.replaceChildren();
+    if (!data) {
+      panel.appendChild(ddEmpty("Still loading your figures — try again in a moment."));
+    } else {
+      const frag = document.createDocumentFragment();
+      try {
+        spec.build(frag, data);
+      } catch (err) {
+        // One row's breakdown must never take the rest of the card down.
+        frag.replaceChildren();
+        frag.appendChild(ddEmpty("We could not build this breakdown just now."));
+      }
+      panel.appendChild(frag);
+    }
+    panel.hidden = false;
+  };
+
+  row.addEventListener("click", toggle);
+  row.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" && e.key !== " ") return;
+    e.preventDefault(); // Space would scroll the page
+    toggle();
+  });
 }
 
 /**
@@ -1620,8 +1698,11 @@ function buildUpcomingTable(items) {
 
   const thead = document.createElement("thead");
   const htr = document.createElement("tr");
+  // createUpcomingTableRow() right-aligns the Amount cell (cell-right); this
+  // header did not, so the figures below it never lined up under the label.
   for (const h of ["Payment", "Due Date", "Amount", "Status", "Action"]) {
     const th = document.createElement("th");
+    if (h === "Amount") th.className = "cell-right";
     th.textContent = h;
     htr.appendChild(th);
   }

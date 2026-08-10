@@ -842,16 +842,25 @@ table.data-table tbody tr:last-child td {
   border-bottom: none;
 }
 
-/* Table cell utility classes */
-.table .cell-right  { text-align: right; }
-.table .cell-center { text-align: center; }
-.table .cell-bold   { font-weight: 600; }
-.table .cell-muted  { color: var(--bn-gray); }
-.table .cell-nowrap { white-space: nowrap; }
-.table .cell-name   { font-weight: 600; color: var(--bn-dark); }
-.table .cell-success { color: var(--bn-success); font-weight: 600; }
-.table .cell-danger  { color: var(--bn-danger); font-weight: 600; }
-.table .cell-warning { color: var(--bn-warning-dark); font-weight: 600; }
+/* Table cell utility classes.
+   Scoped to BOTH .table and .data-table — these utilities were .table-only,
+   so adding cell-right to a <table class="data-table"> (manage_payments_sql.js's
+   "All Payment Details" — a table deliberately NOT using .table-responsive, so
+   it never collapses into mobile cards and stays one real row per member on
+   any device) silently did nothing: the class landed on the element, but no
+   selector in the sheet ever matched it. Money columns rendered flush left
+   with the class present and correct, which is what made this look like a
+   caching problem rather than the real cause — a selector that only ever
+   covered one of the app's two table base classes. */
+.table .cell-right, .data-table .cell-right   { text-align: right; }
+.table .cell-center, .data-table .cell-center { text-align: center; }
+.table .cell-bold, .data-table .cell-bold     { font-weight: 600; }
+.table .cell-muted, .data-table .cell-muted   { color: var(--bn-gray); }
+.table .cell-nowrap, .data-table .cell-nowrap { white-space: nowrap; }
+.table .cell-name, .data-table .cell-name     { font-weight: 600; color: var(--bn-dark); }
+.table .cell-success, .data-table .cell-success { color: var(--bn-success); font-weight: 600; }
+.table .cell-danger, .data-table .cell-danger   { color: var(--bn-danger); font-weight: 600; }
+.table .cell-warning, .data-table .cell-warning { color: var(--bn-warning-dark); font-weight: 600; }
 
 /* Totals footer row */
 .table tfoot td,

@@ -305,8 +305,11 @@ function renderPendingPenalties(rows) {
   const table = el("table", "table table-responsive");
   const thead = el("thead");
   const headRow = el("tr");
+  // createPenaltyRow() below right-aligns the Amount cell (cell-right); this
+  // header did not, so the figures never lined up under their label.
   ["Member", "Type", "Amount", "Due Date", "Details", "Status"].forEach((label) => {
     const th = el("th");
+    if (label === "Amount") th.className = "cell-right";
     th.textContent = label;
     headRow.appendChild(th);
   });
@@ -423,8 +426,12 @@ function renderCollectedInterest(loans) {
   const table = el("table", "table table-responsive");
   const thead = el("thead");
   const headRow = el("tr");
+  // createInterestRow() right-aligns Loan Amount and Interest (cell-right);
+  // these headers did not, so both money columns sat unlabelled at a glance.
+  const MONEY_HEADERS = new Set(["Loan Amount", "Interest"]);
   ["Borrower", "Loan Amount", "Interest", "Disbursed", "Status"].forEach((label2) => {
     const th = el("th");
+    if (MONEY_HEADERS.has(label2)) th.className = "cell-right";
     th.textContent = label2;
     headRow.appendChild(th);
   });

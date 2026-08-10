@@ -2897,6 +2897,14 @@ if (!function_exists('record_payment')) {
         // the flag only records that the money arrived early.
         $isAdvance = !empty($body['isAdvancedPayment']) && $paymentType === 'monthly_contribution';
 
+        // A payment cannot be simultaneously OVERDUE and "in advance". Advance is
+        // only true when the period has a known due date that is strictly in the
+        // future — a null due date (unscheduled) or a due date that is today or
+        // already past is not advance-eligible, no matter what the client claims.
+        if ($isAdvance) {
+            $isAdvance = $dueDate !== null && payment_day($dueDate) > payment_day(date('Y-m-d'));
+        }
+
         if ($priorPaidMinor >= $totalMinor) {
             json_error('This obligation is already fully paid.', 409);
         }
@@ -2986,11 +2994,19 @@ if (!function_exists('record_payment')) {
         // as unscheduled anyway.
         $rowDueDate = $dueDate ?? $now->format('Y-m-d H:i:s');
 
+        // Resolve paymentId and derive the penalty response BEFORE the write.
+        // payment_penalty_or_501() calls json_error()->exit on a bad group
+        // penalty config; if that happened after commit(), a real DB write
+        // would have already landed with no successful response reaching the
+        // client — the client can't tell "nothing happened" from "it worked
+        // but the receipt failed", risking a double-submit retry. Doing it
+        // here means a 501 now means nothing was written, which is honest.
+        $paymentId = $existing === null ? bin2hex(random_bytes(16)) : (string) $existing['paymentId'];
+        $responsePenalty = payment_penalty_or_501($rules, $rowDueDate, $arrearsMinor, $totalMinor, $paymentId);
+
         $pdo->beginTransaction();
         try {
             if ($existing === null) {
-                $paymentId = bin2hex(random_bytes(16));
-
                 $insert = $pdo->prepare(
                     'INSERT INTO payments '
                     . '(paymentId, groupId, uid, year, paymentType, month, totalAmount, amountPaid, '
@@ -3026,8 +3042,6 @@ if (!function_exists('record_payment')) {
                     ':isAdvance' => $isAdvance ? 1 : 0,
                 ]);
             } else {
-                $paymentId = (string) $existing['paymentId'];
-
                 // totalAmount is re-read from the rules every time. If the group
                 // changed the contribution amount, the obligation changes with it.
                 $update = $pdo->prepare(
@@ -3083,7 +3097,7 @@ if (!function_exists('record_payment')) {
             // BL-6(b): obligation basis = $totalMinor, the same full-obligation
             // value (from payment_rule_amount_minor) that produced $arrearsMinor
             // above (line ~1749: max(0, $totalMinor - $newPaidMinor)).
-            'penalty' => payment_penalty_or_501($rules, $rowDueDate, $arrearsMinor, $totalMinor, $paymentId),
+            'penalty' => $responsePenalty,
         ], 201);
     }
 }
