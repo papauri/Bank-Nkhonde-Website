@@ -241,6 +241,50 @@
       .followup-avatar { display: none; }
     }
 
+    /* Overdue vs Upcoming — two figures, never merged into one number.
+       Stacks to a single column on mobile; each item keeps its own coloured
+       left edge so the two are visually distinct even at a glance, not just
+       by their text label. */
+    .followup-summary {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: var(--bn-space-3);
+      padding: 0 var(--bn-space-4) var(--bn-space-4);
+    }
+    .followup-summary[hidden] { display: none; }
+
+    .followup-summary-item {
+      padding: var(--bn-space-3);
+      border-radius: var(--bn-radius-md);
+      background: var(--bn-gray-50);
+      border-left: 3px solid var(--bn-gray-300);
+      min-width: 0;
+    }
+    .followup-summary-item.is-overdue { border-left-color: var(--bn-danger); }
+    .followup-summary-item.is-upcoming { border-left-color: var(--bn-gray-400); }
+
+    .followup-summary-label {
+      display: block;
+      font-size: var(--bn-text-xs);
+      color: var(--bn-gray);
+      margin-bottom: 2px;
+    }
+    .followup-summary-value {
+      display: block;
+      font-weight: 700;
+      font-size: var(--bn-text-base);
+      font-variant-numeric: tabular-nums;
+      overflow-wrap: anywhere;
+    }
+    .is-overdue .followup-summary-value { color: var(--bn-danger-dark); }
+    .is-upcoming .followup-summary-value { color: var(--bn-gray-700); }
+
+    @media (max-width: 400px) {
+      /* Below this a 2-column split leaves each amount cramped — stack
+         instead of shrinking the number. */
+      .followup-summary { grid-template-columns: 1fr; }
+    }
+
     /* ============================================
        RESPONSIVE
        ============================================ */
@@ -377,6 +421,22 @@
       <div class="content-section-header">
         <h2 class="content-section-title">Members to Follow Up</h2>
         <span class="badge badge-danger" id="followupCount">0</span>
+      </div>
+      <!-- OVERDUE vs UPCOMING, stated separately. This list only ever chases
+           what is genuinely late (below) — but a member reading just the list
+           has no way to see the OTHER real figure: what the group is still
+           owed for the current cycle that simply is not due yet. Showing both
+           side by side is what makes the distinction visible rather than
+           just correctly computed and invisible. -->
+      <div class="followup-summary" id="followupSummary" hidden>
+        <div class="followup-summary-item is-overdue">
+          <span class="followup-summary-label">Overdue</span>
+          <span class="followup-summary-value" id="followupOverdueTotal">MWK 0.00</span>
+        </div>
+        <div class="followup-summary-item is-upcoming">
+          <span class="followup-summary-label">Upcoming (not yet due)</span>
+          <span class="followup-summary-value" id="followupUpcomingTotal">MWK 0.00</span>
+        </div>
       </div>
       <div class="content-section-body" id="followupList">
         <p class="table-empty-cell">Select a group to view follow-up list</p>

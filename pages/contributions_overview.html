@@ -169,6 +169,14 @@
       color: var(--bn-info);
     }
 
+    /* Distinct from .unpaid on purpose — this member is not late, the due
+       date simply has not passed yet. Neutral gray, not red: nothing here is
+       a problem to flag, just money not yet collected. */
+    .status-badge.upcoming {
+      background: var(--bn-gray-100);
+      color: var(--bn-gray-700);
+    }
+
     /* History Section */
     .history-timeline {
       position: relative;

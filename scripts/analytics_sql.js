@@ -85,8 +85,10 @@ let loansSummary = null;
 let cycleEquity = null;
 /** Sum of live arrears across all members, current year — no client math beyond +=. */
 let liveArrearsTotal = 0;
-/** uid -> that member's own arrears, captured in the same pass as the total. */
+/** uid -> that member's own OVERDUE arrears, captured in the same pass as the total. */
 let liveArrearsByMember = new Map();
+/** Sum of what is owed but NOT YET DUE — the distinct figure from arrears above. */
+let liveUpcomingTotal = 0;
 
 const groupSelector = () => document.getElementById("groupSelector");
 const totalIncomeEl = () => document.getElementById("totalIncome");
@@ -271,9 +273,30 @@ async function loadCycleEquity() {
   }
 }
 
-/** Live arrears snapshot, summed across members — same source as contributions_overview_sql.js. */
+/**
+ * Live arrears snapshot, summed across members — same source as
+ * contributions_overview_sql.js.
+ *
+ * OVERDUE vs UPCOMING, and why the old sum was wrong by a wide margin:
+ * payments.obligations returns all 12 months of the year for each member (so
+ * the member can see their whole schedule), each carrying `arrears` = the
+ * full unpaid amount regardless of whether that month has even started yet.
+ * `counts` says whether the cycle has reached that month at all; `overdue`
+ * says whether its due date has also passed. Summing `arrears` without
+ * checking `counts` treated every future month's full contribution as
+ * current arrears — verified on live data: QA Member Four read 80,000.00
+ * this way against a true overdue figure of 40,000.00, exactly double,
+ * because four months that had not begun were counted in full.
+ *
+ * Seed money and the service fee are excluded from "upcoming" on purpose:
+ * both are once-per-cycle entry obligations with no future due date — the
+ * same rule group_live_contribution_penalty_minor() and
+ * overdueObligationItems() already apply — so once configured they are
+ * either paid or overdue immediately, never "not yet due".
+ */
 async function loadLiveArrears() {
   liveArrearsTotal = 0;
+  liveUpcomingTotal = 0;
   if (members.length === 0) return;
 
   try {
@@ -297,18 +320,31 @@ async function loadLiveArrears() {
     liveArrearsByMember = new Map();
     results.forEach((obligations, i) => {
       if (!obligations) return;
-      let memberTotal = 0;
-      memberTotal += numberOf(obligations.seedMoney?.arrears);
-      memberTotal += numberOf(obligations.serviceFee?.arrears);
+      let overdueTotal = 0;
+      let upcomingTotal = 0;
+
+      overdueTotal += numberOf(obligations.seedMoney?.arrears);
+      overdueTotal += numberOf(obligations.serviceFee?.arrears);
+
       const months = obligations.monthlyContributions?.months;
       if (Array.isArray(months)) {
         months.forEach((m) => {
-          memberTotal += numberOf(m.arrears);
+          // A month that has not begun is not an obligation yet — its
+          // `arrears` is the full contribution amount by construction (0
+          // paid), which is not owed, let alone overdue.
+          if (!m.counts) return;
+          if (m.overdue) {
+            overdueTotal += numberOf(m.arrears);
+          } else {
+            upcomingTotal += numberOf(m.arrears);
+          }
         });
       }
-      liveArrearsTotal += memberTotal;
+
+      liveArrearsTotal += overdueTotal;
+      liveUpcomingTotal += upcomingTotal;
       const uid = members[i] && members[i].uid;
-      if (uid) liveArrearsByMember.set(String(uid), memberTotal);
+      if (uid) liveArrearsByMember.set(String(uid), overdueTotal);
     });
   } catch (error) {
     console.error("Failed to load live arrears total", error);
@@ -503,12 +539,6 @@ function renderChartContainer() {
     formatCurrency(disbursed),
     "Total loan principal paid out to members."
   ));
-  container.appendChild(statCard(
-    "Outstanding Arrears (live)",
-    formatCurrency(liveArrearsTotal),
-    "Contributions and penalties currently overdue across the group, computed live."
-  ));
-
   // Substituted with the server summary: remainingBalance is 0.00 for every
   // loan outside ISSUED_LOAN_STATUSES (pending/rejected never had a balance set,
   // and completed loans are repaid to 0) — so summing it over ALL rows
@@ -1052,6 +1082,22 @@ function renderFollowUpList() {
   const container = document.getElementById("followupList");
   const countEl = document.getElementById("followupCount");
   if (!container) return;
+
+  /* THE DISTINCTION, made visible. liveArrearsTotal and liveUpcomingTotal
+     (loadLiveArrears(), above) are already correctly SEPARATED — this just
+     shows both instead of only ever showing one and folding the other in
+     silently. Runs whenever obligations have loaded, independent of whether
+     cycle.equity (a different endpoint) has anything to flag below, so the
+     two figures are visible even when nobody currently needs following up. */
+  const summaryEl = document.getElementById("followupSummary");
+  if (summaryEl) {
+    const hasData = liveArrearsByMember.size > 0 || liveArrearsTotal > 0 || liveUpcomingTotal > 0;
+    summaryEl.hidden = !hasData;
+    if (hasData) {
+      setText(document.getElementById("followupOverdueTotal"), formatCurrency(liveArrearsTotal));
+      setText(document.getElementById("followupUpcomingTotal"), formatCurrency(liveUpcomingTotal));
+    }
+  }
 
   if (!cycleEquity?.members?.length) {
     container.textContent = "";

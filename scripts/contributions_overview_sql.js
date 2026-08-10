@@ -305,6 +305,16 @@ function buildMonthRows(month) {
       status = arrears > 0 ? "partial" : "completed";
     } else if (approvalStatus === "pending") {
       status = "pending";
+    } else if (arrears > 0 && monthEntry && !monthEntry.overdue) {
+      /* UPCOMING, not "unpaid". "Unpaid" is styled red/alarming — the same
+         treatment a genuinely late member gets. But `monthEntry.arrears` is
+         nonzero for a month that has simply not reached its due date yet just
+         as it is for one that is actually late; the API returns the same
+         shortfall figure either way and only the `overdue` flag tells them
+         apart. Without checking it, viewing this month's row for anyone who
+         has not yet paid — including everyone, on the 1st of the month —
+         read identically to a member who is genuinely behind. */
+      status = "upcoming";
     }
 
     return {
@@ -316,6 +326,11 @@ function buildMonthRows(month) {
       penaltyAccrued,
       status,
       approvalStatus,
+      // Carried through explicitly for the arrears cell's colour, rather than
+      // re-deriving "is this actually late" from the status string — the
+      // server's own flag settles it once, instead of two places having to
+      // agree on how to infer it.
+      overdue: monthEntry?.overdue ?? false,
       dueDate: monthEntry?.dueDate || null,
     };
   });
@@ -355,7 +370,10 @@ function renderBreakdownCards(stats) {
   container.append(
     statCard("Expected", formatCurrency(s.expectedTotal)),
     statCard("Collected", formatCurrency(s.collected)),
-    statCard("Outstanding (incl. penalties)", formatCurrency(s.outstanding)),
+    /* "(incl. penalties)" was never true — `outstanding` sums row.arrears
+       only; penaltyAccrued is never added to it. Same false claim as the
+       analytics.html arrears card had, found while fixing that one. */
+    statCard("Outstanding this month", formatCurrency(s.outstanding)),
     statCard("Members Paid", `${s.paidCount} of ${s.totalMembers}`),
   );
 }
@@ -372,7 +390,10 @@ function statCard(label, value) {
   return card;
 }
 
-const STATUS_LABELS = {completed: "Completed", partial: "Partial", pending: "Pending", unpaid: "Unpaid"};
+const STATUS_LABELS = {
+  completed: "Completed", partial: "Partial", pending: "Pending",
+  unpaid: "Unpaid", upcoming: "Upcoming",
+};
 
 function renderContributionsList(rows) {
   const container = contributionsList();
@@ -411,7 +432,20 @@ function renderContributionsList(rows) {
     tr.appendChild(moneyCell("Paid", row.paid));
 
     const arrearsTd = moneyCell("Arrears", row.arrears);
-    arrearsTd.classList.add(row.arrears > 0 ? "cell-danger" : "cell-success");
+    /* Red is reserved for genuinely LATE money. A nonzero figure for a month
+       that has not reached its due date yet used to get the identical
+       cell-danger red as a member who is actually behind — the same
+       conflation as the "Unpaid" badge above, just in the Arrears column
+       instead of the Status column. Owed-but-not-due now reads amber
+       (cell-warning): still says "this needs paying", without asserting
+       lateness that has not happened. */
+    if (row.arrears <= 0) {
+      arrearsTd.classList.add("cell-success");
+    } else if (row.overdue) {
+      arrearsTd.classList.add("cell-danger");
+    } else {
+      arrearsTd.classList.add("cell-warning");
+    }
     tr.appendChild(arrearsTd);
 
     const statusTd = document.createElement("td");
