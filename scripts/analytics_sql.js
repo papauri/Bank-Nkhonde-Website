@@ -1087,10 +1087,23 @@ function renderFollowUpList() {
     return;
   }
 
-  const list = el("div");
+  /* Each row is a BUTTON, not a div — the whole row is the tap target (44px
+     min-height, per the project's accessibility baseline), and it deep-links
+     straight into recording a payment for that member on manage_payments.html
+     (the ?groupId&memberId&tab=record contract that page already reads). A
+     follow-up list that only displays who owes money, with no way to act on
+     it from the same tap, is a report; this makes it a worklist. */
+  const list = el("div", "followup-list");
   flagged.slice(0, 10).forEach((f) => {
-    const item = el("div", "followup-item");
-    const info = el("div");
+    const item = document.createElement("button");
+    item.type = "button";
+    item.className = "followup-item";
+
+    const avatar = el("span", "followup-avatar");
+    avatar.setAttribute("aria-hidden", "true");
+    avatar.textContent = (f.name || "?").trim().charAt(0).toUpperCase();
+
+    const info = el("div", "followup-info");
     const name = el("div", "followup-name");
     name.textContent = f.name;
     const detail = el("div", "followup-detail");
@@ -1106,10 +1119,28 @@ function renderFollowUpList() {
       : (f.interestOwed > 0 ? "Interest owed on loans" : "Unpaid contributions");
     info.append(name, detail);
 
-    const amount = el("div", "followup-amount");
+    const amount = el("span", "followup-amount");
     amount.textContent = formatCurrency(f.totalOwed);
 
-    item.append(info, amount);
+    const cue = el("span", "followup-cue");
+    cue.setAttribute("aria-hidden", "true");
+    cue.textContent = "›";
+
+    item.append(avatar, info, amount, cue);
+    item.setAttribute(
+      "aria-label",
+      `${f.name}, owes ${formatCurrency(f.totalOwed)} — record a payment`,
+    );
+    item.addEventListener("click", () => {
+      if (!currentGroupId) return;
+      const params = new URLSearchParams({
+        groupId: currentGroupId,
+        memberId: f.uid,
+        tab: "record",
+      });
+      window.location.href = `manage_payments.html?${params.toString()}`;
+    });
+
     list.appendChild(item);
   });
   container.appendChild(list);

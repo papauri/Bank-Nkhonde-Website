@@ -132,55 +132,113 @@
     /* ============================================
        FOLLOW-UP LIST
        ============================================ */
-    /* The row is a name + a detail line + a money figure. It had no min-width:0
-       on the text side and no wrapping, so on a phone a long name and a
-       6-figure amount fought over one line: the detail was squeezed to a few
-       characters and the amount pushed past the row's edge. */
+    /* A compact, scannable contact-list row: avatar, name+reason, amount —
+       one row, one height, every time. The previous fix kept the amount on
+       the row down to 480px then gave up and stacked name / detail / amount
+       into three full-width lines with the amount left-aligned under the
+       detail text. That never overflowed, so my earlier check called it
+       fixed — but stacked, it reads as a wall of text with no row boundary
+       and no scan pattern, which is what "all over the place" meant. The
+       amount now stays pinned right at every width; the avatar gives each
+       row a fixed left edge to scan down, the way a contact list does. */
+    .followup-list { display: flex; flex-direction: column; }
+
     .followup-item {
       display: flex;
-      align-items: flex-start;
-      justify-content: space-between;
-      gap: var(--bn-space-3);
-      padding: var(--bn-space-3);
+      align-items: center;
+      gap: var(--bn-space-2);
+      width: 100%;
+      min-height: 44px;
+      padding: var(--bn-space-3) var(--bn-space-1);
+      border: none;
       border-bottom: 1px solid var(--bn-gray-100);
-      font-size: var(--bn-text-sm);
+      background: transparent;
+      font: inherit;
+      text-align: left;
+      cursor: pointer;
       min-width: 0;
+      -webkit-tap-highlight-color: transparent;
     }
     .followup-item:last-child { border-bottom: none; }
+    .followup-item:hover, .followup-item:focus-visible {
+      background: var(--bn-gray-50);
+      outline: none;
+    }
+    .followup-item:active { background: var(--bn-gray-100); }
 
-    /* The text column: allowed to shrink, and to wrap rather than be clipped. */
-    .followup-item > div:first-child {
-      min-width: 0;
-      flex: 1 1 auto;
+    /* Fixed anchor so every row lines up on the same left edge, regardless of
+       how long the name or detail text runs. */
+    .followup-avatar {
+      flex-shrink: 0;
+      width: 32px;
+      height: 32px;
+      border-radius: var(--bn-radius-full);
+      background: var(--bn-gradient-primary);
+      color: var(--bn-white);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 700;
+      font-size: 11px;
     }
 
+    .followup-info { min-width: 0; flex: 1 1 auto; }
+
+    /* The name WRAPS (up to 2 lines) instead of truncating. Ellipsising a
+       person's name — the one thing on this row an admin must actually read
+       to know who to follow up with — trades the one piece of information
+       that matters for a tidier single line. Real names run longer than the
+       test data ("QA Member Four"); 2 lines covers effectively all of them
+       without the row height becoming unpredictable. */
     .followup-name {
       font-weight: 600;
       color: var(--bn-dark);
+      font-size: var(--bn-text-sm);
+      line-height: 1.25;
       overflow-wrap: anywhere;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
     }
+    /* The reason is secondary to the name and the amount, so IT is what
+       truncates when space is short — never the name. */
     .followup-detail {
       color: var(--bn-gray);
       font-size: var(--bn-text-xs);
-      overflow-wrap: anywhere;
-      line-height: 1.45;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      margin-top: 1px;
     }
-    /* The figure never wraps mid-number and never shrinks — a broken amount is
-       worse than a wrapped row. */
+
+    /* The figure never wraps mid-number and never shrinks — pinned to the
+       row's right edge at every width, never dropped to its own line. */
     .followup-amount {
+      flex-shrink: 0;
       font-weight: 700;
+      font-size: var(--bn-text-sm);
       color: var(--bn-danger);
       font-variant-numeric: tabular-nums;
       white-space: nowrap;
-      flex-shrink: 0;
       text-align: right;
     }
 
-    @media (max-width: 480px) {
-      /* Below this the two columns cannot both fit honestly, so the amount
-         takes its own line instead of truncating the name it belongs to. */
-      .followup-item { flex-wrap: wrap; }
-      .followup-amount { width: 100%; text-align: left; }
+    /* Tap affordance — this row leads to recording a payment for that
+       member. A glyph, not an icon font: matches .stat-card-cue /
+       .hero-drill-cue elsewhere on the dashboards. */
+    .followup-cue {
+      flex-shrink: 0;
+      color: var(--bn-gray);
+      font-size: 13px;
+      opacity: 0.7;
+      width: 10px;
+      text-align: center;
+    }
+
+    @media (max-width: 340px) {
+      /* Only the very narrowest phones lose the avatar. */
+      .followup-avatar { display: none; }
     }
 
     /* ============================================
