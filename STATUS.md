@@ -44,8 +44,8 @@ Last updated: **2026-11-10**. This was first written from the repository; confir
 3. Ask the owner: is the app live for real groups now, and which group / Firebase project is production?
 
 ## Known issues / risks
-- **`cookies.txt` is committed to git and not ignored.** It looks like a saved browser / session cookie file (values not
-  read). Ask the owner, then remove it from git and add it to `.gitignore`. If the session is still valid, rotate it.
+- DONE 2026-12-03 (cleanup sweep, owner OK): `cookies.txt` untracked and added to `.gitignore` (e15e949). It held one
+  localhost session cookie only, so nothing to rotate. The local copy stays on disk.
 - **`.mcp.json` is committed.** Check it holds no tokens.
 - `.env` exists locally and is not tracked (good).
 - Several screenshot PNGs sit in the repo root; tidy-up candidates.
