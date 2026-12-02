@@ -25,12 +25,13 @@ import {
   getSession,
   logout as apiLogout,
   listMyGroups,
+  apiGet,
   apiPost,
   apiUrl,
   ApiError,
   redirectToLogin,
 } from "./api.js";
-import {initSpaRouter} from "./spa-router.js?v=20260722";
+import {initSpaRouter} from "./spa-router.js?v=20261203";
 import {initializeNotifications, cleanupNotifications} from "./notifications-handler_sql.js";
 
 const LOGIN_URL = "../login.html";
@@ -811,6 +812,109 @@ function injectAdminViewSwitch() {
   }
 }
 
+/* ============================================================
+   TRIAL / READ-ONLY NOTICE (LAUNCH_PLAN P3-8)
+   ============================================================ */
+
+const NOTICE_ID = "subscriptionNotice";
+let noticeGroupId = null;
+let noticeToken = 0;
+
+/**
+ * Show or clear the one-line subscription notice under the top bar. Display
+ * only: the server enforces read-only (HTTP 402) on every write. Text is set
+ * with textContent; the state comes from groups.get `subscription`.
+ * @param {?Object} subscription {state, daysLeft} from groups.get.
+ */
+function renderSubscriptionNotice(subscription) {
+  const existing = document.getElementById(NOTICE_ID);
+  if (existing) existing.remove();
+  if (!subscription) return;
+
+  const state = subscription.state;
+  const daysLeft = Number(subscription.daysLeft);
+  let text = "";
+  let background = "";
+  if (state === "trial" && Number.isFinite(daysLeft) && daysLeft <= 7) {
+    text = daysLeft === 0 ?
+      "Free trial: ends today. Contact us to continue." :
+      `Free trial: ${daysLeft} ${daysLeft === 1 ? "day" : "days"} left. Contact us to continue.`;
+    background = "var(--bn-warning-dark)";
+  } else if (state === "lapsed" || state === "suspended") {
+    text = "This group is read-only: its trial or subscription has ended. You can still view and export.";
+    background = "var(--bn-danger-dark)";
+  }
+  if (!text) return;
+
+  const notice = document.createElement("div");
+  notice.id = NOTICE_ID;
+  notice.setAttribute("role", "status");
+  notice.style.cssText =
+    "padding: var(--bn-space-2) var(--bn-space-4); color: var(--bn-white); " +
+    "font-size: var(--bn-text-sm); font-weight: 600; line-height: var(--bn-leading-snug);";
+  notice.style.background = background;
+  notice.textContent = text;
+
+  const topbar = document.querySelector(".topbar");
+  if (topbar) {
+    topbar.insertAdjacentElement("afterend", notice);
+  } else {
+    document.body.insertBefore(notice, document.body.firstChild);
+  }
+}
+
+/**
+ * Load the current group's subscription state (groups.get, once per group)
+ * and show the notice. Silent on any failure: the notice is a courtesy and
+ * the server is the real gate. Pages that switch group may call this again.
+ * @param {string} [groupIdOverride] Group to check; defaults to the stored one.
+ */
+export async function refreshSubscriptionNotice(groupIdOverride) {
+  const groupId = (typeof groupIdOverride === "string" && groupIdOverride) ||
+    sessionStorage.getItem("selectedGroupId") ||
+    localStorage.getItem("selectedGroupId") || "";
+  if (groupId === noticeGroupId) return; // same group: already shown or in flight
+  noticeGroupId = groupId;
+  const token = ++noticeToken;
+  // Drop the previous group's notice first, so it never outlives a switch.
+  renderSubscriptionNotice(null);
+  if (!groupId) return;
+  try {
+    const group = await apiGet("groups.get", {groupId});
+    // A newer switch happened while this was loading: ignore the late answer.
+    if (token === noticeToken) renderSubscriptionNotice(group && group.subscription);
+  } catch (error) {
+    // No notice rather than a stale one; allow a retry on the next change.
+    if (token === noticeToken) noticeGroupId = null;
+  }
+}
+
+/**
+ * Tell the nav the selected group changed. Pages store the choice with
+ * sessionStorage/localStorage.setItem("selectedGroupId", id) and never call
+ * the nav, so watch those writes once and dispatch one "bn:groupchange"
+ * CustomEvent; the notice (and anything else) listens for it.
+ */
+function watchGroupChange() {
+  if (window.__bnGroupWatch) return;
+  window.__bnGroupWatch = true;
+  const original = Storage.prototype.setItem;
+  Storage.prototype.setItem = function(key, value) {
+    const previous = key === "selectedGroupId" ? this.getItem(key) : null;
+    original.call(this, key, value);
+    if (key === "selectedGroupId" && previous !== String(value)) {
+      window.dispatchEvent(new CustomEvent("bn:groupchange", {detail: {groupId: String(value)}}));
+    }
+  };
+  window.addEventListener("bn:groupchange", () => {
+    refreshSubscriptionNotice();
+  });
+  // Another tab changed the stored group.
+  window.addEventListener("storage", (event) => {
+    if (event.key === "selectedGroupId") refreshSubscriptionNotice();
+  });
+}
+
 /**
  * Refresh the topbar's date text.
  * @param {HTMLElement} dateEl Target element (falls back to lookup by id).
@@ -873,6 +977,11 @@ export async function initNav(options = {}) {
     const groupId = sessionStorage.getItem("selectedGroupId") || "";
     initializeNotifications(user && user.userId, groupId);
   }
+
+  // Trial / read-only notice. Pages pick (and switch) their group after the
+  // nav renders; every selectedGroupId write fires "bn:groupchange".
+  watchGroupChange();
+  refreshSubscriptionNotice();
 
   return user;
 }

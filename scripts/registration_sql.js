@@ -24,7 +24,28 @@
  * scripts/registration.js is left intact as the rollback path.
  */
 
-import {apiPost, login, ApiError} from "./api.js";
+import {apiGet, apiPost, login, ApiError} from "./api.js";
+import {PRESETS, presetRulesPayload, applyPresetToForm} from "./rule_presets.js";
+
+/*
+ * P3-8 additions. A preset only pre-fills the form (applyPresetToForm); on save
+ * the rules.update body is presetRulesPayload(chosen) with the form's own values
+ * laid over it, so anything the chairperson edited wins. The money and rate
+ * values come from scripts/rule_presets.js; nothing is calculated here. After
+ * groups.create the wizard asks the server for a join code (codes.create),
+ * then shows the trial end date from groups.get.
+ */
+
+const EXIT_POLICIES = ["principal_only", "principal_plus_share", "none"];
+const OVERDUE_POLICIES = ["keep_on_loan", "rollover"];
+
+/** "2027-01-02" or "2027-01-02 10:00:00" -> "2 January 2027" (display only). */
+function longDate(value) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(value || ""));
+  if (!m) return "";
+  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  return d.toLocaleDateString("en-GB", {day: "numeric", month: "long", year: "numeric"});
+}
 
 document.addEventListener("DOMContentLoaded", () => {
   const registrationForm = document.getElementById("registrationForm");
@@ -303,6 +324,263 @@ document.addEventListener("DOMContentLoaded", () => {
 
   if (!registrationForm) return;
 
+  // ── "?" helpers on the review rows ────────────────────────────────────────
+  document.querySelectorAll(".help-q").forEach((button) => {
+    button.addEventListener("click", () => {
+      const target = document.getElementById(button.getAttribute("aria-controls"));
+      if (!target) return;
+      const nowHidden = target.classList.toggle("hidden");
+      button.setAttribute("aria-expanded", nowHidden ? "false" : "true");
+    });
+  });
+
+  // ── Rule preset picker (step 3) ───────────────────────────────────────────
+  let chosenPreset = null; // a PRESETS key, or null = start from scratch
+  let scratchSnapshot = null; // what the inputs held before the first pick
+
+  // Every input a preset can fill, so "Start from scratch" can put them back.
+  const PRESET_INPUT_IDS = [
+    "maxMembers", "seedMoney", "monthlyContribution",
+    "interestRateMonth1", "interestRateMonth2", "interestRateMonth3",
+    "loanPenaltyEnabled", "seedMoneyDueDate", "cycleStartDate", "cycleLength",
+    "interestMethod", "requireCollateral", "requireGuarantor",
+    "exitPayoutPolicy", "minMembershipMonths", "overdueLoanPolicy",
+  ];
+
+  function fireInputEvents(node) {
+    node.dispatchEvent(new Event("input", {bubbles: true}));
+    node.dispatchEvent(new Event("change", {bubbles: true}));
+  }
+
+  function takeSnapshot() {
+    scratchSnapshot = {};
+    PRESET_INPUT_IDS.forEach((id) => {
+      const node = document.getElementById(id);
+      if (!node) return;
+      scratchSnapshot[id] = node.type === "checkbox" ? node.checked : node.value;
+    });
+  }
+
+  function restoreSnapshot() {
+    if (!scratchSnapshot) return;
+    Object.entries(scratchSnapshot).forEach(([id, value]) => {
+      const node = document.getElementById(id);
+      if (!node) return;
+      if (node.type === "checkbox") node.checked = value;
+      else node.value = value;
+      fireInputEvents(node);
+    });
+  }
+
+  function setSelectValue(id, value, fallback) {
+    const node = document.getElementById(id);
+    if (!node) return;
+    const ok = Array.from(node.options).some((o) => o.value === String(value));
+    node.value = ok ? String(value) : fallback;
+  }
+
+  function markPresetCards() {
+    document.querySelectorAll("#presetCards .preset-card").forEach((card) => {
+      const on = (card.dataset.preset || "") === (chosenPreset || "");
+      card.setAttribute("aria-checked", on ? "true" : "false");
+    });
+  }
+
+  function choosePreset(key) {
+    const status = document.getElementById("presetStatus");
+    if (!scratchSnapshot) takeSnapshot();
+    try {
+      if (key) {
+        const result = applyPresetToForm(key, document);
+        const rules = result.rules;
+        // The three review rows are not covered by applyPresetToForm.
+        setSelectValue("exitPayoutPolicy", rules.exitPayoutPolicy, "principal_only");
+        setSelectValue("overdueLoanPolicy", rules.overdueLoanPolicy, "keep_on_loan");
+        const months = document.getElementById("minMembershipMonths");
+        if (months) months.value = String(rules.minMembershipMonths ?? 0);
+        chosenPreset = key;
+        if (status) status.textContent = "Rules filled in. Check them and change anything you like.";
+      } else {
+        restoreSnapshot();
+        chosenPreset = null;
+        if (status) status.textContent = "Starting from scratch. Fill in the rules yourself.";
+      }
+    } catch (presetError) {
+      console.error("Applying preset failed", presetError);
+      if (status) status.textContent = "Could not fill in that set of rules. You can enter them yourself.";
+    }
+    markPresetCards();
+  }
+
+  function buildPresetCards() {
+    const holder = document.getElementById("presetCards");
+    if (!holder) return;
+    const addCard = (key, label, summary) => {
+      const card = document.createElement("button");
+      card.type = "button";
+      card.className = "preset-card";
+      card.dataset.preset = key || "";
+      card.setAttribute("role", "radio");
+      card.setAttribute("aria-checked", "false");
+      const title = document.createElement("span");
+      title.className = "preset-card-label";
+      title.textContent = label;
+      card.appendChild(title);
+      const text = document.createElement("span");
+      text.className = "preset-card-summary";
+      text.textContent = summary;
+      card.appendChild(text);
+      card.addEventListener("click", () => choosePreset(key));
+      holder.appendChild(card);
+    };
+    Object.entries(PRESETS).forEach(([key, preset]) => addCard(key, preset.label, preset.summary));
+    addCard(null, "Start from scratch", "Fill in every rule yourself.");
+    const status = document.createElement("span");
+    status.id = "presetStatus";
+    status.className = "help-text";
+    status.setAttribute("role", "status");
+    holder.insertAdjacentElement("afterend", status);
+    markPresetCards();
+  }
+  buildPresetCards();
+
+  /**
+   * Lay the form's own values over the chosen preset. The inputs below are
+   * filled by the preset but not otherwise saved by this form, so read them
+   * back: whatever the chairperson edited wins. Keys the preset does not carry
+   * are never added.
+   */
+  function presetWithFormEdits(key) {
+    const rules = presetRulesPayload(key);
+    const value = (id) => document.getElementById(id)?.value || "";
+    const checked = (id) => document.getElementById(id)?.checked === true;
+
+    const startedWith = {
+      months: rules.cycleDurationMonths,
+      start: rules.cycleDurationStartDate,
+    };
+    if ("cycleDurationMonths" in rules) {
+      const months = parseInt(value("cycleLength"), 10);
+      if (Number.isInteger(months) && months > 0) rules.cycleDurationMonths = months;
+    }
+    if ("cycleDurationStartDate" in rules && value("cycleStartDate")) {
+      rules.cycleDurationStartDate = value("cycleStartDate");
+    }
+    if ("seedMoneyDueDate" in rules && value("seedMoneyDueDate")) {
+      rules.seedMoneyDueDate = value("seedMoneyDueDate");
+    }
+    // The preset's end date only fits the preset's own start and length. If
+    // either was changed, leave the end date out rather than send one that no
+    // longer matches (the server refuses an end before the start).
+    if ("cycleDurationEndDate" in rules &&
+        (rules.cycleDurationMonths !== startedWith.months ||
+         rules.cycleDurationStartDate !== startedWith.start)) {
+      delete rules.cycleDurationEndDate;
+    }
+    if ("loanInterestCalculationMethod" in rules &&
+        ["reduced_balance", "flat_rate"].includes(value("interestMethod"))) {
+      rules.loanInterestCalculationMethod = value("interestMethod");
+    }
+    if ("loanRulesRequireCollateral" in rules) rules.loanRulesRequireCollateral = checked("requireCollateral");
+    if ("guarantorsRequired" in rules) rules.guarantorsRequired = checked("requireGuarantor");
+    return rules;
+  }
+
+  // ── After the group exists: invite members, then the trial date ──────────
+  function hideWizard() {
+    registrationForm.style.display = "none";
+    const indicator = document.querySelector(".step-indicator");
+    if (indicator) indicator.style.display = "none";
+    const subtitle = document.querySelector(".registration-subtitle");
+    if (subtitle) subtitle.textContent = "Your group is set up";
+  }
+
+  async function copyText(text, statusMessage) {
+    const status = document.getElementById("copyStatus");
+    try {
+      await navigator.clipboard.writeText(text);
+      setText(status, statusMessage);
+    } catch (clipError) {
+      // No clipboard access (older browser or plain http): select-and-copy fallback.
+      const area = document.createElement("textarea");
+      area.value = text;
+      area.setAttribute("readonly", "");
+      area.style.position = "fixed";
+      area.style.opacity = "0";
+      document.body.appendChild(area);
+      area.select();
+      let copied = false;
+      try {
+        copied = document.execCommand("copy");
+      } catch (execError) {
+        copied = false;
+      }
+      area.remove();
+      setText(status, copied ? statusMessage : "Could not copy. Select the text above and copy it by hand.");
+    }
+  }
+
+  async function loadInviteCode(groupId) {
+    const errorBox = document.getElementById("inviteError");
+    const body = document.getElementById("inviteBody");
+    const retry = document.getElementById("retryInviteBtn");
+    errorBox.classList.add("hidden");
+    body.classList.add("hidden");
+    retry.classList.add("hidden");
+    setText(document.getElementById("copyStatus"), "");
+    try {
+      const row = await apiPost("codes.create", {groupId});
+      const code = String((row && row.code) || "");
+      if (!code) throw new Error("No code came back.");
+      // Same page that reads ?code= (pages/accept_invitation.html); relative
+      // to this page so it works wherever the site is hosted.
+      const link = new URL(`accept_invitation.html?code=${encodeURIComponent(code)}`, window.location.href).href;
+      setText(document.getElementById("inviteCode"), code);
+      setText(document.getElementById("inviteLink"), link);
+      document.getElementById("copyCodeBtn").onclick = () => copyText(code, "Code copied.");
+      document.getElementById("copyLinkBtn").onclick = () => copyText(link, "Link copied.");
+      body.classList.remove("hidden");
+    } catch (inviteErr) {
+      // Shown as the server worded it (e.g. a read-only group answers 402).
+      setText(errorBox, inviteErr instanceof ApiError && inviteErr.message ?
+        inviteErr.message :
+        "Could not make a join code. You can make one later from Members.");
+      errorBox.classList.remove("hidden");
+      retry.classList.remove("hidden");
+      retry.onclick = () => loadInviteCode(groupId);
+    }
+  }
+
+  async function showDonePanel(groupId) {
+    document.getElementById("invitePanel").classList.add("hidden");
+    const panel = document.getElementById("donePanel");
+    const text = document.getElementById("doneTrialText");
+    panel.classList.remove("hidden");
+    setText(text, "Checking your free trial...");
+    document.getElementById("doneContinueBtn").onclick = () => {
+      window.location.href = "complete_profile.html";
+    };
+    try {
+      const group = await apiGet("groups.get", {groupId});
+      const sub = group && group.subscription;
+      const ends = sub ? longDate(sub.trialEndsAt) : "";
+      if (sub && sub.state === "trial" && ends) {
+        setText(text, `Your free trial runs until ${ends}.`);
+      } else {
+        setText(text, "Your group is set up.");
+      }
+    } catch (subError) {
+      setText(text, "Your group is set up.");
+    }
+  }
+
+  async function showInviteStep(groupId) {
+    hideWizard();
+    document.getElementById("invitePanel").classList.remove("hidden");
+    document.getElementById("inviteContinueBtn").onclick = () => showDonePanel(groupId);
+    await loadInviteCode(groupId);
+  }
+
   registrationForm.addEventListener("submit", async (e) => {
     e.preventDefault();
 
@@ -337,6 +615,11 @@ document.addEventListener("DOMContentLoaded", () => {
     const interestRateMonth3 = interestRateMonth3El ? parseFloat(interestRateMonth3El.value) : NaN;
     const penaltyType = document.querySelector('input[name="penaltyType"]:checked')?.value || "percentage";
     const dailyPenaltyFixed = penaltyType === "fixed" ? getCurrencyValue("dailyPenaltyFixed") : null;
+    // Review-step rows (sent exactly as shown).
+    const exitPayoutPolicy = document.getElementById("exitPayoutPolicy")?.value;
+    const overdueLoanPolicy = document.getElementById("overdueLoanPolicy")?.value;
+    const minMonthsRaw = (document.getElementById("minMembershipMonths")?.value || "").trim();
+    const minMembershipMonths = /^\d+$/.test(minMonthsRaw) ? Number(minMonthsRaw) : null;
 
     // ── Validate ──────────────────────────────────────────────────────────
     const errors = [];
@@ -360,6 +643,9 @@ document.addEventListener("DOMContentLoaded", () => {
       iti.isValidNumber() :
       (phone && phone.length > 8);
     if (!phoneValid) errors.push("Phone Number is invalid.");
+    if (minMembershipMonths === null) {
+      errors.push("Minimum months before a member may leave must be a whole number, 0 or more.");
+    }
 
     if (errors.length > 0) {
       const errorEl = document.getElementById("errorMessage");
@@ -459,9 +745,14 @@ document.addEventListener("DOMContentLoaded", () => {
          flag explicitly makes "we don't use this" a real, stored answer. */
       if (seedMoney === null || Number(seedMoney) <= 0) {
         addRule("seedMoneyRequired", false);
+      } else if (chosenPreset) {
+        // An amount typed over a preset that had none: the edit wins.
+        addRule("seedMoneyRequired", true);
       }
       if (monthlyContribution === null || Number(monthlyContribution) <= 0) {
         addRule("monthlyContributionRequired", false);
+      } else if (chosenPreset) {
+        addRule("monthlyContributionRequired", true);
       }
       // A service fee is opt-in: only mark it required when one was actually set.
       addRule("serviceFeeRequired", serviceFee !== null && Number(serviceFee) > 0);
@@ -494,6 +785,20 @@ document.addEventListener("DOMContentLoaded", () => {
       // equivalent column — see the deferred list in this file's header.
       if (dailyPenaltyFixed !== null) addRule("contributionPenaltyDailyAmount", dailyPenaltyFixed);
 
+      // The three review-step rows are always sent, exactly as shown.
+      if (EXIT_POLICIES.includes(exitPayoutPolicy)) addRule("exitPayoutPolicy", exitPayoutPolicy);
+      if (OVERDUE_POLICIES.includes(overdueLoanPolicy)) addRule("overdueLoanPolicy", overdueLoanPolicy);
+      addRule("minMembershipMonths", minMembershipMonths);
+
+      // A chosen preset supplies every rule the form has no input for
+      // (loansEnabled, loan cap multiple, guarantor counts, term band,
+      // penalty settings...). The form's values go on top, so edits win.
+      let rulesToSend = rulesBody;
+      if (chosenPreset) {
+        rulesToSend = {...presetWithFormEdits(chosenPreset), ...rulesBody};
+        hasRules = true;
+      }
+
       // The rules save is NOT "best effort". If it fails the group still exists,
       // but with DEFAULT money rules (seed money 0.00, default interest, no
       // penalty) — and the admin would walk away believing the figures they just
@@ -505,7 +810,7 @@ document.addEventListener("DOMContentLoaded", () => {
       if (hasRules && groupId) {
         toggleLoadingOverlay(true, "Saving your group's rules...");
         try {
-          await apiPost("rules.update", rulesBody);
+          await apiPost("rules.update", rulesToSend);
         } catch (err) {
           rulesSaved = false;
           rulesError = err;
@@ -531,14 +836,8 @@ document.addEventListener("DOMContentLoaded", () => {
         return;
       }
 
-      showSuccessDialog(
-          "Registration Complete!",
-          `Welcome to Bank Nkhonde! Your account and group "${groupName}" have been created.`,
-          "Continue",
-          () => {
-            window.location.href = "complete_profile.html";
-          },
-      );
+      // Group and rules are saved: offer a join code, then the trial date.
+      await showInviteStep(groupId);
     } catch (error) {
       toggleLoadingOverlay(false);
       toggleFormFields(true);

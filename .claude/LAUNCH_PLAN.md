@@ -378,3 +378,12 @@ Presets (P3-7): Money Masters = principal_only, 6 months, rollover. The wizard a
 - L6 The loan-settings modal (manage_loans) shows 0.00 with no "0 = no limit" hint and cannot clear the cap. Fix with the P3-8/9 screens pass.
 - L7 Moving cycleDurationStartDate could let a settled cycle settle again. Cover it with D6 in P3-11.
 - L8 The D2 check has no lock against concurrent requests (same as max-active-loans).
+- L9 VSLA preset sets its 3-month term as a band with threshold 0.00 rather than loanRulesMaxRepaymentMonths (works, but less obvious).
+- L10 Platform page has no Exempt / "No subscription set" filter tab.
+- L11 PresetsTest checks the preset payload, not the merged form + preset body the wizard sends (the browser pass proved the merged save for Money Masters).
+- Browser pass 2026-12-03 (headless Chrome over CDP, scratchpad script):
+  - Wizard with the Money Masters preset: signup, invite code and trial text all PASS. rules.get matches all 12 preset values.
+  - The platform page shows the 403 message to a non-admin.
+  - At 375px, scrollWidth is 375.
+  - No JS errors.
+  - The leftover test rows were removed through the ledger cleanup.

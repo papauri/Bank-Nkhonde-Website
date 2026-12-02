@@ -2284,6 +2284,17 @@ async function openLoanSettingsModal() {
     }
   });
 
+  // Hint under the maximum loan field (added once, plain text). A blank or 0
+  // value means "no limit"; handleSaveLoanSettings sends a blank so it clears.
+  const maxLoanInput = document.getElementById("maxLoanAmount");
+  if (maxLoanInput && !document.getElementById("maxLoanAmountHint")) {
+    const hint = document.createElement("span");
+    hint.id = "maxLoanAmountHint";
+    hint.className = "form-hint";
+    hint.textContent = "Leave blank or 0 for no limit";
+    maxLoanInput.insertAdjacentElement("afterend", hint);
+  }
+
   const arrearsToggle = document.getElementById("requireArrearsClearedBeforeLoan");
   if (arrearsToggle) {
     arrearsToggle.checked = !!Number(groupRules.requireArrearsClearedBeforeLoan);
@@ -2305,7 +2316,18 @@ async function handleSaveLoanSettings(e) {
 
   LOAN_SETTINGS_FIELD_MAP.forEach(([inputId, ruleField]) => {
     const node = document.getElementById(inputId);
-    if (!node || node.value === "") return;
+    if (!node) return;
+    // A blank maximum loan clears the cap: the server stores null/blank as
+    // "no limit". Send null only when a cap is currently set.
+    if (ruleField === "loanRulesMaxLoanAmount" && node.value.trim() === "") {
+      const currentCap = groupRules ? numberOf(groupRules[ruleField]) : 0;
+      if (Number.isFinite(currentCap) && currentCap > 0) {
+        payload[ruleField] = null;
+        changed = true;
+      }
+      return;
+    }
+    if (node.value === "") return;
     const value = parseFloat(node.value);
     if (!Number.isFinite(value)) return;
     const original = groupRules ? numberOf(groupRules[ruleField]) : NaN;

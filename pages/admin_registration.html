@@ -577,6 +577,173 @@
       min-height: 44px;
       padding: var(--bn-space-1);
     }
+
+    /* The new invite/done panels and "?" texts use .hidden; the design system
+       only defines it for the spinner overlay. */
+    .post-create.hidden,
+    .help-q-text.hidden,
+    #inviteBody.hidden,
+    #inviteError.hidden,
+    #retryInviteBtn.hidden {
+      display: none;
+    }
+
+    /* Rule preset picker (step 3): plain solid cards, one accent */
+    .preset-grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: var(--bn-space-3);
+    }
+
+    .preset-card {
+      display: block;
+      width: 100%;
+      min-height: 44px;
+      text-align: left;
+      font-family: inherit;
+      padding: var(--bn-space-4);
+      background: var(--bn-white);
+      border: 1px solid var(--bn-gray-light);
+      border-radius: var(--bn-radius-lg);
+      color: var(--bn-gray-900);
+      cursor: pointer;
+    }
+
+    .preset-card:hover {
+      background: var(--bn-gray-100);
+    }
+
+    .preset-card[aria-checked="true"] {
+      border: 2px solid var(--bn-accent);
+      background: var(--bn-accent-subtle);
+    }
+
+    .preset-card:focus-visible {
+      outline: 2px solid var(--bn-accent);
+      outline-offset: 2px;
+    }
+
+    .preset-card-label {
+      display: block;
+      font-size: var(--bn-text-sm);
+      font-weight: 700;
+      color: var(--bn-dark);
+    }
+
+    .preset-card-summary {
+      display: block;
+      margin-top: var(--bn-space-1);
+      font-size: var(--bn-text-xs);
+      color: var(--bn-gray-700);
+      line-height: var(--bn-leading-normal);
+    }
+
+    /* Review-step rule rows with a "?" helper */
+    .rule-row {
+      padding: var(--bn-space-3);
+      background: var(--bn-gray-100);
+      border-radius: var(--bn-radius-lg);
+      margin-bottom: var(--bn-space-3);
+    }
+
+    .rule-row-head {
+      display: flex;
+      align-items: center;
+      gap: var(--bn-space-2);
+      margin-bottom: var(--bn-space-2);
+    }
+
+    .rule-row-head label {
+      font-size: var(--bn-text-sm);
+      font-weight: 600;
+      color: var(--bn-dark);
+    }
+
+    .help-q {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 24px;
+      height: 24px;
+      padding: 0;
+      border-radius: var(--bn-radius-full);
+      border: 1px solid var(--bn-gray-400);
+      background: var(--bn-white);
+      color: var(--bn-gray-700);
+      font-size: var(--bn-text-xs);
+      font-weight: 700;
+      line-height: 1;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    .help-q:focus-visible {
+      outline: 2px solid var(--bn-accent);
+      outline-offset: 2px;
+    }
+
+    .help-q-text {
+      font-size: var(--bn-text-xs);
+      color: var(--bn-gray-700);
+      line-height: var(--bn-leading-normal);
+      margin: 0 0 var(--bn-space-2);
+    }
+
+    /* After the group is created: invite members, then done */
+    .post-create {
+      padding: var(--bn-space-8);
+    }
+
+    .post-create h3 {
+      font-size: var(--bn-text-xl);
+      font-weight: 700;
+      color: var(--bn-dark);
+      margin: 0 0 var(--bn-space-2);
+    }
+
+    .post-create p {
+      font-size: var(--bn-text-sm);
+      color: var(--bn-gray-700);
+      line-height: var(--bn-leading-normal);
+      margin: 0 0 var(--bn-space-4);
+    }
+
+    .copy-row {
+      display: flex;
+      align-items: center;
+      gap: var(--bn-space-2);
+      margin-bottom: var(--bn-space-3);
+    }
+
+    .copy-row .copy-value {
+      flex: 1;
+      min-width: 0;
+      padding: var(--bn-space-3);
+      background: var(--bn-gray-100);
+      border-radius: var(--bn-radius-md);
+      font-size: var(--bn-text-sm);
+      font-weight: 600;
+      color: var(--bn-dark);
+      overflow-wrap: anywhere;
+    }
+
+    .copy-label {
+      font-size: var(--bn-text-xs);
+      font-weight: 700;
+      color: var(--bn-gray);
+      text-transform: uppercase;
+      margin-bottom: var(--bn-space-1);
+    }
+
+    @media (max-width: 480px) {
+      .post-create {
+        padding: var(--bn-space-4);
+      }
+      .copy-row {
+        flex-direction: column;
+        align-items: stretch;
+      }
+    }
   </style>
 </head>
 <body>
@@ -773,8 +940,16 @@
 
         <!-- Step 3: Financial Settings -->
         <div class="form-step" data-step="3">
+          <!-- Preset picker: cards are built by registration_sql.js from PRESETS
+               in scripts/rule_presets.js; picking one only fills the form below. -->
+          <div class="form-group" id="presetPicker">
+            <h3 class="section-title" id="presetPickerLabel">Start from a ready-made set of rules</h3>
+            <div class="preset-grid" id="presetCards" role="radiogroup" aria-labelledby="presetPickerLabel"></div>
+            <span class="help-text">Pick one to fill in the rules below, or start from scratch. Everything stays editable.</span>
+          </div>
+
           <h3 class="section-title">Contribution Amounts</h3>
-          
+
           <div class="form-row">
             <div class="form-group">
               <label class="form-label">Monthly Contribution (MWK)</label>
@@ -1151,8 +1326,46 @@
             </div>
           </div>
 
+          <div class="summary-section">
+            <h4 style="font-weight: 600; margin-bottom: var(--bn-space-3);">Leaving and unpaid loans</h4>
+
+            <div class="rule-row">
+              <div class="rule-row-head">
+                <label for="exitPayoutPolicy">What a member who leaves early gets</label>
+                <button type="button" class="help-q" aria-expanded="false" aria-controls="helpExit" aria-label="What does this setting mean?">?</button>
+              </div>
+              <p class="help-q-text hidden" id="helpExit">What the group pays a member who leaves before the cycle ends. Principal only means just the money they put in. Savings plus share of profit adds their share of the group's earnings. Nothing means no payout. Saved with the group's rules.</p>
+              <select id="exitPayoutPolicy" class="form-select">
+                <option value="principal_only" selected>Principal only (what they put in)</option>
+                <option value="principal_plus_share">Savings plus a share of the profit</option>
+                <option value="none">Nothing</option>
+              </select>
+            </div>
+
+            <div class="rule-row">
+              <div class="rule-row-head">
+                <label for="minMembershipMonths">Minimum months before a member may leave</label>
+                <button type="button" class="help-q" aria-expanded="false" aria-controls="helpMinMonths" aria-label="What does this setting mean?">?</button>
+              </div>
+              <p class="help-q-text hidden" id="helpMinMonths">How many months a person must have been a member before they may leave. 0 means there is no minimum. Saved with the group's rules.</p>
+              <input type="number" id="minMembershipMonths" class="form-input" min="0" max="120" step="1" value="0">
+            </div>
+
+            <div class="rule-row">
+              <div class="rule-row-head">
+                <label for="overdueLoanPolicy">Loan still unpaid after its term</label>
+                <button type="button" class="help-q" aria-expanded="false" aria-controls="helpOverdue" aria-label="What does this setting mean?">?</button>
+              </div>
+              <p class="help-q-text hidden" id="helpOverdue">What happens to a loan that is still unpaid when its term ends. Stays on the loan keeps it open as it is. Rolls over adds interest each month until it is paid. Saved with the group's rules.</p>
+              <select id="overdueLoanPolicy" class="form-select">
+                <option value="keep_on_loan" selected>Stays on the loan</option>
+                <option value="rollover">Rolls over with interest each month</option>
+              </select>
+            </div>
+          </div>
+
           <div class="info-box" style="margin-top: var(--bn-space-6);">
-            <p><strong>Note:</strong> All settings can be modified after group creation from the admin dashboard. An invitation link will be generated for you to share with members.</p>
+            <p><strong>Note:</strong> All settings can be modified after group creation from the admin dashboard. After you create the group you will get a join code and link to share with members.</p>
           </div>
 
           <div id="errorMessage" class="alert alert-danger hidden" style="margin-top: var(--bn-space-4);"></div>
@@ -1179,6 +1392,36 @@
         </div>
       </div>
     </form>
+
+    <!-- Shown after the group is created (filled in by registration_sql.js) -->
+    <div class="post-create hidden" id="invitePanel">
+      <h3>Invite members</h3>
+      <p>Your group is created. Share this code or link with the people you want to join. They need an account and must be signed in to use it.</p>
+      <div id="inviteError" class="alert alert-danger hidden" role="alert"></div>
+      <div id="inviteBody" class="hidden">
+        <div class="copy-label">Join code</div>
+        <div class="copy-row">
+          <div class="copy-value" id="inviteCode"></div>
+          <button type="button" class="btn btn-ghost" id="copyCodeBtn">Copy code</button>
+        </div>
+        <div class="copy-label">Join link</div>
+        <div class="copy-row">
+          <div class="copy-value" id="inviteLink"></div>
+          <button type="button" class="btn btn-ghost" id="copyLinkBtn">Copy link</button>
+        </div>
+        <p id="copyStatus" role="status"></p>
+      </div>
+      <div style="display: flex; gap: var(--bn-space-3); flex-wrap: wrap;">
+        <button type="button" class="btn btn-ghost hidden" id="retryInviteBtn">Try again</button>
+        <button type="button" class="btn btn-accent" id="inviteContinueBtn">Continue</button>
+      </div>
+    </div>
+
+    <div class="post-create hidden" id="donePanel">
+      <h3>Your group is ready</h3>
+      <p id="doneTrialText"></p>
+      <button type="button" class="btn btn-accent" id="doneContinueBtn">Continue</button>
+    </div>
   </div>
 
   <!-- Loading Overlay -->
@@ -1229,6 +1472,6 @@
 
   <script type="module" src="../scripts/registration-password-strength.js"></script>
   
-  <script type="module" src="../scripts/registration_sql.js?v=20260722"></script>
+  <script type="module" src="../scripts/registration_sql.js?v=20261203"></script>
 </body>
 </html>
