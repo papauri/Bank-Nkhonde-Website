@@ -55,6 +55,17 @@ foreach ($suites as $suite) {
 
     if ($suite === 'db') {
         bn_db_guard();                       // exits 2 unless this is the test DB
+        // One DB run at a time: two runs share tests/.ledger.json and deadlock on
+        // the same rows. A second run waits here until the first releases the lock
+        // (released by the OS when the process exits, even after a crash).
+        $GLOBALS['__bn_db_lock'] = fopen(__DIR__ . '/.db-run.lock', 'c');
+        if ($GLOBALS['__bn_db_lock'] === false || !flock($GLOBALS['__bn_db_lock'], LOCK_EX | LOCK_NB)) {
+            echo "  another --db run is in progress: waiting for it to finish...\n";
+            if ($GLOBALS['__bn_db_lock'] === false || !flock($GLOBALS['__bn_db_lock'], LOCK_EX)) {
+                echo "  could not take the DB run lock\n";
+                exit(2);
+            }
+        }
         bn_cleanup();                        // clear a crashed earlier run's ledger
         register_shutdown_function('bn_shutdown_cleanup');
     }

@@ -69,3 +69,4 @@ cookies.txt
 
 # Test harness ledger of ids created by DB tests (local state, never commit)
 tests/.ledger.json
+tests/.db-run.lock
