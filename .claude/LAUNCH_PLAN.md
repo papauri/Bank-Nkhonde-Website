@@ -133,6 +133,39 @@ DONE WHEN:
   (`api/handlers/payments.php:2517`). Never compare a handler with itself.
 - A golden value that disagrees with the code is a FAIL that gets reported. NEVER edit money code to make a test pass.
 
+
+## 1B. SC-1 corrections (spec-check 2026-12-03). BINDING; they override 1A/P1-x where they differ
+- Golden values P1-3: all CONFIRMED.
+  - The term band needs loanTermBandEnabled=1, threshold '500000.00', lower 2 and upper 3.
+  - Flat-rate golden: 30,000 at 10% over 3 months = 9,000 interest (only the month-1 rate is used, money.php:132).
+- P1-4 moves to --db. compute_loan_penalty reads the DB (penalty.php:263-277, :360), so seed schedule rows.
+  - The BL-6 loan test varies the FUTURE-dated balances with the overdue amount held fixed: the penalty is unchanged.
+  - Contribution tests need arrears > 0 (payments.php:241) and paymentId=null (:413).
+  - 5,000/day × 10 = 50,000.00, CONFIRMED (penalty.php:283-313). BL-6 bases CONFIRMED (penalty.php:326-350,
+    payments.php:395-398).
+- BnTestResponse extends Error, NOT RuntimeException: cycle.php:925, payments.php:476/2674, repayments.php:111 and
+  files.php:56 catch RuntimeException and keep going.
+  - call_handler resets the first-response global and the outbox on every call, and maps any other Throwable to 500.
+  - password_reset.php:120/147 and reminders.php:186 swallow Throwable: rely on first-response-wins.
+- No session_start is needed. Always set a uid: a missing uid makes session_destroy warn (session.php:59-60).
+- FK list VERIFIED by a main-session read-only query (2026-12-03). The 1A delete order is valid. Groups CASCADE to
+  broadcasts, group_admins, group_rules, group_statistics, invitation_codes, invitations, member_financial_summary,
+  members, messages, monthly_reports, notifications and system_settings. RESTRICT holds for audit_logs, cycle_payouts,
+  loan_payments, loans, payments, penalty_settlements and transactions. Delete users by LEDGER uid (create_member makes
+  random uids, members.php:546-559), not by the test_ prefix. Scope notifications by groupId OR userId in the ledger.
+- P1-6 schedule match:
+  - set 15/15/15 + reduced_balance in group_rules BEFORE loans.request (the rates are copied at request time,
+    loans.php:879, :923)
+  - omit approvedAmount
+  - satisfy the max-loan / max-term defaults (:845-856) and eligibility (:864-868)
+  - due dates are always in the future (:1433-1472), so the late case uses a scoped UPDATE of the test loan's schedule
+    dueDate
+- P1-5: the seed due date comes from group_rules.seedMoneyDueDate (payments.php:632-639).
+- Money oracle:
+  - in = payments approved OR completed (payments.php:829, :3222) + loan_payments approved + penalty_settlements.amountPaid
+    (:3240)
+  - exits = members.exitSettledAmount (lifecycle.php:418-425)
+
 ## 1. Phase 1: money test harness (CRITICAL: money, data integrity)
 | # | What | Files (exact) | Risk | Owner | Depends | DONE WHEN / Proof |
 |---|---|---|---|---|---|---|
@@ -246,19 +279,29 @@ After each task the lead reviews the diff (risk-route) and commits only that tas
 - A7: database/schema.sql is the owner-requested launch snapshot (STATUS.md 2026-12-03), not a migration file.
 - A8: tests/ and tools/ ship with the repo but are web-denied (.htaccess) and CLI-only.
 
-## Open owner questions
-- Q1 (no standing decision found: `.claude/BUILD_PLAN.md:370-372` lists exit rules and rollover as "Not built". Line 370 counts "no exit before 6 months" as covered, but only the field exists. Money rules: this blocks the Money Masters preset's exit settings and gap tests 1-3). The rulebook says three things
-  the app does not do. Today:
-  - a member who RESIGNS is dropped from the share-out and gets 0
-  - "no exit before 6 months" is shown in the rules but not enforced
-  - there is no loan rollover
-  Options:
-  - (a) Build now, per group:
-    - a resigned member gets principal only (no interest) at cycle end
-    - minMembershipMonths blocks a resignation before N months
-    - rollover stays manual: the admin records a new loan
-  - (b) Launch as-is, with the rules page saying so.
-  Recommendation: (a), without rollover automation. A resigned member losing their savings is a real money error.
-- Q2 (people's data): `users.rawPassword` holds 16 plaintext values on the test DB and no code uses it. Recommendation:
-  leave it out of database/schema.sql for prod, and set it to NULL on the test DB with
-  `UPDATE users SET rawPassword = NULL WHERE rawPassword IS NOT NULL`. OK?
+## Owner answers (2026-12-03), replacing the open questions
+- Q1, owner: "Make it dynamic per group settings". All three rulebook items become per-group rules that the chair picks
+  (onboarding wizard + Manage Rules). Each group keeps its own policy:
+  - exitPayoutPolicy, for a voluntary leaver:
+    - principal_only (Money Masters)
+    - principal_plus_share (savings + their share of profit)
+    - none
+    Paid at cycle end.
+  - minMembershipMonths, ENFORCED server-side on resignation (0 = no lock).
+  - overdueLoanPolicy, for a balance still owed after the loan term:
+    - keep_on_loan (today's behaviour)
+    - rollover: the carried balance is charged the group's interest rate each further month, as a new loan
+  Existing groups default to today's behaviour wherever it is safe. The exception is resigned = principal_only: paying a
+  resigned member 0 is the money error the owner flagged. Tasks P3-10..P3-12 below; spec-check SC-4 first.
+- Q2, owner: "Drop from prod, blank on test". database/schema.sql omits users.rawPassword. The test DB gets one scoped
+  `UPDATE users SET rawPassword = NULL WHERE rawPassword IS NOT NULL` (db-builder, with P3-2).
+
+## Phase 3b: per-group exit and rollover rules (CRITICAL money; after P3-7, before P3-8)
+| # | What | Risk | Owner | DONE WHEN |
+|---|---|---|---|---|
+| SC-4 | Spec-check P3-10..P3-12 against `api/handlers/lifecycle.php:270-358`, `api/handlers/cycle.php:221`, `api/handlers/rules.php:30-266`, `api/lib/money.php:145-333` | CRITICAL money | spec-check | OK or corrections |
+| P3-10 | Additive group_rules columns (exitPayoutPolicy, overdueLoanPolicy), plus validation in rules.update and rules.get | CRITICAL money | db-builder + builder-critical | DDL guarded + recorded; unit/db tests |
+| P3-11 | Enforce minMembershipMonths in lifecycle resign. Resigned payout at share-out follows exitPayoutPolicy (cycle.php equity/preview/settle) | CRITICAL money | builder-critical | tests/db/ExitCycleTest gap-1/gap-2 turn from SKIP to PASS; invariant holds |
+| P3-12 | overdueLoanPolicy=rollover: interest at the group rate on the carried balance for each month past the term, idempotent per month | CRITICAL money | builder-critical | tests/db/LoansTest gap-3 PASS; a re-run adds no double interest |
+Presets (P3-7): Money Masters = principal_only, 6 months, rollover. The wizard and Manage Rules show all three with "?" helpers.
+
