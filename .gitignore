@@ -66,3 +66,6 @@ uploads/proofs/*
 
 # Saved browser/session cookies (cleanup 2026-12-03)
 cookies.txt
+
+# Test harness ledger of ids created by DB tests (local state, never commit)
+tests/.ledger.json

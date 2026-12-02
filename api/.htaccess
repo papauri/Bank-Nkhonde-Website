@@ -8,3 +8,7 @@ Options -Indexes
     RewriteRule ^lib/ - [F,L]
     RewriteRule ^handlers/ - [F,L]
 </IfModule>
+# The route table is included by index.php only; never served directly.
+<Files "routes.php">
+    Require all denied
+</Files>

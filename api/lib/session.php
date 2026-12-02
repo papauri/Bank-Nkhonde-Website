@@ -40,6 +40,30 @@ if (!function_exists('start_secure_session')) {
     }
 }
 
+if (!function_exists('bn_set_request_write')) {
+    /**
+     * Record whether the current request is a write (state-changing) request.
+     * Set ONLY by the router (api/index.php) from the route's HTTP method, and
+     * mirrored by the test harness (tests/lib/call.php).
+     */
+    function bn_set_request_write(bool $isWrite): void
+    {
+        $GLOBALS['__bn_request_write'] = $isWrite;
+    }
+}
+
+if (!function_exists('bn_request_is_write')) {
+    /**
+     * Whether the current request is a write. FAIL-CLOSED: when the flag was
+     * never set, the request is treated as a write, so a gate built on this
+     * cannot be bypassed by a code path that forgot to set it.
+     */
+    function bn_request_is_write(): bool
+    {
+        return ($GLOBALS['__bn_request_write'] ?? true) !== false;
+    }
+}
+
 if (!function_exists('current_user')) {
     /**
      * The authenticated identity from the session, or null.
