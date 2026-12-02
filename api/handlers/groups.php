@@ -8,6 +8,8 @@
 
 require_once __DIR__ . '/../lib/http.php';
 require_once __DIR__ . '/../lib/session.php';
+require_once __DIR__ . '/../lib/subscription.php';
+require_once __DIR__ . '/../lib/mailer.php';
 require_once __DIR__ . '/../../config/database.php';
 require_once __DIR__ . '/rules.php';
 
@@ -50,7 +52,9 @@ if (!function_exists('get_group')) {
             // are bound by; only an admin may write them (update_group).
             . 'governanceRulesText, rulesDocumentUrl, rulesDocumentName, '
             // Group limits (migration 011)
-            . 'maxMembers, customRoleTitles '
+            . 'maxMembers, customRoleTitles, '
+            // Subscription (LAUNCH_PLAN P3-4): returned as one nested block.
+            . 'subscriptionStatus, trialEndsAt, paidUntil '
             . 'FROM `groups` WHERE groupId = :groupId LIMIT 1'
         );
         $stmt->execute([':groupId' => $groupId]);
@@ -60,9 +64,50 @@ if (!function_exists('get_group')) {
             json_error('Group not found.', 404);
         }
 
+        $sub = group_subscription_state($group, subscription_today());
+        $group['subscription'] = [
+            'state' => $sub['state'],
+            'daysLeft' => $sub['daysLeft'],
+            'trialEndsAt' => $group['trialEndsAt'],
+            'paidUntil' => $group['paidUntil'],
+        ];
+        unset($group['subscriptionStatus'], $group['trialEndsAt'], $group['paidUntil']);
+
         $group['myRole'] = $user['role'];
 
         json_response($group);
+    }
+}
+
+if (!function_exists('group_signup_notify_owner')) {
+    /**
+     * Mail OWNER_NOTIFY_EMAIL (env) about a new group. An empty or invalid
+     * address skips. $trialEndsAt null = a repeat chair with no free trial.
+     * The recipient comes from env only, never from the request.
+     */
+    function group_signup_notify_owner(string $groupName, array $userRow, ?string $trialEndsAt): void
+    {
+        $to = trim((string) getenv('OWNER_NOTIFY_EMAIL'));
+        if ($to === '' || filter_var($to, FILTER_VALIDATE_EMAIL) === false) {
+            return;
+        }
+
+        $chairName = (string) ($userRow['fullName'] ?? '');
+        $chairEmail = (string) ($userRow['email'] ?? '');
+        $trialLine = $trialEndsAt === null ? 'no trial: existing chair' : $trialEndsAt;
+
+        $text = "A new group signed up on Bank Nkhonde.\n\n"
+            . 'Group: ' . $groupName . "\n"
+            . 'Chair: ' . $chairName . ' <' . $chairEmail . ">\n"
+            . 'Trial ends: ' . $trialLine . "\n";
+
+        $h = static fn (string $v): string => htmlspecialchars($v, ENT_QUOTES, 'UTF-8');
+        $html = '<p>A new group signed up on Bank Nkhonde.</p>'
+            . '<p>Group: ' . $h($groupName) . '<br>'
+            . 'Chair: ' . $h($chairName) . ' &lt;' . $h($chairEmail) . '&gt;<br>'
+            . 'Trial ends: ' . $h($trialLine) . '</p>';
+
+        send_mail($to, '', 'New group signup: ' . $groupName, $text, $html);
     }
 }
 
@@ -95,11 +140,35 @@ if (!function_exists('create_group')) {
 
         $groupId = bin2hex(random_bytes(16));
 
+        // Free trial (LAUNCH_PLAN P3-5). TRIAL_DAYS from env: an int >= 1,
+        // anything else means 30. "Today" is the app time zone, never MySQL's.
+        $trialDays = filter_var(getenv('TRIAL_DAYS'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        if ($trialDays === false) {
+            $trialDays = 30;
+        }
+        $today = new DateTimeImmutable('today');
+
         $pdo->beginTransaction();
         try {
+            // D5: one free trial per chair account. Lock the caller's user row
+            // so two simultaneous creates cannot both see "no earlier group".
+            $lockUser = $pdo->prepare('SELECT uid FROM users WHERE uid = :uid FOR UPDATE');
+            $lockUser->execute([':uid' => $user['uid']]);
+            $lockUser->closeCursor();
+            $priorStmt = $pdo->prepare('SELECT COUNT(*) FROM `groups` WHERE createdBy = :uid');
+            $priorStmt->execute([':uid' => $user['uid']]);
+            $isRepeatChair = (int) $priorStmt->fetchColumn() > 0;
+            $priorStmt->closeCursor();
+
+            // A repeat chair gets trialEndsAt = today: writable today only,
+            // read-only from tomorrow until the platform admin sets paidUntil.
+            $trialEndsAt = $isRepeatChair
+                ? $today->format('Y-m-d')
+                : $today->modify('+' . $trialDays . ' day')->format('Y-m-d');
+
             $insertGroup = $pdo->prepare(
-                'INSERT INTO `groups` (groupId, groupName, description, status, createdBy, maxMembers, createdAt, updatedAt) '
-                . 'VALUES (:groupId, :groupName, :description, :status, :createdBy, :maxMembers, NOW(), NOW())'
+                'INSERT INTO `groups` (groupId, groupName, description, status, createdBy, maxMembers, trialEndsAt, createdAt, updatedAt) '
+                . 'VALUES (:groupId, :groupName, :description, :status, :createdBy, :maxMembers, :trialEndsAt, NOW(), NOW())'
             );
             $maxMembers = isset($body['maxMembers']) ? (int) $body['maxMembers'] : null;
             $insertGroup->execute([
@@ -109,6 +178,7 @@ if (!function_exists('create_group')) {
                 ':status' => 'active',
                 ':createdBy' => $user['uid'],
                 ':maxMembers' => $maxMembers,
+                ':trialEndsAt' => $trialEndsAt,
             ]);
 
             $insertMember = $pdo->prepare(
@@ -161,6 +231,14 @@ if (!function_exists('create_group')) {
         } catch (Throwable $e) {
             $pdo->rollBack();
             throw $e;
+        }
+
+        // Tell the platform owner about the signup (P3-5). The group already
+        // exists: a mail failure is logged and never blocks the response.
+        try {
+            group_signup_notify_owner($groupName, $userRow, $isRepeatChair ? null : $trialEndsAt);
+        } catch (Throwable $e) {
+            error_log('[groups.create] owner notify mail failed: ' . $e->getMessage());
         }
 
         json_response([

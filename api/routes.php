@@ -37,6 +37,7 @@ require_once __DIR__ . '/handlers/dashboard.php';
 require_once __DIR__ . '/handlers/invitations.php';
 require_once __DIR__ . '/handlers/exports.php';
 require_once __DIR__ . '/handlers/statement.php';
+require_once __DIR__ . '/handlers/platform.php';
 
 /**
  * action => [http method, handler]
@@ -149,4 +150,62 @@ const ROUTES = [
     'exports.members'  => ['GET', 'export_members'],
     'exports.report'   => ['GET', 'export_report'],
     'exports.statement' => ['GET', 'export_statement'],
+
+    // Platform admin (users.isPlatformAdmin, re-read on every call).
+    'platform.groups'          => ['GET', 'platform_list_groups'],
+    'platform.setSubscription' => ['POST', 'platform_set_subscription'],
 ];
+
+/**
+ * POST actions that stay open when a group is read-only (lapsed or suspended
+ * subscription, LAUNCH_PLAN P3-4 and decision D4). A trailing '.*' matches
+ * every action under that prefix. Everything else that is POST is a write and
+ * is refused by require_role() with 402 on a read-only group.
+ *   - account actions that are not group data;
+ *   - groups.create (a new group starts its own trial);
+ *   - platform.* (the platform admin re-opens groups);
+ *   - D4: settling money owed to people is never trapped by a lapse.
+ */
+const BN_WRITE_GATE_EXEMPT = [
+    'register',
+    'login',
+    'logout',
+    'password.reset.*',
+    'profile.*',
+    'notifications.read',
+    'notifications.readAll',
+    'notifications.dismiss',
+    'groups.create',
+    'platform.*',
+    'cycle.settle',
+    'lifecycle.exit',
+    'lifecycle.settle',
+];
+
+if (!function_exists('bn_route_is_exempt')) {
+    function bn_route_is_exempt(string $action): bool
+    {
+        foreach (BN_WRITE_GATE_EXEMPT as $entry) {
+            if (substr($entry, -2) === '.*') {
+                $prefix = substr($entry, 0, -1);           // keeps the dot
+                if (strncmp($action, $prefix, strlen($prefix)) === 0 && strlen($action) > strlen($prefix)) {
+                    return true;
+                }
+            } elseif ($action === $entry) {
+                return true;
+            }
+        }
+        return false;
+    }
+}
+
+if (!function_exists('bn_route_is_write')) {
+    /**
+     * The request write flag for the read-only gate: POST and not exempt.
+     * Used by the router (api/index.php) and the test harness (tests/lib/call.php).
+     */
+    function bn_route_is_write(string $action, string $method): bool
+    {
+        return $method === 'POST' && !bn_route_is_exempt($action);
+    }
+}

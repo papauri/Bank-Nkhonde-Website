@@ -26,6 +26,19 @@ function bn_route_method(string $fn): string
 }
 
 /**
+ * The action name the router uses for $fn (for the write-gate exempt list).
+ */
+function bn_route_action(string $fn): string
+{
+    foreach (ROUTES as $action => $route) {
+        if ($route[1] === $fn) {
+            return (string) $action;
+        }
+    }
+    throw new LogicException("call_handler: '{$fn}' is not a routed handler.");
+}
+
+/**
  * @param string      $fn   Handler function name (must be in ROUTES).
  * @param string|null $uid  Session identity, or null for an anonymous call.
  * @param array       $get  Query parameters ($_GET).
@@ -40,6 +53,7 @@ function call_handler(string $fn, ?string $uid, array $get = [], array $body = [
     }
 
     $method = bn_route_method($fn);
+    $action = bn_route_action($fn);
 
     // 1. Fresh request state. A uid is always set when given: a missing uid
     //    with no active session is the anonymous case.
@@ -52,7 +66,7 @@ function call_handler(string $fn, ?string $uid, array $get = [], array $body = [
     $GLOBALS['__bn_last_exception'] = null;
     $_SERVER['REQUEST_METHOD'] = $method;
     // Exactly as the router (api/index.php) sets it.
-    bn_set_request_write($method === 'POST');
+    bn_set_request_write(bn_route_is_write($action, $method));
 
     // 2. Call the handler. 3. First response wins; any other uncaught
     //    Throwable becomes the router's generic 500.

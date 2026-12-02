@@ -41,9 +41,9 @@ try {
         json_error('Method not allowed.', 405);
     }
 
-    // Record whether this request may change data. Nothing reads it yet; the
-    // read-only (lapsed group) gate that will rely on it comes later.
-    bn_set_request_write($method === 'POST');
+    // Record whether this request may change data: POST and not exempt. The
+    // read-only (lapsed group) gate in require_role() reads it.
+    bn_set_request_write(bn_route_is_write($action, $method));
 
     $handler();
 } catch (Throwable $e) {

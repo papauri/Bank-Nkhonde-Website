@@ -365,3 +365,9 @@ Main-session decisions (real-world village-banking practice; the owner may overr
 | P3-12 | overdueLoanPolicy=rollover: interest at the group rate on the carried balance for each month past the term, idempotent per month | CRITICAL money | builder-critical | tests/db/LoansTest gap-3 PASS; a re-run adds no double interest |
 Presets (P3-7): Money Masters = principal_only, 6 months, rollover. The wizard and Manage Rules show all three with "?" helpers.
 
+
+## LATER (from reviews, 2026-12-03)
+- L1 tests/run.php: refuse a second concurrent --db run (lock file next to .ledger.json). Concurrent runs clash on the ledger and deadlock.
+- L2 cycle_settle: the "already settled" COUNT runs outside the transaction (D6: lock the groups row FOR UPDATE first). Do it with P3-11.
+- L3 analytics_sql.js ~1240: the Cash Position tile help still shows the old formula. The accounting summary has no "paid out" row, so the breakdown does not add up to the total.
+- L4 approve_payment computes prior arrears without priorVerifiedAmount (no money impact).

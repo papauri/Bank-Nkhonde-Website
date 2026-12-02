@@ -178,6 +178,14 @@ if (!function_exists('respond_invitation')) {
                 json_error('This invitation has already been responded to.', 409);
             }
 
+            // Read-only gate (P3-4): this handler never reaches require_role(),
+            // so joining a lapsed or suspended group is refused here, after
+            // the row lock and before any write. Declining stays open.
+            if ($action === 'accept' && !group_is_writable($pdo, (string) $invitation['groupId'])) {
+                $pdo->rollBack();
+                json_error('This group is read-only: its trial or subscription has ended. Data and exports are still available.', 402);
+            }
+
             $newStatus = $action === 'accept' ? 'accepted' : 'rejected';
 
             $updateStmt = $pdo->prepare(
@@ -401,6 +409,14 @@ if (!function_exists('redeem_invitation_code')) {
             if ($codeRow['maxUses'] !== null && (int) $codeRow['usedCount'] >= (int) $codeRow['maxUses']) {
                 $pdo->rollBack();
                 json_error($genericError, 409);
+            }
+
+            // Read-only gate (P3-4): redeeming joins the group, and this
+            // handler never reaches require_role(). Checked after the row
+            // lock and before any write.
+            if (!group_is_writable($pdo, (string) $codeRow['groupId'])) {
+                $pdo->rollBack();
+                json_error('This group is read-only: its trial or subscription has ended. Data and exports are still available.', 402);
             }
 
             try {

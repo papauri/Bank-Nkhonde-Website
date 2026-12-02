@@ -14,8 +14,13 @@ bn_test('smoke_create_group_in_process_and_clean_up', function () {
     $pdo = bn_pdo();
     $chair = bn_fixture_user('Chair');
     $groupId = bn_fixture_group($chair, 'Smoke');
-    bn_assert_same(true, bn_request_is_write(), 'POST create_group ran as a write, as the router sets it');
-    bn_assert_same([], $GLOBALS['__bn_fixture_group_outbox'], 'create_group queued no mail');
+    // groups.create is on the read-only gate's exempt list (P3-4), so the
+    // router sets the write flag to false for it.
+    bn_assert_same(false, bn_request_is_write(), 'POST create_group (exempt) ran with the write flag off, as the router sets it');
+    // The only mail create_group queues is the owner signup notice (P3-5).
+    $owner = trim((string) getenv('OWNER_NOTIFY_EMAIL'));
+    $expectMail = ($owner !== '' && filter_var($owner, FILTER_VALIDATE_EMAIL) !== false) ? 1 : 0;
+    bn_assert_same($expectMail, count($GLOBALS['__bn_fixture_group_outbox']), 'create_group queued only the owner notice');
 
     $g = $pdo->prepare('SELECT groupName, createdBy FROM `groups` WHERE groupId = :g');
     $g->execute([':g' => $groupId]);

@@ -7,6 +7,7 @@
 
 require_once __DIR__ . '/http.php';
 require_once __DIR__ . '/../../config/database.php';
+require_once __DIR__ . '/subscription.php';
 
 if (!function_exists('start_secure_session')) {
     function start_secure_session(): void
@@ -135,6 +136,13 @@ if (!function_exists('require_role')) {
 
         if ($row === false || !in_array($row['role'], $allowedRoles, true)) {
             json_error('You do not have permission to perform this action.', 403);
+        }
+
+        // Read-only gate (LAUNCH_PLAN P3-4): membership is checked first (403),
+        // then a write to a lapsed or suspended group is refused (402). The
+        // write flag is set by the router: POST and not in BN_WRITE_GATE_EXEMPT.
+        if (bn_request_is_write() && !group_is_writable($pdo, $groupId)) {
+            json_error('This group is read-only: its trial or subscription has ended. Data and exports are still available.', 402);
         }
 
         $user['role'] = $row['role'];
