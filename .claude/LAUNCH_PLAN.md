@@ -387,3 +387,8 @@ Presets (P3-7): Money Masters = principal_only, 6 months, rollover. The wizard a
   - At 375px, scrollWidth is 375.
   - No JS errors.
   - The leftover test rows were removed through the ledger cleanup.
+- L12 (P3-11 review): cycle.php:244 `exitDate >= cycleStart` drops in-window money of a resignation backdated before the cycle start.
+- L13 cycle.equity and exports.report leave out resigned members.
+- L14 Interest and penalty collected through the D3 offset are not in any later share-out pool.
+- L15 exitPayoutPolicy `none` forfeits savings without recording them as withheld (accounting visibility).
+- L16 Defaulted loans are not offset; the pending-repayment refusal covers resigned members only.
