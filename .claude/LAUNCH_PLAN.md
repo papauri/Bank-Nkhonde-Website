@@ -392,3 +392,5 @@ Presets (P3-7): Money Masters = principal_only, 6 months, rollover. The wizard a
 - L14 Interest and penalty collected through the D3 offset are not in any later share-out pool.
 - L15 exitPayoutPolicy `none` forfeits savings without recording them as withheld (accounting visibility).
 - L16 Defaulted loans are not offset; the pending-repayment refusal covers resigned members only.
+- L17 (rollover review) statement.php shows principal only; payments.php ~:2602, exports.php ~:325 and loans.php ~:1299 leave rollover interest out of totals. Rollover in cycle/lifecycle throws 500, not 501.
+- L18 App-wide: the test DB NOW() is GMT and PHP is Africa/Blantyre. Rollover paidAt is fixed narrowly (written from PHP); other NOW()-vs-PHP date comparisons may have the same 2-hour skew. Audit later, or set one clock at launch (the prod DB server's time zone).

@@ -61,6 +61,31 @@ account; every mail is branded; groups can upload a logo; users can optionally u
 - [ ] Mailer: RFC 2047 subject and names, subject cap, control characters stripped.
 - [ ] `php tests/run.php` passes in full (more than 74); every HTML mail rendered and screenshotted; no real mail sent.
 
+
+## T0 spec-check corrections (2026-12-03). BINDING; they override the plan where they differ
+1. groups.logo gate = admin | senior_admin | treasurer (project rule, api/lib/session.php:116-121).
+2. Lockout guard: NEW platform.verifyUser (platform admin marks a user's email verified; exempt under platform.*).
+   email.verify.resend returns mailSent so the page can say the mail did not go.
+3. T12's "SMTP blank" mode: loadEnv putenv()s every .env line (config/env.php:42), so an env override cannot blank it.
+   The sink (tests/browser/mail_sink.php) does require_once config/env.php, THEN blanks SMTP_HOST when
+   BN_SINK_NO_SMTP=1.
+4. T7 invite email match: compare against users.email read by the session uid, case-insensitively (never
+   $_SESSION['email']). The session start copies api/handlers/auth.php:91-94 (incl. session_regenerate_id) and runs
+   only AFTER commit.
+5. T1 indexes: name them (idx_users_emailVerifyTokenHash, idx_invitations_tokenHash) and guard by INDEX_NAME in
+   INFORMATION_SCHEMA.STATISTICS, not by the NON_UNIQUE=0 lookup.
+6. T10 store_image_upload keeps is_uploaded_file + move_uploaded_file, and checks Content-Length (1 MB) BEFORE
+   require_role, as api/handlers/files.php:33-37 does.
+7. (main session) Account-squat fix:
+   - additive users.passwordChangedAt DATETIME NULL (T1)
+   - login + accept store $_SESSION['authAt'] = time()
+   - current_user() (api/lib/session.php) rejects a session whose authAt is earlier than passwordChangedAt
+   - password.reset.perform and profile.password set passwordChangedAt = NOW()
+   - email.verify.confirm and invite-accept of a NOT-yet-verified account also set passwordChangedAt = NOW(), so a
+     squatter's earlier session dies the moment the real owner proves the address
+   - a test proves an old session is refused after a reset
+8. LATER: invitations.preview has no rate limit (8-hex codes); add a per-IP throttle after launch.
+
 ## TASKS
 "After commit": wait until the other builder's uncommitted work is committed (cycle.php, repayments.php, lifecycle.php,
 config.php, `tools/apply_launch_ddl.php`, `pages/admin_registration.html`, `scripts/registration_sql.js`,
