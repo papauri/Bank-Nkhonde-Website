@@ -1,59 +1,68 @@
 # STATUS: Bank Nkhonde Website
 
-**Read this first.** Any agent (Claude, Cline, another provider) should be able to continue from this file alone.
-
-Last updated: **2026-11-10**. This was first written from the repository; confirm with the owner where marked.
+**Read this first.** Any agent should be able to continue from this file alone. Last updated: **2026-12-03**.
 
 ## What this is
-- **Purpose:** a web platform for village-banking groups (ROSCAs). It handles groups, members, monthly contributions,
-  seed money, loans with interest and penalties, arrears, analytics, the end-of-cycle share-out, and PDF / Excel reports.
-- **Stack:** a PHP front (pages, `api/`, `config.php`) on a Firebase backend: Auth, Firestore, Storage, and Functions for
-  SMTP email.
-- **GitHub:** `papauri/Bank-Nkhonde-Website`, branch `master`.
-- **Production:** `config.php` holds the environment switch; the default is UAT. Where production is hosted:
-  Unknown, confirm with the owner.
+- A web platform for Malawian village-banking groups (bank nkhonde / savings clubs). It covers groups, members, seed
+  money, monthly contributions, loans with interest and penalties, arrears, analytics, the end-of-cycle share-out, and
+  PDF / Excel reports.
+- It is the owner's **3rd product under the MSP control panel** (after the two hotel PMS installs).
+- **Stack:** PHP front-controller API (`api/index.php?action=x.y` → `api/handlers/*.php`) + MySQL over PDO
+  (`config/database.php`, creds from `.env`). Plain HTML pages in `pages/`, vanilla ES modules in `scripts/*_sql.js`.
+  Firebase is **retired**: any Firebase file is legacy, so do not build on it.
+- **GitHub:** `papauri/Bank-Nkhonde-Website`, branch **`master`**. Do NOT rename it to `main`: the legacy Firebase
+  workflow triggers on `main`, at least until that workflow is removed.
 
-## Instructions and trackers (source of truth; read before working)
-- `CLAUDE.md`: project rules. Default mode is `/build-loop`, which runs with full autonomy, and commit/push needs the
-  owner's sign-off.
-- `.claude/BUILD_PLAN.md`: what is next and what is blocked; section 1 is "CURRENT STATE". `.claude/SYSTEM_MAP.md`:
-  what exists. `.claude/archive/`: history (grep it, never read it whole).
-- `APP_DOCUMENTATION.md`, `DATABASE_DOCUMENTATION.md`, `SHARED_NAV_GUIDE.md`.
+## Owner decisions
+- **2026-12-03.** Owner: "finally complete… prod and launch and showcase". The owner gave autonomy for a multi-lead build.
+- **2026-12-03, test DB.** The current DB `p601229_bank_nkhonde_website` holds only QA data. It is the **declared TEST
+  target**: automated tests may create and clean up their own `[TEST]` groups there.
+  - At launch the owner creates a **fresh empty prod DB** in cPanel and loads a schema-only file that we supply.
+  - The prod DB name then goes into `.claude/LIVE_TARGETS`, and tests never touch it.
+- **2026-12-03, billing.** All groups sit under **ONE business** in the MSP control panel. Each group pays a **flat
+  monthly fee per group**, as a recurring invoice line per group under that business.
+- **2026-12-03, signup.** **Self-signup + free trial.** A chairperson registers the group through an onboarding wizard:
+  - The wizard covers group details, rules from a preset, and inviting members.
+  - The group gets a free trial of N days, and the owner is notified to put it on monthly billing.
+  - When the trial or payment lapses, the group goes **read-only**: data is kept and exports still work.
+- **2026-12-03, hosting.** **cPanel, like the hotels.** The dead Firebase Hosting workflows go, and the PROD/UAT switch
+  reads from `.env`. The owner deploys; we stop at push.
+- **Constraint:** no edits to `msp-control-panel` or the hotel repos from this project's sessions. Panel-side work
+  (per-group subscriptions in the signed licence answer) is written as a SPEC/handover for a panel session.
 
-## How to run safely
-- `php -S 127.0.0.1:8000` in this folder, then open http://127.0.0.1:8000.
-- **Warning:** it talks to the real Firebase project configured in `config.php` / `.env`. Logging in and recording
-  payments writes real data. Use the UAT setup and test accounts only.
+## How to test safely
+- Local: `php -S 127.0.0.1:8000` in this folder. It talks to the TEST DB above.
+- The cPanel MySQL throttles rapid connects, and `php -S` is single-threaded, so tests should use one in-process PDO
+  connection, not hammer HTTP.
+- The test harness must refuse to run unless `DB_NAME` is the declared test DB.
 
-## Current state
-- **Last commit:** `1986bfc`, 2026-08-11, "fix: table alignment, modal width, My Standing drilldown, and 3 money-logic
-  bugs". The working tree was clean on 2026-11-10.
-- **Per `.claude/BUILD_PLAN.md`:**
-  - The fixed A–F scope is ticked.
-  - G, H, I and J1–J4 are closed.
-  - The browser pass was closed on 2026-08-07.
-  - The share-out (deliverable K) is closed.
-  - L31 / L32 (the advanced-payment overdue-month bug class) were closed on 2026-08-11.
-- **Open owner call:** J11, the profile picture's sidebar-avatar divergence.
-- `BUILD_PLAN.md` is over its own 400-line / 60 KB cap. A doc-curator rotation is due (noted in the plan).
-- No activity since 2026-08-11 (about 3 months).
+## In progress (2026-12-03, ClaudeWorkOne): launch-readiness build
+**Phases, in order:**
+1. **Money test harness.** Pure PHP tests of money/penalty/loan-schedule logic, plus DB scenario tests on the test DB
+   (contributions, penalties, loans, repayments, share-out, member exit, Money Masters rules as golden values).
+   - Owner BL-6 split: loan penalty is charged on the OVERDUE amount; contribution penalty is charged on the FULL
+     obligation.
+2. **Cleanup:**
+   - legacy Firebase files and workflows
+   - dead/demo scripts
+   - `_new` twins
+   - the BL-2 ten files (owner-approved 2026-07-25)
+   - DB connections all through `getDbConnection()`
+   - ENVIRONMENT from `.env`
+3. **Group onboarding wizard + per-group free trial / subscription state, with presets:**
+   - the Money Masters rules
+   - common Malawian bank nkhonde / VSLA variants
+4. **App-side MSP licence client.** Verify/status/trial only, inert until configured, plus a SPEC for the panel side.
+5. **Launch kit.** A schema-only SQL file for prod, env checklist, docs.
 
-## Next steps
-1. Read `.claude/BUILD_PLAN.md` §1, §3 and §8 for any remaining open items or owner calls.
-2. Trim `BUILD_PLAN.md` under its cap by moving closed blocks to `.claude/archive/`.
-3. Ask the owner: is the app live for real groups now, and which group / Firebase project is production?
-
-## Known issues / risks
-- DONE 2026-12-03 (cleanup sweep, owner OK): `cookies.txt` untracked and added to `.gitignore` (e15e949). It held one
-  localhost session cookie only, so nothing to rotate. The local copy stays on disk.
-- **`.mcp.json` is committed.** Check it holds no tokens.
-- `.env` exists locally and is not tracked (good).
-- Several screenshot PNGs sit in the repo root; tidy-up candidates.
+Plan detail and progress live in `.claude/LAUNCH_PLAN.md` (created by the planner).
 
 ## Key files
-- `index.html`, `login.html`, `pages/`: the UI.
-- `api/`: PHP endpoints.
-- `config.php`, `config/`: environment and Firebase settings.
-- `scripts/`: tooling.
-- `deploy-check.sh`: pre-deploy checks.
-- `Money Masters Saving Rules and Regulations.pdf`: the group rules the money logic follows.
+- `api/index.php` (routes), `api/handlers/*.php`, `api/lib/money.php`, `api/lib/penalty.php`, `api/lib/session.php`
+- `.claude/PROJECT.md` (map card), `.claude/BUILD_PLAN.md` + `.claude/SYSTEM_MAP.md`: large, so grep them, never
+  read them whole.
+- `Money Masters Saving Rules and Regulations.pdf`: the reference group's real rulebook.
+
+## Known issues / risks
+- `.mcp.json` is committed: check it holds no tokens.
+- `BUILD_PLAN.md` is over its 400-line cap.

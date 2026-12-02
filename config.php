@@ -46,7 +46,6 @@ if (!defined('APP_BASE_PATH')) {
 
 // Common configuration
 $config['app_name'] = 'Bank Nkhonde';
-$config['firebase_project_id'] = 'banknkonde';
 $config['app_base_path'] = APP_BASE_PATH;
 
 // Make config available globally
