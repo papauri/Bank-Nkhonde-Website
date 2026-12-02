@@ -63,6 +63,25 @@ if (!function_exists('lifecycle_fetch_member')) {
     }
 }
 
+if (!function_exists('lifecycle_add_months_clamped')) {
+    /**
+     * 'Y-m-d' + $months calendar months, with the day clamped to the target
+     * month's last day (2026-01-31 + 1 = 2026-02-28). DateTime::modify alone
+     * would overflow into March.
+     */
+    function lifecycle_add_months_clamped(string $ymd, int $months): string
+    {
+        $start = new DateTimeImmutable($ymd);
+        $monthIndex = (int) $start->format('Y') * 12 + ((int) $start->format('n') - 1) + $months;
+        $year = intdiv($monthIndex, 12);
+        $month = $monthIndex % 12 + 1;
+        $first = $start->setDate($year, $month, 1);
+        $day = min((int) $start->format('j'), (int) $first->format('t'));
+
+        return $first->setDate($year, $month, $day)->format('Y-m-d');
+    }
+}
+
 if (!function_exists('lifecycle_outstanding_loan_minor')) {
     /**
      * What this member still owes on loans, in minor units, with the loan rows
@@ -298,6 +317,11 @@ if (!function_exists('lifecycle_record_exit')) {
         if (in_array((string) $member['status'], ['terminated', 'deceased'], true)) {
             json_error('That member has already been recorded as having left the group.', 409);
         }
+        // Correction 8: a resignation is recorded once. Identified by
+        // exitReason, never by status ('inactive' is also set outside exits).
+        if ($reason === 'resigned' && (string) ($member['exitReason'] ?? '') === 'resigned') {
+            json_error('That member has already been recorded as having resigned.', 409);
+        }
 
         // The date the exit took effect. Defaults to today; a past date is
         // legitimate (a death recorded days later) but a FUTURE one is not —
@@ -311,6 +335,29 @@ if (!function_exists('lifecycle_record_exit')) {
             json_error('exitDate cannot be in the future.', 422);
         }
         $effective = date('Y-m-d H:i:s', $ts);
+
+        /* MINIMUM MEMBERSHIP (P3-11), resignations only: a member may resign
+           no earlier than joinedAt + minMembershipMonths calendar months.
+           0 or a missing joinedAt = no lock. Calendar dates are compared, and
+           the target day is clamped to the month's end (31 Jan + 1 month =
+           28/29 Feb), never overflowed into the next month. */
+        if ($reason === 'resigned') {
+            $minStmt = $pdo->prepare('SELECT minMembershipMonths FROM group_rules WHERE groupId = :groupId LIMIT 1');
+            $minStmt->execute([':groupId' => $groupId]);
+            $minMonths = (int) ($minStmt->fetchColumn() ?: 0);
+            $joinedRaw = trim((string) ($member['joinedAt'] ?? ''));
+            if ($minMonths > 0 && $joinedRaw !== '') {
+                $earliest = lifecycle_add_months_clamped(substr($joinedRaw, 0, 10), $minMonths);
+                if (substr($effective, 0, 10) < $earliest) {
+                    json_error(
+                        'This member joined on ' . substr($joinedRaw, 0, 10) . ' and the group\'s minimum '
+                        . 'membership is ' . $minMonths . ' month' . ($minMonths === 1 ? '' : 's')
+                        . ', so the earliest resignation date is ' . $earliest . '.',
+                        422
+                    );
+                }
+            }
+        }
 
         $status = $reason === 'deceased' ? 'deceased' : ($reason === 'terminated' ? 'terminated' : 'inactive');
 

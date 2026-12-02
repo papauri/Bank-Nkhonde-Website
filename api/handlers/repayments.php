@@ -655,6 +655,171 @@ if (!function_exists('record_repayment')) {
     }
 }
 
+if (!function_exists('repayment_apply_approved')) {
+    /**
+     * Move the ledger for ONE approved repayment: interest + principal across the
+     * schedule (oldest first), the loan totals/status, and the settled penalty.
+     *
+     * Shared by repayments.approve and the cycle settle's exit-payout offset (D3),
+     * so a repayment moves the ledger the same way whoever records it.
+     *
+     * The CALLER owns the transaction and has already written the approved
+     * loan_payments row. Never answers the client: any inconsistency throws, and
+     * the caller's transaction rolls the whole thing back.
+     *
+     * @param array      $loan    loans row (repayment_fetch_loan() columns), read
+     *                            before this payment was applied
+     * @param array|null $penalty compute_loan_penalty() figures; needed when
+     *                            $penaltyMinor > 0 (recorded on the settlement)
+     * @return array{remainingBalanceMinor:int, completed:bool}
+     *
+     * @throws RuntimeException when the payment cannot be applied in full.
+     */
+    function repayment_apply_approved(
+        PDO $pdo,
+        array $loan,
+        int $penaltyMinor,
+        int $interestMinor,
+        int $principalMinor,
+        ?array $penalty,
+        string $approvedByUid
+    ): array {
+        // Only interest and principal repay the LOAN. The penalty is a separate
+        // charge that was never part of totalRepayment, so it must not reduce the
+        // outstanding balance — it is recorded against penaltiesCharged instead.
+        $ledgerMinor = $interestMinor + $principalMinor;
+
+        // Apply interest + principal across the schedule, oldest first — the
+        // same order the split was computed in.
+        $remaining = $ledgerMinor;
+        $updateRow = $pdo->prepare(
+            'UPDATE loan_repayment_schedule '
+            . 'SET amountPaid = :amountPaid, balance = :balance, status = :status, paidAt = :paidAt '
+            . 'WHERE scheduleId = :scheduleId'
+        );
+
+        $now = new DateTimeImmutable('now');
+
+        foreach (repayment_fetch_schedule($pdo, (string) $loan['loanId']) as $row) {
+            if ($remaining <= 0) {
+                break;
+            }
+
+            $totalDue = money_to_minor(trim((string) $row['totalDue']));
+            $paid = money_to_minor(trim((string) $row['amountPaid']));
+            $balance = $totalDue - $paid;
+
+            if ($balance <= 0) {
+                continue;
+            }
+
+            $apply = min($remaining, $balance);
+            $remaining -= $apply;
+
+            $newPaid = $paid + $apply;
+            $newBalance = $totalDue - $newPaid;
+
+            // Cleared, else overdue once its due date has passed, else pending.
+            if ($newBalance <= 0) {
+                $status = 'paid';
+            } else {
+                $due = new DateTimeImmutable((string) $row['dueDate']);
+                $status = $due < $now ? 'overdue' : 'pending';
+            }
+
+            $updateRow->execute([
+                ':amountPaid' => money_from_minor($newPaid),
+                ':balance' => money_from_minor($newBalance),
+                ':status' => $status,
+                ':paidAt' => $newBalance <= 0 ? $now->format('Y-m-d H:i:s') : $row['paidAt'],
+                ':scheduleId' => $row['scheduleId'],
+            ]);
+        }
+
+        if ($remaining !== 0) {
+            throw new RuntimeException('Approved payment could not be applied to the schedule in full.');
+        }
+
+        // The loan totals. amountRepaid tracks money repaid AGAINST THE LOAN
+        // (interest + principal); the penalty is tracked separately in
+        // penaltiesCharged. This keeps the invariant
+        //   remainingBalance == SUM(schedule.balance)
+        // true — crediting the penalty against amountRepaid would forgive
+        // principal equal to the penalty paid, and undercharge the borrower.
+        $totalRepaymentMinor = money_to_minor(trim((string) $loan['totalRepayment']));
+        $amountRepaidMinor = money_to_minor(trim((string) $loan['amountRepaid'])) + $ledgerMinor;
+        $penaltiesChargedMinor = money_to_minor(trim((string) $loan['penaltiesCharged'])) + $penaltyMinor;
+
+        $remainingBalanceMinor = $totalRepaymentMinor - $amountRepaidMinor;
+        if ($remainingBalanceMinor < 0) {
+            throw new RuntimeException('Approving this payment would overpay the loan.');
+        }
+
+        $completed = $remainingBalanceMinor === 0;
+
+        // Fully bound — the completion state is passed as a parameter, never
+        // spliced into the SQL text.
+        $loanUpdate = $pdo->prepare(
+            'UPDATE loans SET amountRepaid = :amountRepaid, remainingBalance = :remainingBalance, '
+            . 'penaltiesCharged = :penaltiesCharged, status = :status, '
+            . 'completedAt = :completedAt, updatedAt = NOW() '
+            . 'WHERE loanId = :loanId'
+        );
+        $loanUpdate->execute([
+            ':amountRepaid' => money_from_minor($amountRepaidMinor),
+            ':remainingBalance' => money_from_minor($remainingBalanceMinor),
+            ':penaltiesCharged' => money_from_minor($penaltiesChargedMinor),
+            ':status' => $completed ? 'completed' : (string) $loan['status'],
+            ':completedAt' => $completed
+                ? $now->format('Y-m-d H:i:s')
+                : $loan['completedAt'],
+            ':loanId' => $loan['loanId'],
+        ]);
+
+        // A settled penalty is a FACT — it has stopped accruing, so it is the
+        // one part of the penalty that gets persisted. The engine's own
+        // figures are recorded so the charge can be audited later.
+        if ($penaltyMinor > 0 && $penalty !== null) {
+            $accruedMinor = money_to_minor($penalty['amountAccrued']);
+            $outstandingMinor = money_to_minor($penalty['amountOutstanding']);
+
+            $settlement = $pdo->prepare(
+                'INSERT INTO penalty_settlements '
+                . '(groupId, uid, loanId, paymentId, accruedFrom, accruedTo, daysCharged, '
+                . 'dailyAmount, amountAccrued, amountPaid, amountWaived, status, settledBy, '
+                . 'settledAt, createdAt) '
+                // paymentId is NULL: that column is an FK to payments (contributions),
+                // not loan_payments. A loan penalty settlement is keyed by loanId;
+                // it lines up with this repayment by loanId + settledAt/settledBy.
+                // Readers rely on this: the accounting summary counts only
+                // paymentId-scoped rows as extra cash (a loan penalty is already
+                // inside loan_payments.amount).
+                . 'VALUES (:groupId, :uid, :loanId, NULL, :accruedFrom, :accruedTo, '
+                . ':daysCharged, :dailyAmount, :amountAccrued, :amountPaid, :amountWaived, '
+                . ':status, :settledBy, NOW(), NOW())'
+            );
+            $settlement->execute([
+                ':groupId' => $loan['groupId'],
+                ':uid' => $loan['borrowerId'],
+                ':loanId' => $loan['loanId'],
+                ':accruedFrom' => $penalty['firstChargeableDay'],
+                ':accruedTo' => $penalty['asOf'],
+                ':daysCharged' => $penalty['daysCharged'],
+                ':dailyAmount' => $penalty['dailyAmount'],
+                ':amountAccrued' => $penalty['amountAccrued'],
+                ':amountPaid' => money_from_minor($penaltyMinor),
+                ':amountWaived' => '0.00',
+                // 'partial' when the payment clears only part of what is
+                // outstanding — the remainder keeps accruing and is not lost.
+                ':status' => $penaltyMinor >= $outstandingMinor ? 'paid' : 'partial',
+                ':settledBy' => $approvedByUid,
+            ]);
+        }
+
+        return ['remainingBalanceMinor' => $remainingBalanceMinor, 'completed' => $completed];
+    }
+}
+
 if (!function_exists('approve_repayment')) {
     /**
      * POST repayments.approve — an admin/treasurer confirms the cash landed.
@@ -708,11 +873,6 @@ if (!function_exists('approve_repayment')) {
         $rules = penalty_fetch_rules($pdo, (string) $loan['groupId']);
         $penalty = $penaltyMinor > 0 ? repayment_penalty_or_501($loan, $rules) : null;
 
-        // Only interest and principal repay the LOAN. The penalty is a separate
-        // charge that was never part of totalRepayment, so it must not reduce the
-        // outstanding balance — it is recorded against penaltiesCharged instead.
-        $ledgerMinor = $interestMinor + $principalMinor;
-
         $pdo->beginTransaction();
         try {
             $claim = $pdo->prepare(
@@ -732,132 +892,15 @@ if (!function_exists('approve_repayment')) {
                 json_error('Only a pending payment can be approved.', 409);
             }
 
-            // Apply interest + principal across the schedule, oldest first — the
-            // same order the split was computed in.
-            $remaining = $ledgerMinor;
-            $updateRow = $pdo->prepare(
-                'UPDATE loan_repayment_schedule '
-                . 'SET amountPaid = :amountPaid, balance = :balance, status = :status, paidAt = :paidAt '
-                . 'WHERE scheduleId = :scheduleId'
+            repayment_apply_approved(
+                $pdo,
+                $loan,
+                $penaltyMinor,
+                $interestMinor,
+                $principalMinor,
+                $penalty,
+                (string) $caller['uid']
             );
-
-            $now = new DateTimeImmutable('now');
-
-            foreach (repayment_fetch_schedule($pdo, (string) $loan['loanId']) as $row) {
-                if ($remaining <= 0) {
-                    break;
-                }
-
-                $totalDue = money_to_minor(trim((string) $row['totalDue']));
-                $paid = money_to_minor(trim((string) $row['amountPaid']));
-                $balance = $totalDue - $paid;
-
-                if ($balance <= 0) {
-                    continue;
-                }
-
-                $apply = min($remaining, $balance);
-                $remaining -= $apply;
-
-                $newPaid = $paid + $apply;
-                $newBalance = $totalDue - $newPaid;
-
-                // Cleared, else overdue once its due date has passed, else pending.
-                if ($newBalance <= 0) {
-                    $status = 'paid';
-                } else {
-                    $due = new DateTimeImmutable((string) $row['dueDate']);
-                    $status = $due < $now ? 'overdue' : 'pending';
-                }
-
-                $updateRow->execute([
-                    ':amountPaid' => money_from_minor($newPaid),
-                    ':balance' => money_from_minor($newBalance),
-                    ':status' => $status,
-                    ':paidAt' => $newBalance <= 0 ? $now->format('Y-m-d H:i:s') : $row['paidAt'],
-                    ':scheduleId' => $row['scheduleId'],
-                ]);
-            }
-
-            if ($remaining !== 0) {
-                throw new RuntimeException('Approved payment could not be applied to the schedule in full.');
-            }
-
-            // The loan totals. amountRepaid tracks money repaid AGAINST THE LOAN
-            // (interest + principal); the penalty is tracked separately in
-            // penaltiesCharged. This keeps the invariant
-            //   remainingBalance == SUM(schedule.balance)
-            // true — crediting the penalty against amountRepaid would forgive
-            // principal equal to the penalty paid, and undercharge the borrower.
-            $totalRepaymentMinor = money_to_minor(trim((string) $loan['totalRepayment']));
-            $amountRepaidMinor = money_to_minor(trim((string) $loan['amountRepaid'])) + $ledgerMinor;
-            $penaltiesChargedMinor = money_to_minor(trim((string) $loan['penaltiesCharged'])) + $penaltyMinor;
-
-            $remainingBalanceMinor = $totalRepaymentMinor - $amountRepaidMinor;
-            if ($remainingBalanceMinor < 0) {
-                throw new RuntimeException('Approving this payment would overpay the loan.');
-            }
-
-            $completed = $remainingBalanceMinor === 0;
-
-            // Fully bound — the completion state is passed as a parameter, never
-            // spliced into the SQL text.
-            $loanUpdate = $pdo->prepare(
-                'UPDATE loans SET amountRepaid = :amountRepaid, remainingBalance = :remainingBalance, '
-                . 'penaltiesCharged = :penaltiesCharged, status = :status, '
-                . 'completedAt = :completedAt, updatedAt = NOW() '
-                . 'WHERE loanId = :loanId'
-            );
-            $loanUpdate->execute([
-                ':amountRepaid' => money_from_minor($amountRepaidMinor),
-                ':remainingBalance' => money_from_minor($remainingBalanceMinor),
-                ':penaltiesCharged' => money_from_minor($penaltiesChargedMinor),
-                ':status' => $completed ? 'completed' : (string) $loan['status'],
-                ':completedAt' => $completed
-                    ? $now->format('Y-m-d H:i:s')
-                    : $loan['completedAt'],
-                ':loanId' => $loan['loanId'],
-            ]);
-
-            // A settled penalty is a FACT — it has stopped accruing, so it is the
-            // one part of the penalty that gets persisted. The engine's own
-            // figures are recorded so the charge can be audited later.
-            if ($penaltyMinor > 0 && $penalty !== null) {
-                $accruedMinor = money_to_minor($penalty['amountAccrued']);
-                $outstandingMinor = money_to_minor($penalty['amountOutstanding']);
-
-                $settlement = $pdo->prepare(
-                    'INSERT INTO penalty_settlements '
-                    . '(groupId, uid, loanId, paymentId, accruedFrom, accruedTo, daysCharged, '
-                    . 'dailyAmount, amountAccrued, amountPaid, amountWaived, status, settledBy, '
-                    . 'settledAt, createdAt) '
-                    // paymentId is NULL: that column is an FK to payments (contributions),
-                    // not loan_payments. A loan penalty settlement is keyed by loanId;
-                    // it lines up with this repayment by loanId + settledAt/settledBy.
-                    // Readers rely on this: the accounting summary counts only
-                    // paymentId-scoped rows as extra cash (a loan penalty is already
-                    // inside loan_payments.amount).
-                    . 'VALUES (:groupId, :uid, :loanId, NULL, :accruedFrom, :accruedTo, '
-                    . ':daysCharged, :dailyAmount, :amountAccrued, :amountPaid, :amountWaived, '
-                    . ':status, :settledBy, NOW(), NOW())'
-                );
-                $settlement->execute([
-                    ':groupId' => $loan['groupId'],
-                    ':uid' => $loan['borrowerId'],
-                    ':loanId' => $loan['loanId'],
-                    ':accruedFrom' => $penalty['firstChargeableDay'],
-                    ':accruedTo' => $penalty['asOf'],
-                    ':daysCharged' => $penalty['daysCharged'],
-                    ':dailyAmount' => $penalty['dailyAmount'],
-                    ':amountAccrued' => $penalty['amountAccrued'],
-                    ':amountPaid' => money_from_minor($penaltyMinor),
-                    ':amountWaived' => '0.00',
-                    // 'partial' when the payment clears only part of what is
-                    // outstanding — the remainder keeps accruing and is not lost.
-                    ':status' => $penaltyMinor >= $outstandingMinor ? 'paid' : 'partial',
-                    ':settledBy' => $caller['uid'],
-                ]);
-            }
 
             $pdo->commit();
         } catch (Throwable $e) {

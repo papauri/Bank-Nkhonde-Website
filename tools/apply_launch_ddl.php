@@ -70,6 +70,12 @@ $columns = [
     'payments' => [
         'priorVerifiedAmount' => 'DECIMAL(15,2) NULL DEFAULT NULL',
     ],
+    // D3 (2026-12-03): a resigned member's loan balance deducted from their
+    // GROSS payoutAmount at cycle settle (recorded as an approved loan
+    // repayment). NULL = no offset; the cash handed over is payoutAmount - this.
+    'cycle_payouts' => [
+        'loanOffsetAmount' => 'DECIMAL(15,2) NULL DEFAULT NULL',
+    ],
 ];
 
 $colExists = $pdo->prepare(

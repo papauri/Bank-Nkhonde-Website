@@ -1,29 +1,35 @@
 <?php
 /**
  * Bank Nkhonde Configuration
- * 
- * To switch between environments, change the ENVIRONMENT constant:
- * - 'UAT' for local development/testing
- * - 'PROD' for production deployment
+ *
+ * The environment comes from APP_ENV in the project-root .env (config/env.php):
+ *   APP_ENV=UAT   local development / testing (errors shown on CLI pages)
+ *   APP_ENV=PROD  production
+ * Unset or any other value = PROD, so a server with a missing .env line never
+ * shows errors to visitors. APP_BASE_URL (optional) overrides the base URL.
  */
+require_once __DIR__ . '/config/env.php';
 
-// Environment Configuration - Change this single line to switch environments
-define('ENVIRONMENT', 'UAT'); // Options: 'UAT' or 'PROD'
+if (!defined('ENVIRONMENT')) {
+    $bnAppEnv = strtoupper(trim((string) (getenv('APP_ENV') ?: '')));
+    define('ENVIRONMENT', $bnAppEnv === 'UAT' ? 'UAT' : 'PROD');
+    unset($bnAppEnv);
+}
 
 // Environment-specific settings
 $config = [];
+$bnBaseUrl = trim((string) (getenv('APP_BASE_URL') ?: ''));
 
 if (ENVIRONMENT === 'PROD') {
-    // Production Configuration
-    $config['base_url'] = 'https://banknkonde.com';
+    $config['base_url'] = $bnBaseUrl !== '' ? $bnBaseUrl : 'https://banknkonde.com';
     $config['environment'] = 'production';
     $config['debug'] = false;
 } else {
-    // UAT/Development Configuration
-    $config['base_url'] = 'http://127.0.0.1:8000';
+    $config['base_url'] = $bnBaseUrl !== '' ? $bnBaseUrl : 'http://127.0.0.1:8000';
     $config['environment'] = 'development';
     $config['debug'] = true;
 }
+unset($bnBaseUrl);
 
 // Detect the app's base path from the request so upload URLs (and any other
 // server-generated absolute paths) always resolve correctly whether the app
@@ -52,18 +58,17 @@ $config['app_base_path'] = APP_BASE_PATH;
 $GLOBALS['config'] = $config;
 
 // Helper function to get config values
-function get_config($key) {
-    return isset($GLOBALS['config'][$key]) ? $GLOBALS['config'][$key] : null;
+if (!function_exists('get_config')) {
+    function get_config($key) {
+        return isset($GLOBALS['config'][$key]) ? $GLOBALS['config'][$key] : null;
+    }
 }
 
-// Set error reporting based on environment
-if ($config['debug']) {
-    error_reporting(E_ALL);
-    ini_set('display_errors', 1);
-} else {
-    error_reporting(0);
-    ini_set('display_errors', 0);
-}
+// Errors are always logged; they are only DISPLAYED in UAT. (api/index.php
+// turns display off again for JSON responses in every environment.)
+error_reporting(E_ALL);
+ini_set('display_errors', $config['debug'] ? '1' : '0');
+ini_set('log_errors', '1');
 
 // Set default timezone
 date_default_timezone_set('Africa/Blantyre');

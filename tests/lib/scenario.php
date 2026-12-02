@@ -50,6 +50,17 @@ function bn_rules(string $groupId, array $set): void
     }
 }
 
+/** Scoped UPDATE of one test member's joinedAt (min-membership tests). */
+function bn_set_member_joined(string $groupId, string $uid, string $joinedAt): void
+{
+    bn_assert_test_group($groupId);
+    $stmt = bn_pdo()->prepare('UPDATE members SET joinedAt = :j WHERE groupId = :g AND uid = :u');
+    $stmt->execute([':j' => $joinedAt, ':g' => $groupId, ':u' => $uid]);
+    if ($stmt->rowCount() !== 1) {
+        throw new LogicException("bn_set_member_joined matched {$stmt->rowCount()} rows.");
+    }
+}
+
 /** All rows of a guarded read. */
 function bn_rows(string $sql, array $params = []): array
 {

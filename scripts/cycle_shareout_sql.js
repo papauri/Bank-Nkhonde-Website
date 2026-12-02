@@ -72,6 +72,8 @@ let pendingSettleSummary = null;
 let interestColumnLabel = "Interest Share";
 // Whether the payout includes members' own savings coming back.
 let showsCapital = false;
+// Whether any resigned member's loan is deducted from their payout (D3).
+let showsLoanOffset = false;
 
 const groupSelector = () => document.getElementById("groupSelector");
 const spinner = () => document.getElementById("spinner");
@@ -285,8 +287,19 @@ function renderInterestHeading(mode, summary) {
 
   const capHead = document.getElementById("capitalReturnHeading");
   if (capHead) capHead.hidden = !showsCapital;
+
+  /* D3: "Loan offset" and "Hand over" only appear when a resigned member's
+     loan is deducted from their payout. Payout stays the gross figure; the
+     server computes both columns, the browser does no money maths. */
+  showsLoanOffset = Boolean(summary && summary.totalLoanOffset != null
+    && Number(summary.totalLoanOffset) > 0);
+  const offsetHead = document.getElementById("loanOffsetHeading");
+  if (offsetHead) offsetHead.hidden = !showsLoanOffset;
+  const netHead = document.getElementById("netPayoutHeading");
+  if (netHead) netHead.hidden = !showsLoanOffset;
+
   const groupHead = document.getElementById("payoutGroupHeader");
-  if (groupHead) groupHead.colSpan = showsCapital ? 4 : 3;
+  if (groupHead) groupHead.colSpan = (showsCapital ? 4 : 3) + (showsLoanOffset ? 2 : 0);
 }
 
 function renderStateBanner(mode, data) {
@@ -312,7 +325,7 @@ function renderMemberTable(rows) {
   if (!rows || rows.length === 0) {
     const tr = document.createElement("tr");
     const td = document.createElement("td");
-    td.colSpan = showsCapital ? 9 : 8;
+    td.colSpan = (showsCapital ? 9 : 8) + (showsLoanOffset ? 2 : 0);
     td.appendChild(emptyState("👥", "No members to show for this cycle."));
     tr.appendChild(td);
     tbody.appendChild(tr);
@@ -338,6 +351,21 @@ function renderMemberTable(rows) {
     tr.appendChild(moneyTd(interestColumnLabel, member.interestRefund, "cell-payout"));
     tr.appendChild(moneyTd("Penalty Share", member.penaltyShare, "cell-payout"));
     tr.appendChild(moneyTd("Payout", member.payoutAmount, "cell-payout cell-success"));
+    if (showsLoanOffset) {
+      const hasOffset = member.loanOffset != null && Number(member.loanOffset) > 0;
+      if (hasOffset) {
+        tr.appendChild(moneyTd("Loan offset", member.loanOffset, "cell-payout"));
+      } else {
+        const blank = document.createElement("td");
+        blank.dataset.label = "Loan offset";
+        blank.className = "cell-right cell-nowrap cell-payout";
+        blank.textContent = "—";
+        tr.appendChild(blank);
+      }
+      // netPayout is server-computed (gross - offset); fall back to the gross
+      // payout only if an older response did not carry it.
+      tr.appendChild(moneyTd("Hand over", member.netPayout ?? member.payoutAmount, "cell-payout cell-success"));
+    }
 
     tbody.appendChild(tr);
   });

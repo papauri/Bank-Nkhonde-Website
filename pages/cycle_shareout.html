@@ -100,6 +100,10 @@
                     <th class="cell-payout cell-right" id="interestShareHeading">Interest Refund</th>
                     <th class="cell-payout cell-right">Penalty Share</th>
                     <th class="cell-payout cell-right">Payout</th>
+                    <!-- Shown only when a resigned member's loan is deducted from
+                         their payout (renderInterestHeading). -->
+                    <th class="cell-payout cell-right" id="loanOffsetHeading" hidden>Loan offset <span class="col-help" tabindex="0" style="cursor: help; font-weight: 700; margin-left: 4px;" title="A resigned member's unpaid loan (principal, interest and penalty as of the settle date) taken out of their payout and recorded as a loan repayment. Blank when nothing is deducted." aria-label="A resigned member's unpaid loan taken out of their payout and recorded as a loan repayment.">?</span></th>
+                    <th class="cell-payout cell-right" id="netPayoutHeading" hidden>Hand over <span class="col-help" tabindex="0" style="cursor: help; font-weight: 700; margin-left: 4px;" title="The cash the treasurer hands this member this cycle: Payout minus Loan offset." aria-label="The cash handed to this member: Payout minus Loan offset.">?</span></th>
                   </tr>
                 </thead>
                 <tbody id="payoutTableBody"></tbody>
