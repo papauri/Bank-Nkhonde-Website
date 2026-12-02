@@ -83,16 +83,31 @@ Plan detail and progress live in `.claude/LAUNCH_PLAN.md` (created by the planne
 - Trial + read-only gate + platform-admin API committed (c5b3e05), reviewer-critical PASS.
 - Full suite: `php tests/run.php` gives 74 passed, 0 failed, 2 skipped (gap-1/gap-3). Run it ALONE: concurrent runs
   clash on tests/.ledger.json.
-- RUNNING:
-  - P3-10 rules engine writers + D1 loans on/off + D2 savings multiple
-  - P4-1/2 licence client (inert)
-- NEXT:
-  1. P3-11 exit payout policy + min months + D6 settle lock
-  2. P3-12 rollover
-  3. P3-7 presets
-  4. P3-8/P3-9 screens (wizard, platform page)
-  5. P2-4 ENVIRONMENT from .env
-  6. P5 launch kit (schema.sql, .env.example, docs)
+- Rules engine committed (00cab16).
+- Licence client (inert) committed (d478049).
+- Wizard + presets + platform page committed (24c5850): reviewer-critical PASS after 1 fix; headless browser pass PASS.
+- UNCOMMITTED, needs reviewer-critical:
+  - P3-11 exit payouts (cycle.php, lifecycle.php, ExitCycleTest, scenario.php)
+  - D3 resigner loan offset (repayments.php; builder resumed after a rate limit)
+  - config.php APP_ENV switch
+  - rule_presets.js social fund for VSLA (service fee 5,000/cycle) + serviceFee form mapping
+- **Owner 2026-12-03 (new):** "remove any legacy logic like confirmation codes and replace with email confirmation,
+  with a proper logo in email or the group's logo, and users' avatar if they want".
+- QUEUE (in order):
+  1. Review + commit the uncommitted work above.
+  2. P3-12 rollover (the Money Masters preset promises it).
+  3. Spec-check, then the email feature:
+     - email confirmation at signup (token like password_reset; soft gate, hard gate only on groups.create; skipped
+       when SMTP is not set)
+     - email invites with an accept link that works for not-yet-registered people
+     - remove the typed join code from the UI (keep a copyable invite LINK for WhatsApp)
+     - branded HTML mail (text wordmark + group logo by absolute URL)
+     - group logo upload (public no-exec folder)
+     - mailer RFC 2047 subject + control-char stripping
+     - avatar: already exists (profileImageUrl); verify, then show it in the sidebar when set
+  4. Launch kit: schema.sql after ALL DDL, .env.example (APP_BASE_URL, TRIAL_DAYS, OWNER_NOTIFY_EMAIL, LICENCE_*,
+     APP_ENV), move bn_browser_pass.mjs into tests/browser/ and re-run it.
+  5. Docs.
 - LATER list: bottom of `.claude/LAUNCH_PLAN.md`.
 
 ## Key files
