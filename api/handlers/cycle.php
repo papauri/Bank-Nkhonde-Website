@@ -907,6 +907,14 @@ if (!function_exists('cycle_settle')) {
             ? (string) $rules['cycleDurationEndDate']
             : null;
 
+        // A cycle set by months has no end date (the column defaults to NULL).
+        // cycle_compute_payout() then sums the open window up to now, so the
+        // cycle is settled AS OF NOW, and that moment is what gets recorded as
+        // its end. The DB clock is used so it matches settledAt (NOW() below).
+        if ($cycleEndDate === null) {
+            $cycleEndDate = (string) $pdo->query('SELECT NOW()')->fetchColumn();
+        }
+
         // A cycle must never be settled twice — the second settlement would pay the
         // interest pool out a second time.
         $existingStmt = $pdo->prepare(

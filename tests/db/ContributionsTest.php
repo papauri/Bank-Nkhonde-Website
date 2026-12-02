@@ -175,6 +175,11 @@ bn_test('contrib_rejected_topup_keeps_the_verified_part_payment', function () us
     $o = bn_con_obligations($c, $c->top);
     bn_assert_same('400000.00', $row['amountPaid'], 'payments.amountPaid after the rejected top-up (row status ' . $row['approvalStatus'] . ')');
     bn_assert_same('400000.00', $o['seedMoney']['amountPaid'], 'verified seed paid after the rejected top-up');
+    bn_assert_same('approved', $row['approvalStatus'], 'row keeps its verified status after the rejected top-up');
+    bn_assert_same('600000.00', $row['arrears'], 'arrears = 1,000,000 - 400,000');
+    bn_assert_same(null, $row['priorVerifiedAmount'], 'nothing left to restore after the reject');
+    // Edge: the next top-up starts from the restored 400,000, so 600,000.01 overpays.
+    bn_con_record($c, $c->top, '600000.01', [], 422);
 });
 
 bn_test('contrib_monthly_paid_in_advance', function () use ($bnCon) {

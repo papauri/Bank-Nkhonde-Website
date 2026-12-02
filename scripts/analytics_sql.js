@@ -611,7 +611,7 @@ function buildAccountingInfoContent(label, field, summary) {
   }
   if (field === "cashPosition") {
     rows.push(
-      ["= Contributed + Repaid + Penalties − Disbursed", ""],
+      ["= Contributed + Repaid + Penalties − Disbursed − Paid out to members", ""],
       ["Contributed", formatCurrency(summary.totalContributed ?? "0.00")],
       ["Repayments", formatCurrency(summary.loanRepaymentsReceived ?? "0.00")],
       ["Disbursed", formatCurrency(summary.totalDisbursed ?? "0.00")],
@@ -639,7 +639,7 @@ function getAccountingFigureDescription(field) {
     penaltiesCollected: "Penalty amounts members have actually paid.",
     penaltiesWaived: "Penalty amounts an admin has cancelled (forgiven).",
     penaltiesOutstanding: "Live outstanding penalties — accrued and not yet collected or waived.",
-    cashPosition: "Net cash on hand = total contributed + loan repayments + penalty collections − total disbursed.",
+    cashPosition: "Net cash on hand = total contributed + loan repayments + penalty collections − total disbursed − money paid out to members (settled cycle share-outs and estate settlements).",
   };
   return map[field] || "A server-computed figure from the group's accounting summary.";
 }
@@ -664,7 +664,7 @@ const ACCOUNTING_FIGURES = [
   ["penaltiesWaived", "Penalties Waived", "Penalty amounts an admin has cancelled."],
   ["penaltiesOutstanding", "Penalties Outstanding", "Live outstanding penalties across contributions and loans — accrued and not yet collected or waived."],
   // Position
-  ["cashPosition", "Cash Position", "Total contributed and repaid minus total disbursed — the group's net cash on hand."],
+  ["cashPosition", "Cash Position", "Total contributed and repaid minus loans disbursed and money paid out to members (share-outs, estates) — the group's net cash on hand."],
 ];
 
 function renderAccountingFigures(summary) {

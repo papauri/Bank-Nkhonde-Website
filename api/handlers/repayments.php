@@ -831,7 +831,13 @@ if (!function_exists('approve_repayment')) {
                     . '(groupId, uid, loanId, paymentId, accruedFrom, accruedTo, daysCharged, '
                     . 'dailyAmount, amountAccrued, amountPaid, amountWaived, status, settledBy, '
                     . 'settledAt, createdAt) '
-                    . 'VALUES (:groupId, :uid, :loanId, :paymentId, :accruedFrom, :accruedTo, '
+                    // paymentId is NULL: that column is an FK to payments (contributions),
+                    // not loan_payments. A loan penalty settlement is keyed by loanId;
+                    // it lines up with this repayment by loanId + settledAt/settledBy.
+                    // Readers rely on this: the accounting summary counts only
+                    // paymentId-scoped rows as extra cash (a loan penalty is already
+                    // inside loan_payments.amount).
+                    . 'VALUES (:groupId, :uid, :loanId, NULL, :accruedFrom, :accruedTo, '
                     . ':daysCharged, :dailyAmount, :amountAccrued, :amountPaid, :amountWaived, '
                     . ':status, :settledBy, NOW(), NOW())'
                 );
@@ -839,7 +845,6 @@ if (!function_exists('approve_repayment')) {
                     ':groupId' => $loan['groupId'],
                     ':uid' => $loan['borrowerId'],
                     ':loanId' => $loan['loanId'],
-                    ':paymentId' => $paymentId,
                     ':accruedFrom' => $penalty['firstChargeableDay'],
                     ':accruedTo' => $penalty['asOf'],
                     ':daysCharged' => $penalty['daysCharged'],

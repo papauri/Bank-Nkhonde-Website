@@ -2503,6 +2503,8 @@ if (!function_exists('group_accounting_summary')) {
      * already folded into loan_payments.amount, so adding penalty_settlements'
      * loanId-scoped rows on top would double-count them. cashPosition's inputs
      * are UNCHANGED by the live-penalty work below (real cash only).
+     * cashPosition also subtracts money paid out to members: settled
+     * cycle_payouts.payoutAmount and members.exitSettledAmount (estates).
      *
      * penaltiesCollected / penaltiesWaived are SETTLED facts from
      * penalty_settlements (unchanged). penaltiesOutstanding is the group's LIVE
@@ -2680,10 +2682,31 @@ if (!function_exists('group_accounting_summary')) {
         $penaltiesOutstandingMinor = $liveContributionPenaltyMinor + $liveLoanPenaltyMinor;
         $penaltiesChargedMinor = $penaltiesCollectedMinor + $penaltiesWaivedMinor + $penaltiesOutstandingMinor;
 
+        // --- Money paid OUT to members other than loans: the settled cycle
+        // share-out (payoutAmount is what was actually handed over; anything
+        // withheld stays with the group) and deceased members' estate
+        // settlements. Neither is counted anywhere else in this summary. ---
+        $stmt = $pdo->prepare(
+            "SELECT payoutAmount FROM cycle_payouts WHERE groupId = :groupId AND status = 'settled'"
+        );
+        $stmt->execute([':groupId' => $groupId]);
+        $memberPayoutsMinor = 0;
+        foreach ($stmt->fetchAll() as $row) {
+            $memberPayoutsMinor += money_to_minor(trim((string) $row['payoutAmount']));
+        }
+        $stmt = $pdo->prepare(
+            'SELECT exitSettledAmount FROM members WHERE groupId = :groupId AND exitSettledAmount IS NOT NULL'
+        );
+        $stmt->execute([':groupId' => $groupId]);
+        foreach ($stmt->fetchAll() as $row) {
+            $memberPayoutsMinor += money_to_minor(trim((string) $row['exitSettledAmount']));
+        }
+
         $cashPositionMinor = $totalContributedMinor
             + $loanRepaymentsReceivedMinor
             + $contributionPenaltiesCollectedMinor
-            - $totalDisbursedMinor;
+            - $totalDisbursedMinor
+            - $memberPayoutsMinor;
 
         json_response([
             'totalContributed' => money_from_minor($totalContributedMinor),
@@ -3042,10 +3065,20 @@ if (!function_exists('record_payment')) {
                     ':isAdvance' => $isAdvance ? 1 : 0,
                 ]);
             } else {
+                // A top-up on a VERIFIED row turns the whole row pending. The
+                // verified amount it held is kept in priorVerifiedAmount so that
+                // reject_payment() can restore exactly it — without it a refused
+                // top-up would wipe money an admin already approved.
+                $existingStatus = (string) $existing['approvalStatus'];
+                $priorVerified = in_array($existingStatus, ['approved', 'completed'], true)
+                    ? money_from_minor($priorPaidMinor)
+                    : null;
+
                 // totalAmount is re-read from the rules every time. If the group
                 // changed the contribution amount, the obligation changes with it.
                 $update = $pdo->prepare(
                     'UPDATE payments SET totalAmount = :totalAmount, amountPaid = :amountPaid, '
+                    . 'priorVerifiedAmount = :priorVerified, '
                     . 'arrears = :arrears, penaltyAmountClaimed = :penaltyClaim, '
                     . "approvalStatus = 'pending', paymentStatus = 'Pending', "
                     . 'proofOfPaymentImageUrl = COALESCE(:proofUrl, proofOfPaymentImageUrl), '
@@ -3062,6 +3095,7 @@ if (!function_exists('record_payment')) {
                 $update->execute([
                     ':totalAmount' => money_from_minor($totalMinor),
                     ':amountPaid' => money_from_minor($newPaidMinor),
+                    ':priorVerified' => $priorVerified,
                     ':arrears' => money_from_minor($arrearsMinor),
                     ':penaltyClaim' => money_from_minor($penaltyClaimMinor),
                     ':proofUrl' => $proofUrl,
@@ -3215,6 +3249,8 @@ if (!function_exists('approve_payment')) {
                 'UPDATE payments SET approvalStatus = :approvalStatus, paymentStatus = :paymentStatus, '
                 . 'approvedBy = :approvedBy, approvedAt = NOW(), '
                 . 'proofOfPaymentVerifiedBy = :verifiedBy, proofOfPaymentVerifiedAt = NOW(), '
+                // The whole amountPaid is now verified; nothing left to restore.
+                . 'priorVerifiedAmount = NULL, '
                 . 'rejectedBy = NULL, rejectedAt = NULL, rejectionReason = NULL, updatedAt = NOW() '
                 . "WHERE paymentId = :paymentId AND approvalStatus = 'pending'"
             );
@@ -3312,6 +3348,8 @@ if (!function_exists('reject_payment')) {
      *   2. The delta is recoverable: the VERIFIED position is re-derived from the
      *      approved/completed rows, and amountPaid is reset to exactly that. The
      *      rejected claim is subtracted by reconstruction, not by guesswork.
+     *      A top-up on an already-verified row restores priorVerifiedAmount
+     *      (kept by record_payment) and the row's approved/completed status.
      *
      * And the belt-and-braces: nothing in this file ever counts a rejected row as
      * money. Standing, eligibility and obligations are all computed from
@@ -3360,6 +3398,23 @@ if (!function_exists('reject_payment')) {
         // it contributes nothing to it — which is precisely what makes it the
         // amountPaid the row must fall back to.
         $settledMinor = payment_settled_minor($pdo, $groupId, $uid, $paymentType, $year, $month);
+
+        // A TOP-UP on a row that was already verified: the row itself held the
+        // verified money before the claim turned it pending (record_payment kept
+        // it in priorVerifiedAmount). Rejecting the top-up takes back ONLY the
+        // top-up — the verified amount and its approved/completed status return,
+        // derived the same way approve_payment() decides them. The rejection is
+        // still recorded in rejectedBy/rejectedAt/rejectionReason as the audit
+        // of the refused claim.
+        $approvalStatus = 'rejected';
+        $paymentStatus = 'Pending';
+        $priorVerifiedRaw = $payment['priorVerifiedAmount'] ?? null;
+        if ($priorVerifiedRaw !== null && trim((string) $priorVerifiedRaw) !== '') {
+            $settledMinor += money_to_minor(trim((string) $priorVerifiedRaw));
+            $cleared = $settledMinor >= $totalMinor;
+            $approvalStatus = $cleared ? 'completed' : 'approved';
+            $paymentStatus = $cleared ? 'Completed' : 'Pending';
+        }
         $arrearsMinor = max(0, $totalMinor - $settledMinor);
 
         $rules = payment_fetch_rules($pdo, $groupId);
@@ -3367,8 +3422,8 @@ if (!function_exists('reject_payment')) {
         $pdo->beginTransaction();
         try {
             $claim = $pdo->prepare(
-                "UPDATE payments SET approvalStatus = 'rejected', paymentStatus = 'Pending', "
-                . 'amountPaid = :amountPaid, arrears = :arrears, '
+                'UPDATE payments SET approvalStatus = :approvalStatus, paymentStatus = :paymentStatus, '
+                . 'amountPaid = :amountPaid, arrears = :arrears, priorVerifiedAmount = NULL, '
                 // The penalty half of a refused claim is refused with it. No
                 // settlement row was ever written (approve does that), so
                 // clearing the column is the whole rollback — and leaving it set
@@ -3379,6 +3434,8 @@ if (!function_exists('reject_payment')) {
                 . "WHERE paymentId = :paymentId AND approvalStatus = 'pending'"
             );
             $claim->execute([
+                ':approvalStatus' => $approvalStatus,
+                ':paymentStatus' => $paymentStatus,
                 ':amountPaid' => money_from_minor($settledMinor),
                 ':arrears' => money_from_minor($arrearsMinor),
                 ':rejectedBy' => $caller['uid'],
