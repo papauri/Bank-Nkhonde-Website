@@ -37,6 +37,7 @@ require_once __DIR__ . '/handlers/dashboard.php';
 require_once __DIR__ . '/handlers/invitations.php';
 require_once __DIR__ . '/handlers/exports.php';
 require_once __DIR__ . '/handlers/statement.php';
+require_once __DIR__ . '/lib/licence.php';
 require_once __DIR__ . '/handlers/platform.php';
 
 /**
@@ -154,6 +155,7 @@ const ROUTES = [
     // Platform admin (users.isPlatformAdmin, re-read on every call).
     'platform.groups'          => ['GET', 'platform_list_groups'],
     'platform.setSubscription' => ['POST', 'platform_set_subscription'],
+    'platform.licence'         => ['GET', 'platform_licence_status'],
 ];
 
 /**

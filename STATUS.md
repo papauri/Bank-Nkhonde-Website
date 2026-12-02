@@ -75,7 +75,25 @@ Plan detail and progress live in `.claude/LAUNCH_PLAN.md` (created by the planne
 **Progress 2026-12-03:**
 - Cleanup committed (4e6473b).
 - Test harness + money unit tests committed (a5957bc), reviewer-critical PASS.
-- DB scenario tests (P1-4..P1-8) and the additive DDL (P3-2) are running.
+- DB scenario tests + launch DDL tool committed (07fc33f). The DDL is applied on the TEST DB only:
+  `php tools/apply_launch_ddl.php` (idempotent). rawPassword blanked.
+- 4 money bugs fixed (a2f1355): a loan penalty repayment crashed; a rejected top-up wiped the verified part-payment;
+  settle crashed with no end date; cash position ignored payouts.
+  - Needs the new column payments.priorVerifiedAmount, which is in apply_launch_ddl.
+- Trial + read-only gate + platform-admin API committed (c5b3e05), reviewer-critical PASS.
+- Full suite: `php tests/run.php` gives 74 passed, 0 failed, 2 skipped (gap-1/gap-3). Run it ALONE: concurrent runs
+  clash on tests/.ledger.json.
+- RUNNING:
+  - P3-10 rules engine writers + D1 loans on/off + D2 savings multiple
+  - P4-1/2 licence client (inert)
+- NEXT:
+  1. P3-11 exit payout policy + min months + D6 settle lock
+  2. P3-12 rollover
+  3. P3-7 presets
+  4. P3-8/P3-9 screens (wizard, platform page)
+  5. P2-4 ENVIRONMENT from .env
+  6. P5 launch kit (schema.sql, .env.example, docs)
+- LATER list: bottom of `.claude/LAUNCH_PLAN.md`.
 
 ## Key files
 - `api/index.php` (routes), `api/handlers/*.php`, `api/lib/money.php`, `api/lib/penalty.php`, `api/lib/session.php`

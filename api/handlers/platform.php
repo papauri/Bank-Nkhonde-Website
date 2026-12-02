@@ -210,3 +210,16 @@ if (!function_exists('platform_set_subscription')) {
         ]);
     }
 }
+
+if (!function_exists('platform_licence_status')) {
+    /**
+     * The app's licence status (LAUNCH_PLAN P4-2). bn_licence_status() returns only whitelisted fields: never the
+     * token, signature, payload or LICENCE_KEY. 'unconfigured' until the public key and LICENCE_TENANT are set.
+     */
+    function platform_licence_status(): void
+    {
+        require_platform_admin();
+
+        json_response(bn_licence_status());
+    }
+}
