@@ -53,7 +53,11 @@ const RULES_SELECT_COLUMNS = 'groupId, '
     // guarantor" — so guarantorsRequired defaults to 0 and no existing group
     // starts demanding one. A group that DOES require them is capped at 2,
     // which is also structural: loans carries exactly two guarantor slots.
-    . 'guarantorsRequired, guarantorsMinCount, guarantorsMaxCount';
+    . 'guarantorsRequired, guarantorsMinCount, guarantorsMaxCount, '
+    // Per-group policy (P3-10, LAUNCH_PLAN 3C D1/D2): exit payout, overdue
+    // loan handling, whether the group lends at all, and the savings multiple
+    // a member may borrow up to (NULL = no multiple limit).
+    . 'exitPayoutPolicy, overdueLoanPolicy, loansEnabled, loanMaxSavingsMultiple';
 
 if (!function_exists('rules_select_row')) {
     function rules_select_row(PDO $pdo, string $groupId): ?array
@@ -212,6 +216,39 @@ if (!function_exists('rules_nonneg_int')) {
         }
 
         return $intVal;
+    }
+}
+
+if (!function_exists('rules_date_value')) {
+    /**
+     * Validate a client-supplied calendar date, strictly 'Y-m-d', and return
+     * it as the DATETIME string the column stores (midnight). A date that
+     * does not exist (2026-02-30) is rejected, never rolled over.
+     */
+    function rules_date_value($value, string $field): string
+    {
+        $str = is_string($value) ? trim($value) : '';
+        $date = DateTimeImmutable::createFromFormat('!Y-m-d', $str);
+        if ($date === false || $date->format('Y-m-d') !== $str) {
+            json_error($field . ' must be a date in the form YYYY-MM-DD.', 422);
+        }
+
+        return $date->format('Y-m-d 00:00:00');
+    }
+}
+
+if (!function_exists('rules_month_count')) {
+    /**
+     * A repayment-term month count: a whole number from 1 to 36.
+     */
+    function rules_month_count($value, string $field): int
+    {
+        $months = is_bool($value) ? false : filter_var($value, FILTER_VALIDATE_INT);
+        if ($months === false || $months < 1 || $months > 36) {
+            json_error($field . ' must be a whole number between 1 and 36.', 422);
+        }
+
+        return $months;
     }
 }
 
@@ -565,12 +602,16 @@ if (!function_exists('update_rules')) {
             );
         }
 
+        /* Max loan amount. The column is DECIMAL NOT NULL, so "no cap" is
+           stored as 0.00 and every reader treats 0 as no cap
+           (loan_max_amount_minor() in loans.php). null or '' clears the cap. */
         if (array_key_exists('loanRulesMaxLoanAmount', $body)) {
             $updates[] = 'loanRulesMaxLoanAmount = :loanRulesMaxLoanAmount';
-            $params[':loanRulesMaxLoanAmount'] = rules_money_string(
-                $body['loanRulesMaxLoanAmount'],
-                'loanRulesMaxLoanAmount'
-            );
+            $maxLoanRaw = $body['loanRulesMaxLoanAmount'];
+            $params[':loanRulesMaxLoanAmount'] = ($maxLoanRaw === null
+                || (is_string($maxLoanRaw) && trim($maxLoanRaw) === ''))
+                ? '0.00'
+                : rules_money_string($maxLoanRaw, 'loanRulesMaxLoanAmount');
         }
 
         if (array_key_exists('loanRulesMinCycleLoanAmount', $body)) {
@@ -632,8 +673,19 @@ if (!function_exists('update_rules')) {
              fines late payers at all (separate, because a group may chase an
              overdue loan instalment while being relaxed about a contribution).
            - shareOutReturnsCapital: whether the cycle-end payout hands members
-             their own savings back alongside the dividend. */
-        foreach (['loanPenaltyEnabled', 'contributionPenaltyEnabled', 'shareOutReturnsCapital'] as $boolFlag) {
+             their own savings back alongside the dividend.
+           - seedMoneyAllowPartialPayment: whether seed money may be paid in parts.
+           - loansEnabled (D1): 0 = a savings-only club; loans.request and
+             loans.force refuse. Existing loans are unaffected. */
+        foreach (
+            [
+                'loanPenaltyEnabled',
+                'contributionPenaltyEnabled',
+                'shareOutReturnsCapital',
+                'seedMoneyAllowPartialPayment',
+                'loansEnabled',
+            ] as $boolFlag
+        ) {
             if (array_key_exists($boolFlag, $body)) {
                 $bool = filter_var($body[$boolFlag], FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
                 if ($bool === null) {
@@ -828,6 +880,116 @@ if (!function_exists('update_rules')) {
                 }
                 $updates[] = 'loanTermBandUpperMaxMonths = :loanTermBandUpperMaxMonths';
                 $params[':loanTermBandUpperMaxMonths'] = $months;
+            }
+        }
+
+        /* DATES (P3-10). Strict Y-m-d, stored as midnight. The cycle start is
+           NOT NULL (a new group is born with NOW() by rules_ensure_row(); a
+           value given here replaces it). The seed due date and cycle end are
+           nullable: null or '' clears them. */
+        if (array_key_exists('seedMoneyDueDate', $body)) {
+            $seedDue = $body['seedMoneyDueDate'];
+            if ($seedDue === null || (is_string($seedDue) && trim($seedDue) === '')) {
+                $updates[] = 'seedMoneyDueDate = NULL';
+            } else {
+                $updates[] = 'seedMoneyDueDate = :seedMoneyDueDate';
+                $params[':seedMoneyDueDate'] = rules_date_value($seedDue, 'seedMoneyDueDate');
+            }
+        }
+
+        $cycleStart = (string) ($existing['cycleDurationStartDate'] ?? '');
+        $cycleEnd = $existing['cycleDurationEndDate'] ?? null;
+        $cycleDatesGiven = false;
+        if (array_key_exists('cycleDurationStartDate', $body)) {
+            $cycleStart = rules_date_value($body['cycleDurationStartDate'], 'cycleDurationStartDate');
+            $updates[] = 'cycleDurationStartDate = :cycleDurationStartDate';
+            $params[':cycleDurationStartDate'] = $cycleStart;
+            $cycleDatesGiven = true;
+        }
+        if (array_key_exists('cycleDurationEndDate', $body)) {
+            $endRaw = $body['cycleDurationEndDate'];
+            if ($endRaw === null || (is_string($endRaw) && trim($endRaw) === '')) {
+                $cycleEnd = null;
+                $updates[] = 'cycleDurationEndDate = NULL';
+            } else {
+                $cycleEnd = rules_date_value($endRaw, 'cycleDurationEndDate');
+                $updates[] = 'cycleDurationEndDate = :cycleDurationEndDate';
+                $params[':cycleDurationEndDate'] = $cycleEnd;
+            }
+            $cycleDatesGiven = true;
+        }
+        // Checked against the stored value of whichever side was not sent, so
+        // moving the start past the saved end is refused too. Both are
+        // 'Y-m-d H:i:s', so a string compare is a date compare.
+        if ($cycleDatesGiven && $cycleEnd !== null && $cycleEnd !== ''
+            && strcmp((string) $cycleEnd, $cycleStart) <= 0
+        ) {
+            json_error('cycleDurationEndDate must be after cycleDurationStartDate.', 422);
+        }
+
+        /* REPAYMENT TERM (P3-10). Each 1..36; min <= max, checked against the
+           stored value of whichever side was not sent. */
+        $minMonths = (int) ($existing['loanRulesMinRepaymentMonths'] ?? 1);
+        $maxMonths = (int) ($existing['loanRulesMaxRepaymentMonths'] ?? 3);
+        $termGiven = false;
+        if (array_key_exists('loanRulesMinRepaymentMonths', $body)) {
+            $minMonths = rules_month_count($body['loanRulesMinRepaymentMonths'], 'loanRulesMinRepaymentMonths');
+            $updates[] = 'loanRulesMinRepaymentMonths = :loanRulesMinRepaymentMonths';
+            $params[':loanRulesMinRepaymentMonths'] = $minMonths;
+            $termGiven = true;
+        }
+        if (array_key_exists('loanRulesMaxRepaymentMonths', $body)) {
+            $maxMonths = rules_month_count($body['loanRulesMaxRepaymentMonths'], 'loanRulesMaxRepaymentMonths');
+            $updates[] = 'loanRulesMaxRepaymentMonths = :loanRulesMaxRepaymentMonths';
+            $params[':loanRulesMaxRepaymentMonths'] = $maxMonths;
+            $termGiven = true;
+        }
+        if ($termGiven && $minMonths > $maxMonths) {
+            json_error('loanRulesMinRepaymentMonths cannot be more than loanRulesMaxRepaymentMonths.', 422);
+        }
+
+        if (array_key_exists('loanInterestMaxRepaymentMonths', $body)) {
+            $updates[] = 'loanInterestMaxRepaymentMonths = :loanInterestMaxRepaymentMonths';
+            $params[':loanInterestMaxRepaymentMonths'] = rules_month_count(
+                $body['loanInterestMaxRepaymentMonths'],
+                'loanInterestMaxRepaymentMonths'
+            );
+        }
+
+        /* POLICIES (P3-10). Stored only; the exit payout and rollover
+           behaviour are built by P3-11 / P3-12. Validated against the ENUM so
+           a typo never reaches the column. */
+        $policyEnums = [
+            'exitPayoutPolicy' => ['principal_only', 'principal_plus_share', 'none'],
+            'overdueLoanPolicy' => ['keep_on_loan', 'rollover'],
+        ];
+        foreach ($policyEnums as $policyField => $allowed) {
+            if (!array_key_exists($policyField, $body)) {
+                continue;
+            }
+            $value = is_string($body[$policyField]) ? trim($body[$policyField]) : '';
+            if (!in_array($value, $allowed, true)) {
+                json_error($policyField . ' must be one of: ' . implode(', ', $allowed) . '.', 422);
+            }
+            $updates[] = $policyField . ' = :' . $policyField;
+            $params[':' . $policyField] = $value;
+        }
+
+        /* D2: a member may borrow up to this multiple of their approved
+           savings (outstanding principal + new loan). null or '' = off.
+           0.5 to 20, at most 2 decimals; kept as a decimal string. */
+        if (array_key_exists('loanMaxSavingsMultiple', $body)) {
+            $multipleRaw = $body['loanMaxSavingsMultiple'];
+            if ($multipleRaw === null || (is_string($multipleRaw) && trim($multipleRaw) === '')) {
+                $updates[] = 'loanMaxSavingsMultiple = NULL';
+            } else {
+                $multiple = rules_rate_string($multipleRaw, 'loanMaxSavingsMultiple');
+                $multipleHundredths = money_to_minor($multiple);
+                if ($multipleHundredths < 50 || $multipleHundredths > 2000) {
+                    json_error('loanMaxSavingsMultiple must be between 0.5 and 20.', 422);
+                }
+                $updates[] = 'loanMaxSavingsMultiple = :loanMaxSavingsMultiple';
+                $params[':loanMaxSavingsMultiple'] = $multiple;
             }
         }
 

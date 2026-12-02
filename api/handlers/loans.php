@@ -181,7 +181,11 @@ if (!function_exists('loan_fetch_group_rules')) {
             // Must be selected or it reads as absent, the schedule silently
             // falls back to approval-anchored dates, and the setting does
             // nothing — the same failure mode already hit twice on this project.
-            . 'loanRepaymentDayOfMonth, monthlyContributionDayOfMonth '
+            . 'loanRepaymentDayOfMonth, monthlyContributionDayOfMonth, '
+            // Per-group policy (P3-10, LAUNCH_PLAN 3C D1/D2): loansEnabled
+            // gates request/force, loanMaxSavingsMultiple gates request/approve,
+            // overdueLoanPolicy is copied onto the loan at approval.
+            . 'exitPayoutPolicy, overdueLoanPolicy, loansEnabled, loanMaxSavingsMultiple '
             . 'FROM group_rules WHERE groupId = :groupId LIMIT 1'
         );
         $stmt->execute([':groupId' => $groupId]);
@@ -289,6 +293,221 @@ if (!function_exists('loan_term_bounds_for_principal')) {
             'thresholdMinor' => $thresholdMinor,
             'appliedBand' => $appliedBand,
         ];
+    }
+}
+
+if (!function_exists('loan_max_amount_minor')) {
+    /**
+     * The group's single-loan cap in minor units, or null for no cap.
+     *
+     * group_rules.loanRulesMaxLoanAmount is DECIMAL NOT NULL DEFAULT 0.00, so
+     * "no cap" cannot be stored as NULL: 0 (and a missing/blank value) means
+     * no cap. ONE reader for request, force, eligibility and the preview clamp.
+     */
+    function loan_max_amount_minor(?array $rules): ?int
+    {
+        $raw = trim((string) ($rules['loanRulesMaxLoanAmount'] ?? ''));
+        if ($raw === '') {
+            return null;
+        }
+        $minor = money_to_minor($raw);
+
+        return $minor > 0 ? $minor : null;
+    }
+}
+
+if (!function_exists('loan_guard_loans_enabled')) {
+    /**
+     * D1: a savings-only club (loansEnabled = 0) gives no new loans. A group
+     * with no rules row keeps today's behaviour (loans on). Loans that already
+     * exist are never touched by this.
+     */
+    function loan_guard_loans_enabled(?array $rules): void
+    {
+        if ((int) ($rules['loansEnabled'] ?? 1) !== 1) {
+            json_error('This group does not give loans.', 422);
+        }
+    }
+}
+
+if (!function_exists('loan_format_mwk')) {
+    /**
+     * "MWK 30,000.00" from minor units, built from the exact decimal string
+     * (no float, no number_format). For refusal messages only.
+     */
+    function loan_format_mwk(int $minor): string
+    {
+        $plain = money_from_minor($minor);
+        $sign = '';
+        if ($plain[0] === '-') {
+            $sign = '-';
+            $plain = substr($plain, 1);
+        }
+        [$units, $cents] = explode('.', $plain);
+        $grouped = ltrim(strrev(implode(',', str_split(strrev($units), 3))), ',');
+
+        return 'MWK ' . $sign . $grouped . '.' . $cents;
+    }
+}
+
+if (!function_exists('loan_member_savings_minor')) {
+    /**
+     * D2: a member's approved savings in this group = seed money + monthly
+     * contributions with approvalStatus approved/completed. The service fee
+     * is NOT savings (non-refundable), so it is excluded. All-time, the same
+     * window loan_member_standing() uses for contributedMinor.
+     */
+    function loan_member_savings_minor(PDO $pdo, string $groupId, string $uid): int
+    {
+        $stmt = $pdo->prepare(
+            'SELECT amountPaid FROM payments WHERE groupId = :groupId AND uid = :uid '
+            . "AND paymentType IN ('seed_money', 'monthly_contribution') "
+            . "AND approvalStatus IN ('approved', 'completed')"
+        );
+        $stmt->execute([':groupId' => $groupId, ':uid' => $uid]);
+        $minor = 0;
+        foreach ($stmt->fetchAll() as $row) {
+            $minor += money_to_minor(trim((string) $row['amountPaid']));
+        }
+
+        return $minor;
+    }
+}
+
+if (!function_exists('loan_outstanding_principal_minor')) {
+    /**
+     * D2: the loan PRINCIPAL a member still owes in this group (interest and
+     * penalties excluded), in minor units.
+     *
+     * Per approved/disbursed/defaulted loan: approvedAmount (else
+     * principalAmount) minus the principalPortion of its approved repayments,
+     * never below 0; a loan whose remainingBalance is 0 owes nothing (same
+     * settled-loan rule as loan_member_standing()). A pending loan counts at
+     * its requested principal only when $includePending (request time, so a
+     * member cannot stack requests past the limit). $excludeLoanId leaves out
+     * the loan being approved, which the caller adds as the new principal.
+     */
+    function loan_outstanding_principal_minor(
+        PDO $pdo,
+        string $groupId,
+        string $uid,
+        bool $includePending,
+        ?string $excludeLoanId = null
+    ): int {
+        $statuses = $includePending
+            ? "('pending', 'approved', 'disbursed', 'defaulted')"
+            : "('approved', 'disbursed', 'defaulted')";
+        $sql = 'SELECT l.loanId, l.status, l.principalAmount, l.approvedAmount, l.remainingBalance, '
+            . '(SELECT COALESCE(SUM(lp.principalPortion), 0) FROM loan_payments lp '
+            . "WHERE lp.loanId = l.loanId AND lp.status = 'approved') AS principalRepaid "
+            . 'FROM loans l WHERE l.groupId = :groupId AND l.borrowerId = :uid '
+            . 'AND l.status IN ' . $statuses;
+        $params = [':groupId' => $groupId, ':uid' => $uid];
+        if ($excludeLoanId !== null) {
+            $sql .= ' AND l.loanId <> :excludeLoanId';
+            $params[':excludeLoanId'] = $excludeLoanId;
+        }
+        $stmt = $pdo->prepare($sql);
+        $stmt->execute($params);
+
+        $total = 0;
+        foreach ($stmt->fetchAll() as $loan) {
+            if ((string) $loan['status'] === 'pending') {
+                $total += money_to_minor(trim((string) $loan['principalAmount']));
+                continue;
+            }
+            if (money_to_minor(trim((string) $loan['remainingBalance'])) <= 0) {
+                continue;
+            }
+            $lent = ($loan['approvedAmount'] !== null && trim((string) $loan['approvedAmount']) !== '')
+                ? $loan['approvedAmount']
+                : $loan['principalAmount'];
+            $owed = money_to_minor(trim((string) $lent)) - money_to_minor(trim((string) $loan['principalRepaid']));
+            $total += max(0, $owed);
+        }
+
+        return $total;
+    }
+}
+
+if (!function_exists('loan_guard_savings_multiple')) {
+    /**
+     * D2: outstanding principal + the new principal must be <= the group's
+     * loanMaxSavingsMultiple x the member's approved savings. NULL multiple =
+     * off. Integer maths only: the limit is savings x multiple-in-hundredths
+     * / 100, rounded half-up once (money_div_round_half_up). Enforced in
+     * loans.request and loans.approve; force_loan is exempt (D2).
+     *
+     * @param string $who 'request' (the member is told "Your limit") or
+     *                    'approve' (the admin is told "This member's limit").
+     */
+    function loan_guard_savings_multiple(
+        PDO $pdo,
+        ?array $rules,
+        string $groupId,
+        string $uid,
+        int $newPrincipalMinor,
+        string $who,
+        ?string $excludeLoanId = null
+    ): void {
+        $multipleRaw = trim((string) ($rules['loanMaxSavingsMultiple'] ?? ''));
+        if ($multipleRaw === '') {
+            return;
+        }
+        $multipleHundredths = money_rate_to_hundredths($multipleRaw);
+        if ($multipleHundredths <= 0) {
+            return;
+        }
+
+        $savingsMinor = loan_member_savings_minor($pdo, $groupId, $uid);
+        $limitMinor = money_div_round_half_up($savingsMinor * $multipleHundredths, 100);
+        $outstandingMinor = loan_outstanding_principal_minor(
+            $pdo,
+            $groupId,
+            $uid,
+            $who === 'request',
+            $excludeLoanId
+        );
+        $totalMinor = $outstandingMinor + $newPrincipalMinor;
+
+        if ($totalMinor <= $limitMinor) {
+            return;
+        }
+
+        $multipleText = rtrim(rtrim(money_from_minor($multipleHundredths), '0'), '.');
+        $subject = $who === 'request' ? 'Your' : "This member's";
+        $savingsOwner = $who === 'request' ? 'your' : 'their';
+        $message = $subject . ' limit is ' . loan_format_mwk($limitMinor)
+            . ' (' . $multipleText . ' x ' . $savingsOwner . ' savings of ' . loan_format_mwk($savingsMinor) . ').';
+        if ($outstandingMinor > 0) {
+            $message .= ' Loan principal already owed is ' . loan_format_mwk($outstandingMinor)
+                . ', so this loan of ' . loan_format_mwk($newPrincipalMinor)
+                . ' would make ' . loan_format_mwk($totalMinor) . '.';
+        } else {
+            $message .= ' This loan is ' . loan_format_mwk($newPrincipalMinor) . '.';
+        }
+
+        json_error($message, 422);
+    }
+}
+
+if (!function_exists('loan_overdue_terms')) {
+    /**
+     * The overdue terms fixed onto a loan when it becomes approved (approve_loan
+     * and force_loan): the group's overdueLoanPolicy and its month-1 interest
+     * rate. Copied so a later rules change never re-prices an approved loan.
+     *
+     * @return array{0:string,1:?string} [overduePolicy, overdueRatePct]
+     */
+    function loan_overdue_terms(?array $rules): array
+    {
+        $policy = (string) ($rules['overdueLoanPolicy'] ?? 'keep_on_loan');
+        if (!in_array($policy, ['keep_on_loan', 'rollover'], true)) {
+            $policy = 'keep_on_loan';
+        }
+        $rate1 = trim((string) ($rules['loanInterestRateMonth1'] ?? ''));
+
+        return [$policy, $rate1 === '' ? null : money_from_minor(money_rate_to_hundredths($rate1))];
     }
 }
 
@@ -838,12 +1057,15 @@ if (!function_exists('request_loan')) {
         $pdo = getDbConnection();
         $rules = loan_fetch_group_rules($pdo, $groupId);
 
+        // D1: a savings-only club gives no loans; said plainly, before anything else.
+        loan_guard_loans_enabled($rules);
+
         // Fail fast: refuse the request rather than accept a loan we could never
         // price at approval.
         loan_guard_calculation_method($rules);
 
-        $maxAmount = $rules['loanRulesMaxLoanAmount'] ?? null;
-        if ($maxAmount !== null && $maxAmount !== '' && $principalMinor > money_to_minor((string) $maxAmount)) {
+        $maxAmountMinor = loan_max_amount_minor($rules);
+        if ($maxAmountMinor !== null && $principalMinor > $maxAmountMinor) {
             json_error('principalAmount exceeds the maximum loan amount for this group.', 422);
         }
 
@@ -866,6 +1088,10 @@ if (!function_exists('request_loan')) {
         if (!$eligibility['eligible']) {
             json_error(implode(' ', $eligibility['reasons']), 409);
         }
+
+        // D2: principal owed (pending requests included) + this loan must fit
+        // within the group's multiple of the member's savings.
+        loan_guard_savings_multiple($pdo, $rules, $groupId, (string) $caller['uid'], $principalMinor, 'request');
 
         // Denormalised borrower identity comes from the users table, never from
         // the request body.
@@ -1272,10 +1498,10 @@ if (!function_exists('loan_eligibility_endpoint')) {
             // J7 — the ceiling on a single request, so a member can see what they
             // may ask for before they ask. NULL when the group sets no cap: an
             // absent limit is not a limit of zero, and must not render as one.
-            'maxLoanAmount' => ($rules['loanRulesMaxLoanAmount'] ?? null) === null
-                || (string) ($rules['loanRulesMaxLoanAmount'] ?? '') === ''
+            // 0.00 is the stored "no cap" (loan_max_amount_minor()).
+            'maxLoanAmount' => loan_max_amount_minor($rules) === null
                 ? null
-                : money_from_minor(money_to_minor(trim((string) $rules['loanRulesMaxLoanAmount']))),
+                : money_from_minor((int) loan_max_amount_minor($rules)),
             'requireArrearsCleared' => (int) ($rules['requireArrearsClearedBeforeLoan'] ?? 0) === 1,
             'requirePenaltiesCleared' => (int) ($rules['requirePenaltiesClearedBeforeLoan'] ?? 0) === 1,
             // The guarantor policy, from the SAME helper the request gate uses,
@@ -1306,11 +1532,9 @@ if (!function_exists('loan_eligibility_endpoint')) {
                 // max either. Clamped BEFORE the term bounds below, since the
                 // amount band (loan_term_bounds_for_principal()) reads the
                 // principal that will actually be requested.
-                $previewMaxAmount = $rules['loanRulesMaxLoanAmount'] ?? null;
-                if ($previewMaxAmount !== null && $previewMaxAmount !== ''
-                    && $previewPrincipalMinor > money_to_minor((string) $previewMaxAmount)
-                ) {
-                    $previewPrincipalMinor = money_to_minor((string) $previewMaxAmount);
+                $previewMaxMinor = loan_max_amount_minor($rules);
+                if ($previewMaxMinor !== null && $previewPrincipalMinor > $previewMaxMinor) {
+                    $previewPrincipalMinor = $previewMaxMinor;
                 }
 
                 // Same amount-banded bounds request_loan()/force_loan()
@@ -1412,6 +1636,22 @@ if (!function_exists('approve_loan')) {
         $rules = loan_fetch_group_rules($pdo, (string) $loan['groupId']);
         loan_guard_calculation_method($rules);
 
+        // D2 re-checked at approval with the amount actually being lent; this
+        // loan is excluded from "already owed" and counted once as the new one.
+        loan_guard_savings_multiple(
+            $pdo,
+            $rules,
+            (string) $loan['groupId'],
+            (string) $loan['borrowerId'],
+            $approvedMinor,
+            'approve',
+            $loanId
+        );
+
+        // The group's overdue-loan policy and month-1 rate are fixed onto the
+        // loan now (read by the rollover task, P3-12).
+        [$overduePolicy, $overdueRatePct] = loan_overdue_terms($rules);
+
         $period = (int) $loan['repaymentPeriod'];
         $rates = loan_resolve_rates($loan, $rules);
 
@@ -1441,7 +1681,8 @@ if (!function_exists('approve_loan')) {
                 "UPDATE loans SET status = 'approved', approvedAmount = :approvedAmount, "
                 . 'approvedBy = :approvedBy, approvedAt = NOW(), totalInterest = :totalInterest, '
                 . 'totalRepayment = :totalRepayment, monthlyPayment = :monthlyPayment, '
-                . 'remainingBalance = :remainingBalance, updatedAt = NOW() '
+                . 'remainingBalance = :remainingBalance, '
+                . 'overduePolicy = :overduePolicy, overdueRatePct = :overdueRatePct, updatedAt = NOW() '
                 . "WHERE loanId = :loanId AND status = 'pending'"
             );
             $updateStmt->execute([
@@ -1451,6 +1692,8 @@ if (!function_exists('approve_loan')) {
                 ':totalRepayment' => $computed['totalRepayment'],
                 ':monthlyPayment' => $computed['monthlyPayment'],
                 ':remainingBalance' => $computed['totalRepayment'],
+                ':overduePolicy' => $overduePolicy,
+                ':overdueRatePct' => $overdueRatePct,
                 ':loanId' => $loanId,
             ]);
 
@@ -1619,10 +1862,12 @@ if (!function_exists('force_loan')) {
         }
 
         $rules = loan_fetch_group_rules($pdo, $groupId);
+        // D1 applies to forced loans too; D2 (savings multiple) does not.
+        loan_guard_loans_enabled($rules);
         loan_guard_calculation_method($rules);
 
-        $maxAmount = $rules['loanRulesMaxLoanAmount'] ?? null;
-        if ($maxAmount !== null && $maxAmount !== '' && $principalMinor > money_to_minor((string) $maxAmount)) {
+        $maxAmountMinor = loan_max_amount_minor($rules);
+        if ($maxAmountMinor !== null && $principalMinor > $maxAmountMinor) {
             json_error('principalAmount exceeds the maximum loan amount for this group.', 422);
         }
 
@@ -1683,15 +1928,19 @@ if (!function_exists('force_loan')) {
                 . 'totalInterest, totalRepayment, monthlyPayment, '
                 . 'isForced, forcedBy, forcedReason, '
                 . 'requestedAt, approvedBy, approvedAt, purpose, loanType, '
-                . 'amountRepaid, remainingBalance, penaltiesCharged, createdAt, updatedAt) '
+                . 'amountRepaid, remainingBalance, penaltiesCharged, '
+                . 'overduePolicy, overdueRatePct, createdAt, updatedAt) '
                 . 'VALUES (:loanId, :groupId, :loanNumber, :borrowerId, :borrowerName, :borrowerEmail, '
                 . ":principalAmount, :approvedAmount, 'approved', :repaymentPeriod, "
                 . ':rate1, :rate2, :rate3, '
                 . ':totalInterest, :totalRepayment, :monthlyPayment, '
                 . '1, :forcedBy, :forcedReason, '
                 . 'NOW(), :approvedBy, NOW(), :purpose, :loanType, '
-                . ":amountRepaid, :remainingBalance, :penaltiesCharged, NOW(), NOW())"
+                . ':amountRepaid, :remainingBalance, :penaltiesCharged, '
+                . ':overduePolicy, :overdueRatePct, NOW(), NOW())'
             );
+            // Born approved, so it gets the same overdue terms approve_loan() fixes.
+            [$overduePolicy, $overdueRatePct] = loan_overdue_terms($rules);
             $insertStmt->execute([
                 ':loanId' => $loanId,
                 ':groupId' => $groupId,
@@ -1716,6 +1965,8 @@ if (!function_exists('force_loan')) {
                 ':amountRepaid' => '0.00',
                 ':remainingBalance' => $computed['totalRepayment'],
                 ':penaltiesCharged' => '0.00',
+                ':overduePolicy' => $overduePolicy,
+                ':overdueRatePct' => $overdueRatePct,
             ]);
 
             $scheduleStmt = $pdo->prepare(

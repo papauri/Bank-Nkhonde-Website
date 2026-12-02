@@ -371,3 +371,10 @@ Presets (P3-7): Money Masters = principal_only, 6 months, rollover. The wizard a
 - L2 cycle_settle: the "already settled" COUNT runs outside the transaction (D6: lock the groups row FOR UPDATE first). Do it with P3-11.
 - L3 analytics_sql.js ~1240: the Cash Position tile help still shows the old formula. The accounting summary has no "paid out" row, so the breakdown does not add up to the total.
 - L4 approve_payment computes prior arrears without priorVerifiedAmount (no money impact).
+- D9 (main session 2026-12-03): group_rules.loanRulesMaxLoanAmount is NOT NULL DEFAULT 0.00. 0.00 or blank now means
+  NO CAP (one reader, loan_max_amount_minor in loans.php). Before this, 0.00 refused every loan. "This group does not
+  lend" is now the explicit loansEnabled=0 (D1). The prod DB starts fresh, so no live group relies on the old meaning.
+- L5 D2 counts all-time savings. Scope it to the current cycle when a "start next cycle" flow ships (none today).
+- L6 The loan-settings modal (manage_loans) shows 0.00 with no "0 = no limit" hint and cannot clear the cap. Fix with the P3-8/9 screens pass.
+- L7 Moving cycleDurationStartDate could let a settled cycle settle again. Cover it with D6 in P3-11.
+- L8 The D2 check has no lock against concurrent requests (same as max-active-loans).

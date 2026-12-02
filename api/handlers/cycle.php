@@ -140,7 +140,9 @@ if (!function_exists('cycle_fetch_rules')) {
             // Must be selected, or the toggle reads as absent, defaults to off,
             // and switching it on silently does nothing.
             . 'shareOutReturnsCapital, '
-            . 'forcedLoansEnabled, forcedLoansMethod, forcedLoansPercentageOfHighest '
+            . 'forcedLoansEnabled, forcedLoansMethod, forcedLoansPercentageOfHighest, '
+            // Per-group policy (P3-10); read by the exit/rollover tasks.
+            . 'exitPayoutPolicy, overdueLoanPolicy, loansEnabled, loanMaxSavingsMultiple '
             . 'FROM group_rules WHERE groupId = :groupId LIMIT 1'
         );
         $stmt->execute([':groupId' => $groupId]);
