@@ -279,6 +279,66 @@ After each task the lead reviews the diff (risk-route) and commits only that tas
 - A7: database/schema.sql is the owner-requested launch snapshot (STATUS.md 2026-12-03), not a migration file.
 - A8: tests/ and tools/ ship with the repo but are web-denied (.htaccess) and CLI-only.
 
+
+## 3C. SC-2 + SC-4 corrections and main-session decisions (2026-12-03). BINDING; they override Phase 3/3b where they differ
+Spec-check corrections:
+1. db-builder FIRST runs read-only SHOW COLUMNS on groups, users, members, system_settings, group_rules, loans and
+   cycle_payouts. members.status really holds terminated/deceased too (SYSTEM_MAP enum is stale).
+2. update_rules (rules.php:294-832) has NO writer for: seedMoneyDueDate, cycleDurationStartDate (forced NOW() at
+   rules.php:105), cycleDurationEndDate, loanRulesMin/MaxRepaymentMonths, loanInterestMaxRepaymentMonths,
+   seedMoneyAllowPartialPayment. ADD validated writers (P3-10); Money Masters needs seed due 5 Jan + cycle start.
+3. group_subscription_state order: suspended (never writable), then exempt (always writable), then the dates. In
+   require_role (session.php:136), check membership first (403) and writability second (402).
+4. The exempt list is complete. Only invitations.respond (accept only: after invitations.php:176, before :183) and
+   codes.redeem (after :404, before :407) need an explicit check, done after the row lock and before any write, with
+   rollBack then json_error. rules.get self-heal (rules.php:246-248) stays open.
+5. Every new group_rules column is added to RULES_SELECT_COLUMNS (rules.php:22), loan_fetch_group_rules (loans.php:166)
+   and cycle_fetch_rules (cycle.php:135).
+6. P3-5: bind trialEndsAt into the INSERT at groups.php:100-112. TRIAL_DAYS must be an int >= 1, otherwise 30. The mail
+   goes between groups.php:164 and :166, inside try/catch(Throwable), using $userRow. send_mail is at mailer.php:115.
+7. P3-11 creates tests/db/ExitCycleTest.php if P1-7 named it differently, and updates LoansTest gap-3.
+8. lifecycle.php:298 lets a resignation be recorded twice: refuse when exitReason='resigned' already. Resigned members
+   are identified by exitReason='resigned', never by status='inactive' (members.php:628 sets inactive outside exits).
+9. loans.php:846 max-loan check also runs in force_loan (:1624), and rules.php:568 cannot clear the cap. Add a null/empty
+   = "no cap" branch.
+10. SC-4 design (binding):
+   - exitPayoutPolicy is applied ONCE in cycle_compute_payout (cycle.php:507-534). Resigned members join the query at
+     cycle.php:220 with OR (status='inactive' AND exitReason='resigned').
+   - principal_only pays contributedMinor. principal_only and none are excluded from the interest split (:502) and the
+     penalty member count (:478). Their orphaned refund_to_payer interest goes to payoutWithheld.
+   - minMembershipMonths is enforced in lifecycle_record_exit, for resignations only, after :313, against
+     members.joinedAt. NULL joinedAt = no lock. Month arithmetic: exitDate >= joinedAt + N calendar months (PHP
+     DateTime::modify, clamped to month end).
+   - Rollover is DERIVED at read time with asOf, like compute_loan_penalty (penalty.php:106).
+     - Simple monthly interest is charged on the principal outstanding at each monthly anniversary of the final due
+       date, rounded with money_div_round_half_up (money.php:94).
+     - Payment order: penalty, then rollover interest, then the schedule. Rollover interest is recorded only as paid
+       interestPortion.
+     - The policy and rate are copied onto the loan at approval: NEW loans.overduePolicy (default keep_on_loan) and
+       loans.overdueRatePct.
+     - One shared helper is used by every balance reader: repayments.php:166, :447, :667 and lifecycle.php:77.
+
+Main-session decisions (real-world village-banking practice; the owner may override any line):
+- D1 loansEnabled per group (DEFAULT 1). 0 = savings-only club: loans.request/force refused with a plain message,
+  and loan screens are hidden. Needed for the savings-club preset (owner: "different group scenarios").
+- D2 loanMaxSavingsMultiple per group (DECIMAL, DEFAULT NULL = off). A member's loan principal outstanding plus the new
+  loan must be <= multiple x their approved savings (seed + contributions). This is the standard VSLA rule ("up to 3x
+  savings") and Money Masters' "within the individual share value" (multiple 1). Enforced in loans.request + approve.
+  force_loan is exempt (the admin decides).
+- D3 Resigned member who still owes: their outstanding loan balance (principal + unpaid interest + penalty as of the
+  settle date) is DEDUCTED from their exit payout. Never below 0; any shortfall stays on the loan for the guarantor.
+- D4 A lapsed group can still SETTLE money owed to people: cycle.settle, lifecycle.exit and lifecycle.settle are
+  exempt from the read-only gate. Members' money is never trapped because the subscription lapsed.
+- D5 One free trial per chair account. A second group created by a user who already created a group gets trialEndsAt =
+  today (writable today only, lapsed from tomorrow) until the platform admin sets paidUntil. The owner mail says
+  "no trial: existing chair".
+- D6 cycle_settle race: lock the group row (SELECT ... FOR UPDATE on groups) before the "already settled" check.
+- D7 Presets: Money Masters / VSLA / savings club, with the spec-check value sets (report 2026-12-03). VSLA uses
+  loanMaxSavingsMultiple 3; Money Masters uses 1, exitPayoutPolicy principal_only, overdueLoanPolicy rollover. Savings club
+  uses loansEnabled 0.
+- D8 Pending tasks after this: rotating "merry-go-round" (chipereganyu) groups are NOT built. That is a different
+  product shape (one member takes the pot each month) and is listed for the owner as a next feature.
+
 ## Owner answers (2026-12-03), replacing the open questions
 - Q1, owner: "Make it dynamic per group settings". All three rulebook items become per-group rules that the chair picks
   (onboarding wizard + Manage Rules). Each group keeps its own policy:

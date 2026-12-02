@@ -57,6 +57,26 @@
 
 Plan detail and progress live in `.claude/LAUNCH_PLAN.md` (created by the planner).
 
+**Owner, 2026-12-03:** the rulebook gaps become **per-group settings**:
+- what a resigned member is paid
+- the minimum months before exit (enforced)
+- loan rollover after the term
+
+`users.rawPassword` is dropped from the prod schema and blanked on the test DB.
+
+**Main-session decisions D1-D8**, in LAUNCH_PLAN §3C (the owner may override any of them):
+- per-group "loans on/off" switch
+- loan cap as a multiple of savings
+- a resigned member's loan is deducted from their payout
+- a lapsed group can still settle money owed
+- one free trial per chair
+- rotating merry-go-round groups not built
+
+**Progress 2026-12-03:**
+- Cleanup committed (4e6473b).
+- Test harness + money unit tests committed (a5957bc), reviewer-critical PASS.
+- DB scenario tests (P1-4..P1-8) and the additive DDL (P3-2) are running.
+
 ## Key files
 - `api/index.php` (routes), `api/handlers/*.php`, `api/lib/money.php`, `api/lib/penalty.php`, `api/lib/session.php`
 - `.claude/PROJECT.md` (map card), `.claude/BUILD_PLAN.md` + `.claude/SYSTEM_MAP.md`: large, so grep them, never
