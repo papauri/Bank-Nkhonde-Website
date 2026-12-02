@@ -63,3 +63,6 @@ uploads/proofs/*
 # Exports downloaded during verification (CSV/Excel probes of the export routes).
 /*.csv
 /*.xlsx
+
+# Saved browser/session cookies (cleanup 2026-12-03)
+cookies.txt
