@@ -92,6 +92,52 @@ DONE WHEN:
     from the validate response. The client only checks the amount format (digits, 2 dp, thousands commas stripped) and
     sends strings.
 
+## Main-session amendments (2026-12-03, binding)
+- Browser proof = `node tests/browser/full_pass.mjs` (owner's words). tests/browser/sheet_pass.mjs exports its flows
+  (downloads, sheet, members) and full_pass.mjs imports and runs them after its 34 steps; sheet_pass.mjs also runs
+  standalone. Final proof: one full_pass run, old 34 steps + new flows, exit 0.
+- Suite baseline is 176 passed (95b3283), not 170. Old tests are never edited: `git diff --stat tests/` shows new
+  files only (bootstrap.php excepted for the file_download stub).
+- Never two uncommitted tasks on the same file (http.php: 1 then 3; routes.php: 4, 5, 6, 7 in order).
+
+## Spec-check corrections (2026-12-03, binding; tasks 1, 4, 6)
+- SC1 (task 1) Every exit in record_payment becomes a BnRefusal with the same text and code: shape 422s
+  (payments.php:2803-2827), the on-behalf 403 (:2841), member 404/409 (:2851/:2854), amount 422s (:2860/:2864),
+  'Invalid amount.' 422 inside payment_money_input_to_string (:81), the 409s at :2872/:2883/:2932/:2990, the 422s at
+  :2935/:2962/:2965/:2993, and the 501 at :477 through :2976/:3028 (the :3028 one runs on EVERY record).
+  - The core's first step repeats the type/method/month/year checks, because the grid bypasses the handler.
+  - require_role (401/403/402) stays in the handlers only.
+  - payment_penalty_or_501 stays unchanged (about 20 callers). Add a new variant that throws BnRefusal(501).
+  - InvalidArgumentException and PDOException stay a 500 for the whole batch, never a per-row reason.
+- SC2 (task 1) The catch at :3116-3120 rolls back any open transaction. When the core does not own the transaction,
+  it rethrows without rolling back.
+- SC3 (task 1 tests) In tests json_error throws BnTestResponse (bootstrap.php:62), so a json_error left in the core
+  could look like a pass. RecordCoreTest calls the core directly for every refusal and asserts:
+  - the class is BnRefusal
+  - $GLOBALS['__bn_first'] is still null
+  - this includes amount=[] giving 'Invalid amount.'
+- SC4 (task 1/6) Lost update: inside an outer transaction the core reads the obligation row FOR UPDATE
+  (payment_fetch_row :864), and the :2898 settled read is a locking read too.
+- SC5 (task 5/6) The grid builder used as the save-time scope gate never calls payment_penalty_or_501 or json_*. It
+  either skips penalties or uses the throwing variant. A batch is one year (mixed years -> 422).
+- SC6 (task 6) Audit row (schema.sql:10-31):
+  - Columns: entityType='group', entityId=groupId, performedByName=users.fullName, performedByRole, groupName (read
+    in the groups FOR UPDATE select), timestamp.
+  - payloadHash goes into changesBeforeJson.
+  - Replay = errorInfo[1]===1062 only.
+  - logId hash = sha256(action|groupId|callerUid|key).
+  - json_encode with JSON_THROW_ON_ERROR|JSON_INVALID_UTF8_SUBSTITUTE.
+  - Batch note capped (length checked -> 422).
+- SC7 (D2) recordedManually=1 only when target != caller (:3064). An admin's own cell records 0; that is the same as
+  a hand entry.
+- SC8 (D6) isAdvancedPayment is sent only for months that have not started yet, never for the current month.
+- SC9 (task 4) Every sheet is scoped by groupId AND uid:
+  - payments.uid, loans.borrowerId, loan_payments joined to loans (borrowerId), penalty_settlements.uid,
+    cycle_payouts.uid, members.uid with exitSettledAt NOT NULL
+  - An admin's unknown uid gives 404 (statement.php:340).
+  - Payouts show loanOffsetAmount next to payoutAmount (gross).
+  - Rows with a NULL paidAt / 'unpaid' fall out of date/status filters: the Summary says so.
+
 ## TASKS
 Waves (max 2 in parallel, disjoint files): W1 = 1 + 2, W2 = 3 + 5, W3 = 4 + 9, W4 = 6 + 8, W5 = 7 + 11, W6 = 10.
 **W1 gate:** the running penalty-config work (uncommitted `api/handlers/rules.php`, tests/db/*) is committed first, so
