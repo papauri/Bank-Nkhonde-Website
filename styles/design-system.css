@@ -1159,12 +1159,15 @@ table.data-table tbody tr:last-child td {
 .spinner-overlay {
   position: fixed;
   inset: 0;
-  background: rgba(10, 22, 40, 0.85);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  /* Light, calm backdrop that matches the page (--bn-off-white), not a dark scrim. */
+  background: rgba(250, 251, 252, 0.82);
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
   display: flex;
   align-items: center;
   justify-content: center;
+  flex-direction: column;
+  gap: var(--bn-space-4);
   z-index: var(--z-modal);
   opacity: 1;
   transition: opacity 0.3s ease;
@@ -1177,60 +1180,44 @@ table.data-table tbody tr:last-child td {
 
 .spinner-content {
   text-align: center;
-  background: var(--glass-bg);
-  backdrop-filter: blur(var(--glass-blur));
-  -webkit-backdrop-filter: blur(var(--glass-blur));
-  border: 1px solid var(--glass-border);
-  border-radius: var(--bn-radius-2xl);
-  box-shadow: var(--bn-shadow-xl), 0 0 80px rgba(201, 162, 39, 0.1);
-  padding: var(--bn-space-10) var(--bn-space-12);
-  animation: bn-loader-pop 0.35s var(--bn-ease-out);
-  max-width: 360px;
+  background: var(--bn-white);
+  border: 1px solid var(--bn-gray-lighter);
+  border-radius: var(--bn-radius-xl);
+  box-shadow: var(--bn-shadow-lg);
+  padding: var(--bn-space-8) var(--bn-space-10);
+  animation: bn-loader-pop 0.25s var(--bn-ease-out);
+  max-width: 320px;
   width: calc(100% - var(--bn-space-8));
 }
 
+/* Plain ring: grey track, one brand-accent arc. No glow, no gradient. */
 .spinner {
-  width: 64px;
-  height: 64px;
-  border: none;
+  width: 44px;
+  height: 44px;
+  border: 4px solid var(--bn-gray-lighter);
+  border-top-color: var(--bn-accent);
   border-radius: 50%;
-  background: var(--bn-gradient-accent);
-  box-shadow: var(--bn-shadow-glow), var(--bn-shadow-md),
-    inset 0 3px 4px rgba(255, 255, 255, 0.35),
-    inset 0 -4px 6px rgba(10, 22, 40, 0.18);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  margin: 0 auto var(--bn-space-5);
-  transform-style: preserve-3d;
-  animation: bn-coin-flip 1.4s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+  margin: 0 auto var(--bn-space-4);
+  animation: spin 0.8s linear infinite;
 }
 
-.spinner::after {
-  content: "K";
-  font-family: var(--bn-font-sans);
-  font-weight: 800;
-  font-size: 26px;
-  color: var(--bn-primary);
-  letter-spacing: -0.02em;
-  animation: bn-coin-face 1.4s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+@media (prefers-reduced-motion: reduce) {
+  .spinner { animation-duration: 2.4s; }
+  .spinner-content { animation: none; }
 }
 
 .loading-text {
-  color: var(--bn-dark);
+  color: var(--bn-gray-700);
   font-size: var(--bn-text-base);
   font-weight: 600;
-  margin-bottom: var(--bn-space-1);
+  margin: 0;
 }
 
 .loading-group-name {
   font-family: var(--bn-font-sans);
   font-size: var(--bn-text-lg);
   font-weight: 800;
-  background: var(--bn-gradient-accent);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
+  color: var(--bn-accent-dark);
   letter-spacing: -0.02em;
   margin-bottom: var(--bn-space-2);
   line-height: 1.2;
@@ -1240,8 +1227,6 @@ table.data-table tbody tr:last-child td {
   color: var(--bn-gray-500);
   font-size: var(--bn-text-xs);
   font-weight: 500;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
 }
 
 @keyframes spin {
@@ -1251,38 +1236,6 @@ table.data-table tbody tr:last-child td {
 @keyframes bn-loader-pop {
   from { opacity: 0; transform: scale(0.92) translateY(8px); }
   to { opacity: 1; transform: scale(1) translateY(0); }
-}
-
-@keyframes bn-coin-flip {
-  0%, 100% {
-    transform: rotateY(0deg) scaleX(1);
-    box-shadow: var(--bn-shadow-glow), var(--bn-shadow-md),
-      inset 0 3px 4px rgba(255, 255, 255, 0.35),
-      inset 0 -4px 6px rgba(10, 22, 40, 0.18);
-  }
-  25% {
-    transform: rotateY(90deg) scaleX(0.82);
-    box-shadow: 0 0 20px rgba(201, 162, 39, 0.08), var(--bn-shadow-sm),
-      inset 0 1px 2px rgba(255, 255, 255, 0.2),
-      inset 0 -2px 3px rgba(10, 22, 40, 0.12);
-  }
-  50% {
-    transform: rotateY(180deg) scaleX(1);
-    box-shadow: var(--bn-shadow-glow), var(--bn-shadow-md),
-      inset 0 3px 4px rgba(255, 255, 255, 0.35),
-      inset 0 -4px 6px rgba(10, 22, 40, 0.18);
-  }
-  75% {
-    transform: rotateY(270deg) scaleX(0.82);
-    box-shadow: 0 0 20px rgba(201, 162, 39, 0.08), var(--bn-shadow-sm),
-      inset 0 1px 2px rgba(255, 255, 255, 0.2),
-      inset 0 -2px 3px rgba(10, 22, 40, 0.12);
-  }
-}
-
-@keyframes bn-coin-face {
-  0%, 50%, 100% { opacity: 1; }
-  25%, 75% { opacity: 0.5; }
 }
 
 /* Spinner inside main content. Keeps the lighter in-content backdrop, but stays
@@ -1302,9 +1255,6 @@ main#mainContent .spinner-overlay,
 .content-section-body .spinner-overlay {
   position: fixed;
   inset: 0;
-  background: rgba(255, 255, 255, 0.75);
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
   border-radius: 0;
 }
 
