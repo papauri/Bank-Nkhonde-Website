@@ -154,3 +154,31 @@ bn_test('platform_set_dates_status_and_flag_is_reread', function () use ($bnPf) 
     bn_call('platform_list_groups', $c->admin, [], [], 403, 'revoked admin');
     bn_pf_flag($c->admin, 1);
 });
+
+bn_test('platform_verify_user_marks_email_confirmed_admin_only', function () {
+    $admin = bn_fixture_user('Verify platform admin');
+    bn_pf_flag($admin, 1);
+    $target = bn_fixture_user('Verify target');
+    bn_fixture_set_verified($target, 0);
+    $stmt = bn_pdo()->prepare("UPDATE users SET emailVerifyTokenHash = :h, emailVerifyExpiresAt = NOW() + INTERVAL 1 DAY "
+        . "WHERE uid = :u AND email LIKE '%@example.invalid'");
+    $stmt->execute([':h' => str_repeat('b', 64), ':u' => $target]);
+
+    bn_call('platform_verify_user', $target, [], ['uid' => $target], 403, 'a non-admin verifies itself');
+    bn_call('platform_verify_user', null, [], ['uid' => $target], 401, 'anonymous');
+    bn_assert_same(0, (int) bn_row('SELECT emailVerified FROM users WHERE uid = :u', [':u' => $target])['emailVerified'],
+        'still unverified after refused calls');
+
+    bn_call('platform_verify_user', $admin, [], [], 422, 'no key');
+    bn_call('platform_verify_user', $admin, [], ['email' => 'nobody-' . bin2hex(random_bytes(4)) . '@example.invalid'],
+        404, 'unknown email');
+
+    $d = bn_call('platform_verify_user', $admin, [], ['email' => strtoupper($target . '@example.invalid')], 200,
+        'verify by email (case-insensitive)');
+    bn_assert_same($target, $d['uid'], 'uid');
+    bn_assert_same(false, $d['wasVerified'], 'was not verified');
+    $u = bn_row('SELECT emailVerified, emailVerifyTokenHash FROM users WHERE uid = :u', [':u' => $target]);
+    bn_assert_same(1, (int) $u['emailVerified'], 'verified');
+    bn_assert_same(null, $u['emailVerifyTokenHash'], 'link cleared');
+    bn_assert_same(false, bn_route_is_write('platform.verifyUser', 'POST'), 'exempt under platform.*');
+});

@@ -116,8 +116,9 @@ function bn_ledger_add(string $kind, string $id): void
 /* ---------------------------------------------------------------- fixtures */
 
 /**
- * A test user: uid 'test_' + random hex, email @example.invalid.
- * The uid is put in the ledger BEFORE the insert.
+ * A test user: uid 'test_' + random hex, email @example.invalid, email already
+ * confirmed (emailVerified = 1, EMAIL_PLAN T5). The uid is put in the ledger
+ * BEFORE the insert.
  */
 function bn_fixture_user(string $label = 'User'): string
 {
@@ -126,8 +127,8 @@ function bn_fixture_user(string $label = 'User'): string
     bn_ledger_add('users', $uid);
 
     $stmt = $pdo->prepare(
-        'INSERT INTO users (uid, email, fullName, createdAt, updatedAt) '
-        . 'VALUES (:uid, :email, :fullName, NOW(), NOW())'
+        'INSERT INTO users (uid, email, fullName, emailVerified, createdAt, updatedAt) '
+        . 'VALUES (:uid, :email, :fullName, 1, NOW(), NOW())'
     );
     $stmt->execute([
         ':uid' => $uid,
@@ -179,6 +180,79 @@ function bn_fixture_member(string $groupId, string $role = 'member', string $lab
         ':status' => 'active',
     ]);
     return $uid;
+}
+
+/**
+ * Set emailVerified on a ledger test user (scoped: ledger uid + @example.invalid).
+ */
+function bn_fixture_set_verified(string $uid, int $verified): void
+{
+    if (!in_array($uid, bn_ledger_load()['users'], true)) {
+        throw new LogicException('bn_fixture_set_verified: not a ledger test user.');
+    }
+    $stmt = bn_pdo()->prepare(
+        "UPDATE users SET emailVerified = :v WHERE uid = :u AND email LIKE '%@example.invalid'"
+    );
+    $stmt->execute([':v' => $verified, ':u' => $uid]);
+    if ($stmt->rowCount() > 1) {
+        throw new LogicException('bn_fixture_set_verified touched more than one row.');
+    }
+}
+
+/**
+ * Run $fn with env vars set (null = unset), restoring the previous values.
+ */
+function bn_with_env(array $vars, callable $fn)
+{
+    $saved = [];
+    foreach ($vars as $k => $v) {
+        $saved[$k] = getenv($k);
+        putenv($v === null ? $k : $k . '=' . $v);
+    }
+    try {
+        return $fn();
+    } finally {
+        foreach ($saved as $k => $old) {
+            putenv($old === false ? $k : $k . '=' . $old);
+        }
+    }
+}
+
+/**
+ * Env for mail tests: fake SMTP values (the bootstrap send_mail double still
+ * catches every send) and a fixed APP_BASE_URL. $configured = false blanks
+ * SMTP_HOST, so mail_is_configured() is false.
+ */
+function bn_mail_env(bool $configured = true): array
+{
+    return [
+        'SMTP_HOST' => $configured ? 'smtp.example.invalid' : '',
+        'SMTP_PORT' => '587',
+        'SMTP_SECURE' => 'tls',
+        'SMTP_USER' => 'sender@example.invalid',
+        'SMTP_PASSWORD' => 'not-a-real-value', // allow-secret
+        'SMTP_FROM' => 'sender@example.invalid',
+        'SMTP_FROM_NAME' => 'Bank Nkhonde Test',
+        'APP_BASE_URL' => 'https://bank.example.invalid/app',
+    ];
+}
+
+/**
+ * Run $fn with PHP's session_* warnings silenced. Under the CLI harness output
+ * has already started, so a handler's session_start()/session_regenerate_id()
+ * only warns; $_SESSION is still a plain array the test can read. Every other
+ * warning is reported as usual.
+ */
+function bn_quiet_session(callable $fn)
+{
+    set_error_handler(static function (int $no, string $msg): bool {
+        return strncmp($msg, 'session_', 8) === 0;
+    }, E_WARNING);
+    try {
+        return $fn();
+    } finally {
+        restore_error_handler();
+    }
 }
 
 /* ----------------------------------------------------------------- cleanup */

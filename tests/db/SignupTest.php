@@ -110,3 +110,31 @@ bn_test('signup_second_group_of_same_chair_gets_no_trial_d5', function () {
         bn_assert_same(bn_su_ymd(30), bn_su_trial($first), 'first group trial unchanged');
     });
 });
+
+bn_test('signup_unverified_email_gets_403_and_no_group_when_mail_configured', function () {
+    bn_with_env(bn_mail_env(), function () {
+        bn_assert_same(true, mail_is_configured(), 'mail configured');
+        $chair = bn_fixture_user('Signup unverified chair');
+        bn_fixture_set_verified($chair, 0);
+        $e = bn_call('create_group', $chair, [], ['groupName' => '[TEST] Signup unverified'], 403, 'groups.create');
+        bn_assert_same('Confirm your email address before creating a group.', $e['error'], 'error text');
+        $n = bn_row('SELECT COUNT(*) AS n FROM `groups` WHERE createdBy = :u', [':u' => $chair]);
+        bn_assert_same(0, (int) $n['n'], 'no group row');
+        $m = bn_row('SELECT COUNT(*) AS n FROM members WHERE uid = :u', [':u' => $chair]);
+        bn_assert_same(0, (int) $m['n'], 'no member row');
+        bn_assert_same(0, count($GLOBALS['__bn_outbox']), 'no owner mail');
+    });
+});
+
+bn_test('signup_unverified_email_is_allowed_when_mail_is_not_configured', function () {
+    $env = bn_mail_env(false);
+    $env['TRIAL_DAYS'] = null;
+    $env['OWNER_NOTIFY_EMAIL'] = '';
+    bn_with_env($env, function () {
+        bn_assert_same(false, mail_is_configured(), 'SMTP_HOST blank: mail not configured');
+        $chair = bn_fixture_user('Signup no-mail chair');
+        bn_fixture_set_verified($chair, 0);
+        $groupId = bn_fixture_group($chair, 'Signup no-mail');
+        bn_assert_same(bn_su_ymd(30), bn_su_trial($groupId), 'created with the normal trial');
+    });
+});

@@ -10,7 +10,7 @@
  * change to login.html.
  */
 
-import {login, ApiError, listMyGroups} from "./api.js";
+import {login, apiPost, ApiError, listMyGroups} from "./api.js";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
@@ -251,18 +251,33 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 
   /**
-   * Forgot password.
-   *
-   * GAP: the SQL API exposes no password-reset endpoint yet. The link is kept in
-   * place (the DOM contract is unchanged) but it cannot send a reset email. No
-   * endpoint is invented here. Until one exists, tell the user how to proceed.
+   * Forgot password. Uses the email already typed in the sign-in form and asks the
+   * server (password.reset.request) to email a link to pages/reset_password.html.
+   * The server answers the same way whether or not the address is registered, so
+   * the message shown here never says either.
    */
-  forgotPasswordLink.addEventListener("click", (e) => {
+  forgotPasswordLink.addEventListener("click", async (e) => {
     e.preventDefault();
-    displayError({
-      title: "Password Reset Unavailable",
-      message: "Password reset is not available yet on this sign-in method.",
-      suggestion: "Please contact your group administrator to have your password reset.",
-    });
+
+    const email = document.getElementById("email")?.value.trim();
+    if (!email || !validateEmail(email)) {
+      displayError({
+        title: "Enter your email",
+        message: "Type your email address above, then choose Forgot password again.",
+      });
+      return;
+    }
+
+    showSpinner();
+    try {
+      await apiPost("password.reset.request", {email});
+      displaySuccess("If that email is registered, a reset link has been sent.");
+    } catch (error) {
+      displayError(error instanceof ApiError ?
+        error.message :
+        "Could not send the reset request. Please try again.");
+    } finally {
+      hideSpinner();
+    }
   });
 });

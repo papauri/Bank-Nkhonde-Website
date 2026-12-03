@@ -11,7 +11,11 @@
 require_once __DIR__ . '/../lib/http.php';
 require_once __DIR__ . '/../lib/session.php';
 require_once __DIR__ . '/../lib/membership.php';
+require_once __DIR__ . '/../lib/password.php';
+require_once __DIR__ . '/../lib/mailer.php';
+require_once __DIR__ . '/../lib/email_template.php';
 require_once __DIR__ . '/../../config/database.php';
+require_once __DIR__ . '/email_verify.php';
 
 if (!function_exists('invitation_select_row')) {
     function invitation_select_row(PDO $pdo, string $invitationId): ?array
@@ -77,12 +81,58 @@ if (!function_exists('insert_member_from_user')) {
     }
 }
 
+if (!function_exists('invitation_send_mail')) {
+    /**
+     * The branded invite mail (EMAIL_PLAN T6) with the 14-day accept link.
+     * $group = ['groupName', 'logoUrl'] read by the caller; the recipient is
+     * the invitation's stored address.
+     *
+     * @throws RuntimeException when APP_BASE_URL is unset; anything send_mail throws.
+     */
+    function invitation_send_mail(PDO $pdo, string $toEmail, string $inviterUid, array $group, string $token): void
+    {
+        $base = rtrim(trim((string) getenv('APP_BASE_URL')), '/');
+        if ($base === '') {
+            throw new RuntimeException('Missing required environment variable: APP_BASE_URL.');
+        }
+
+        $stmt = $pdo->prepare('SELECT fullName FROM users WHERE uid = :uid LIMIT 1');
+        $stmt->execute([':uid' => $inviterUid]);
+        $inviter = trim((string) $stmt->fetchColumn());
+        $stmt->closeCursor();
+
+        $groupName = (string) $group['groupName'];
+        $who = $inviter !== '' ? $inviter : 'A group administrator';
+
+        $mail = bn_email_render([
+            'heading' => 'You are invited to join ' . $groupName,
+            'paragraphs' => [
+                $who . ' invited you to join ' . $groupName . ' on Bank Nkhonde, where the group keeps its '
+                    . 'savings, contributions and loans.',
+                'Use the button below to accept. If you do not have a Bank Nkhonde account yet, you can create '
+                    . 'one from the same link. The link works for 14 days.',
+                'If you were not expecting this invitation, you can ignore this email.',
+            ],
+            'button' => [
+                'label' => 'Accept the invitation',
+                'url' => $base . '/pages/accept_invitation.html?invite=' . $token,
+            ],
+            'groupName' => $groupName,
+            'groupLogoUrl' => (string) ($group['logoUrl'] ?? ''),
+            'footer' => 'You received this email because a member of ' . $groupName
+                . ' invited this address to Bank Nkhonde.',
+        ]);
+
+        send_mail($toEmail, '', 'Invitation to join ' . $groupName . ' on Bank Nkhonde', $mail['text'], $mail['html']);
+    }
+}
+
 if (!function_exists('create_invitation')) {
     function create_invitation(): void
     {
         $body = read_json_body();
         $groupId = (string) ($body['groupId'] ?? '');
-        $invitedEmail = trim((string) ($body['invitedEmail'] ?? ''));
+        $invitedEmail = strtolower(trim((string) ($body['invitedEmail'] ?? '')));
 
         if ($groupId === '') {
             json_error('groupId is required.', 422);
@@ -94,21 +144,101 @@ if (!function_exists('create_invitation')) {
         $caller = require_role($groupId, ['admin', 'senior_admin', 'treasurer']);
 
         $pdo = getDbConnection();
-        $invitationId = bin2hex(random_bytes(16));
 
-        $insertStmt = $pdo->prepare(
-            'INSERT INTO invitations (invitationId, invitedEmail, invitedBy, groupId, status, createdAt) '
-            . 'VALUES (:invitationId, :invitedEmail, :invitedBy, :groupId, :status, NOW())'
-        );
-        $insertStmt->execute([
-            ':invitationId' => $invitationId,
-            ':invitedEmail' => $invitedEmail,
-            ':invitedBy' => $caller['uid'],
-            ':groupId' => $groupId,
-            ':status' => 'pending',
-        ]);
+        // EMAIL_PLAN T6: a 14-day link token; only its sha256 is stored.
+        $token = bin2hex(random_bytes(32));
+        $tokenHash = hash('sha256', $token);
 
-        json_response(invitation_select_row($pdo, $invitationId), 201);
+        $pdo->beginTransaction();
+        try {
+            // Lock the group row: the rate limit and the one-pending-per-email
+            // rule are check-then-write, so concurrent invites must queue.
+            $lock = $pdo->prepare('SELECT groupName, logoUrl FROM `groups` WHERE groupId = :groupId FOR UPDATE');
+            $lock->execute([':groupId' => $groupId]);
+            $group = $lock->fetch();
+            $lock->closeCursor();
+            if ($group === false) {
+                $pdo->rollBack();
+                json_error('Group not found.', 404);
+            }
+
+            // At most 30 invite mails per group per hour (a resend counts).
+            $recent = $pdo->prepare(
+                'SELECT COUNT(*) FROM invitations WHERE groupId = :groupId AND sentAt > NOW() - INTERVAL 1 HOUR'
+            );
+            $recent->execute([':groupId' => $groupId]);
+            if ((int) $recent->fetchColumn() >= 30) {
+                $pdo->rollBack();
+                json_error('Too many invitations from this group in the last hour. Please try again later.', 429);
+            }
+
+            // One pending invite per (group, email): a repeat refreshes and resends it.
+            // A resend of the same row does not raise the hourly count, so one
+            // address gets at most one invite mail per 2 minutes.
+            $existing = $pdo->prepare(
+                "SELECT invitationId, (sentAt IS NOT NULL AND sentAt > NOW() - INTERVAL 2 MINUTE) AS tooSoon "
+                . "FROM invitations WHERE groupId = :groupId AND LOWER(invitedEmail) = :email "
+                . "AND status = 'pending' ORDER BY createdAt DESC LIMIT 1 FOR UPDATE"
+            );
+            $existing->execute([':groupId' => $groupId, ':email' => $invitedEmail]);
+            $prior = $existing->fetch();
+            $existing->closeCursor();
+
+            if ($prior !== false && (int) $prior['tooSoon'] === 1) {
+                $pdo->rollBack();
+                json_error('An invitation was just sent to this address. Please wait a few minutes before sending it again.', 429);
+            }
+
+            if ($prior !== false) {
+                $invitationId = (string) $prior['invitationId'];
+                $pdo->prepare(
+                    'UPDATE invitations SET invitedEmail = :invitedEmail, invitedBy = :invitedBy, tokenHash = :tokenHash, '
+                    . 'tokenExpiresAt = NOW() + INTERVAL 14 DAY, sentAt = NOW() WHERE invitationId = :invitationId'
+                )->execute([
+                    ':invitedEmail' => $invitedEmail,
+                    ':invitedBy' => $caller['uid'],
+                    ':tokenHash' => $tokenHash,
+                    ':invitationId' => $invitationId,
+                ]);
+            } else {
+                $invitationId = bin2hex(random_bytes(16));
+                $pdo->prepare(
+                    'INSERT INTO invitations (invitationId, invitedEmail, invitedBy, groupId, status, '
+                    . 'tokenHash, tokenExpiresAt, sentAt, createdAt) '
+                    . 'VALUES (:invitationId, :invitedEmail, :invitedBy, :groupId, :status, '
+                    . ':tokenHash, NOW() + INTERVAL 14 DAY, NOW(), NOW())'
+                )->execute([
+                    ':invitationId' => $invitationId,
+                    ':invitedEmail' => $invitedEmail,
+                    ':invitedBy' => $caller['uid'],
+                    ':groupId' => $groupId,
+                    ':status' => 'pending',
+                    ':tokenHash' => $tokenHash,
+                ]);
+            }
+
+            $pdo->commit();
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
+
+        // AFTER commit: the invite stands even when the mail fails.
+        $mailSent = false;
+        if (mail_is_configured()) {
+            try {
+                invitation_send_mail($pdo, $invitedEmail, (string) $caller['uid'], $group, $token);
+                $mailSent = true;
+            } catch (Throwable $e) {
+                error_log('[invitations.create] mail failed: ' . $e->getMessage());
+            }
+        }
+
+        $row = invitation_select_row($pdo, $invitationId);
+        $row['mailSent'] = $mailSent;
+        json_response($row, 201);
     }
 }
 
@@ -226,6 +356,310 @@ if (!function_exists('respond_invitation')) {
         }
 
         json_response(invitation_select_row($pdo, $invitationId));
+    }
+}
+
+if (!function_exists('invitation_link_invalid')) {
+    /** The one generic answer for every bad invite/code link (no oracle). */
+    function invitation_link_invalid(): void
+    {
+        json_error('This invitation link is invalid or has expired.', 404);
+    }
+}
+
+if (!function_exists('preview_invitation')) {
+    /**
+     * GET ?action=invitations.preview&invite=RAW | &code=CODE  (no session)
+     * EMAIL_PLAN T7: what the accept page shows before anyone signs in.
+     */
+    function preview_invitation(): void
+    {
+        $invite = trim((string) ($_GET['invite'] ?? ''));
+        $code = trim((string) ($_GET['code'] ?? ''));
+        $pdo = getDbConnection();
+
+        if ($invite !== '') {
+            $stmt = $pdo->prepare(
+                'SELECT i.invitedEmail, g.groupName, g.logoUrl FROM invitations i '
+                . 'JOIN `groups` g ON g.groupId = i.groupId '
+                . "WHERE i.tokenHash = :tokenHash AND i.status = 'pending' AND i.tokenExpiresAt > NOW() LIMIT 1"
+            );
+            $stmt->execute([':tokenHash' => hash('sha256', $invite)]);
+            $row = $stmt->fetch();
+            $stmt->closeCursor();
+            if ($row === false) {
+                invitation_link_invalid();
+            }
+
+            $invitedEmail = strtolower(trim((string) $row['invitedEmail']));
+            $exists = $pdo->prepare('SELECT 1 FROM users WHERE email = :email LIMIT 1');
+            $exists->execute([':email' => $invitedEmail]);
+
+            json_response([
+                'kind' => 'invite',
+                'groupName' => $row['groupName'],
+                'logoUrl' => $row['logoUrl'] !== null && $row['logoUrl'] !== '' ? $row['logoUrl'] : null,
+                'invitedEmail' => $invitedEmail,
+                'accountExists' => $exists->fetchColumn() !== false,
+            ]);
+        }
+
+        if ($code !== '') {
+            $stmt = $pdo->prepare(
+                'SELECT g.groupName, g.logoUrl FROM invitation_codes c '
+                . 'JOIN `groups` g ON g.groupId = c.groupId '
+                . "WHERE c.code = :code AND c.status = 'active' AND (c.expiresAt IS NULL OR c.expiresAt > NOW()) "
+                . 'AND (c.maxUses IS NULL OR c.usedCount < c.maxUses) LIMIT 1'
+            );
+            $stmt->execute([':code' => $code]);
+            $row = $stmt->fetch();
+            $stmt->closeCursor();
+            if ($row === false) {
+                invitation_link_invalid();
+            }
+
+            json_response([
+                'kind' => 'code',
+                'groupName' => $row['groupName'],
+                'logoUrl' => $row['logoUrl'] !== null && $row['logoUrl'] !== '' ? $row['logoUrl'] : null,
+            ]);
+        }
+
+        invitation_link_invalid();
+    }
+}
+
+if (!function_exists('accept_invitation')) {
+    /**
+     * POST ?action=invitations.accept  body {invite | code, fullName?, password?, email? (code only)}
+     * EMAIL_PLAN T7 + corrections 4 and 7. ONE transaction with row locks:
+     *  - signed in: an invite must be addressed to the session user's stored
+     *    email (users.email by uid, case-insensitive), else 403. An invite
+     *    proves the address: a not-yet-verified account is marked verified and
+     *    passwordChangedAt = NOW(), so any earlier session on it ends.
+     *  - not signed in + fullName + password: a new account (invite: the invited
+     *    address, verified; code: the given address, unverified + a confirmation
+     *    mail after commit). An existing address answers 409 (sign in instead);
+     *    it is never attached to.
+     *  - a lapsed or suspended group answers 402; the member cap holds.
+     * The session opens (or is re-stamped) only AFTER commit.
+     */
+    function accept_invitation(): void
+    {
+        $body = read_json_body();
+        $invite = trim((string) ($body['invite'] ?? ''));
+        $code = $invite === '' ? trim((string) ($body['code'] ?? '')) : '';
+        if ($invite === '' && $code === '') {
+            invitation_link_invalid();
+        }
+
+        $pdo = getDbConnection();
+        $sessionUser = current_user();
+
+        // A new account: validate and hash BEFORE the transaction (Argon2id is slow).
+        $newUser = null;
+        if ($sessionUser === null) {
+            $fullName = trim((string) ($body['fullName'] ?? ''));
+            $password = (string) ($body['password'] ?? '');
+            $email = '';
+            if ($code !== '') {
+                $email = strtolower(trim((string) ($body['email'] ?? '')));
+                if ($email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+                    json_error('A valid email is required.', 422);
+                }
+            }
+            if ($fullName === '') {
+                json_error('Full name is required.', 422);
+            }
+            if (strlen($password) < 8) {
+                json_error('Password must be at least 8 characters.', 422);
+            }
+            $newUser = [
+                'uid' => bin2hex(random_bytes(16)),
+                'email' => $email,
+                'fullName' => $fullName,
+                'passwordHash' => hash_password($password),
+            ];
+        }
+
+        $verifyToken = null;
+        $restamp = false;
+        $userRow = null;
+
+        $pdo->beginTransaction();
+        try {
+            if ($invite !== '') {
+                $stmt = $pdo->prepare(
+                    'SELECT i.invitationId, i.invitedEmail, i.invitedBy, i.groupId, g.groupName FROM invitations i '
+                    . 'JOIN `groups` g ON g.groupId = i.groupId '
+                    . "WHERE i.tokenHash = :tokenHash AND i.status = 'pending' AND i.tokenExpiresAt > NOW() "
+                    . 'LIMIT 1 FOR UPDATE'
+                );
+                $stmt->execute([':tokenHash' => hash('sha256', $invite)]);
+            } else {
+                $stmt = $pdo->prepare(
+                    'SELECT c.codeId, c.groupId, g.groupName FROM invitation_codes c '
+                    . 'JOIN `groups` g ON g.groupId = c.groupId '
+                    . "WHERE c.code = :code AND c.status = 'active' AND (c.expiresAt IS NULL OR c.expiresAt > NOW()) "
+                    . 'AND (c.maxUses IS NULL OR c.usedCount < c.maxUses) LIMIT 1 FOR UPDATE'
+                );
+                $stmt->execute([':code' => $code]);
+            }
+            $link = $stmt->fetch();
+            $stmt->closeCursor();
+            if ($link === false) {
+                $pdo->rollBack();
+                invitation_link_invalid();
+            }
+            $groupId = (string) $link['groupId'];
+
+            // Read-only gate (P3-4): this handler never reaches require_role(),
+            // so joining a lapsed or suspended group is refused here, after the
+            // row lock and before any write.
+            if (!group_is_writable($pdo, $groupId)) {
+                $pdo->rollBack();
+                json_error('This group is read-only: its trial or subscription has ended. Data and exports are still available.', 402);
+            }
+
+            if ($sessionUser !== null) {
+                // Correction 4: the stored address of the session uid, never $_SESSION['email'].
+                $uStmt = $pdo->prepare(
+                    'SELECT uid, email, fullName, emailVerified FROM users WHERE uid = :uid LIMIT 1 FOR UPDATE'
+                );
+                $uStmt->execute([':uid' => $sessionUser['uid']]);
+                $userRow = $uStmt->fetch();
+                $uStmt->closeCursor();
+                if ($userRow === false) {
+                    $pdo->rollBack();
+                    json_error('Authentication required.', 401);
+                }
+
+                if ($invite !== '') {
+                    if (strcasecmp(trim((string) $userRow['email']), trim((string) $link['invitedEmail'])) !== 0) {
+                        $pdo->rollBack();
+                        json_error('This invitation was sent to a different email address. Sign in with that address to accept it.', 403);
+                    }
+                    if ((int) $userRow['emailVerified'] !== 1) {
+                        $pdo->prepare(
+                            'UPDATE users SET emailVerified = 1, emailVerifyTokenHash = NULL, emailVerifyExpiresAt = NULL, '
+                            . 'passwordChangedAt = NOW(), updatedAt = NOW() WHERE uid = :uid'
+                        )->execute([':uid' => $userRow['uid']]);
+                        $restamp = true;
+                    }
+                }
+            } else {
+                $verified = $invite !== '' ? 1 : 0;
+                if ($invite !== '') {
+                    $newUser['email'] = strtolower(trim((string) $link['invitedEmail']));
+                } elseif (mail_is_configured()) {
+                    $verifyToken = bin2hex(random_bytes(32));
+                }
+
+                try {
+                    $pdo->prepare(
+                        'INSERT INTO users (uid, email, fullName, passwordHash, emailVerified, '
+                        . 'emailVerifyTokenHash, emailVerifyExpiresAt, emailVerifySentAt, createdAt, updatedAt) '
+                        . 'VALUES (:uid, :email, :fullName, :passwordHash, :verified, :tokenHash, '
+                        . 'IF(:issued = 1, NOW() + INTERVAL 24 HOUR, NULL), IF(:issued2 = 1, NOW(), NULL), NOW(), NOW())'
+                    )->execute([
+                        ':uid' => $newUser['uid'],
+                        ':email' => $newUser['email'],
+                        ':fullName' => $newUser['fullName'],
+                        ':passwordHash' => $newUser['passwordHash'],
+                        ':verified' => $verified,
+                        ':tokenHash' => $verifyToken === null ? null : hash('sha256', $verifyToken),
+                        ':issued' => $verifyToken === null ? 0 : 1,
+                        ':issued2' => $verifyToken === null ? 0 : 1,
+                    ]);
+                } catch (PDOException $e) {
+                    if ((int) $e->errorInfo[1] === 1062) {
+                        $pdo->rollBack();
+                        json_error('An account with this email already exists. Sign in to accept the invitation.', 409);
+                    }
+                    throw $e;
+                }
+                $userRow = [
+                    'uid' => $newUser['uid'],
+                    'email' => $newUser['email'],
+                    'fullName' => $newUser['fullName'],
+                    'emailVerified' => $verified,
+                ];
+            }
+
+            if ($invite !== '') {
+                // Spend the invite once: a guarded UPDATE that also clears the token.
+                $spend = $pdo->prepare(
+                    "UPDATE invitations SET status = 'accepted', respondedAt = NOW(), tokenHash = NULL, "
+                    . "tokenExpiresAt = NULL WHERE invitationId = :invitationId AND status = 'pending'"
+                );
+                $spend->execute([':invitationId' => $link['invitationId']]);
+                if ($spend->rowCount() !== 1) {
+                    $pdo->rollBack();
+                    invitation_link_invalid();
+                }
+            } else {
+                // Record the code use exactly as codes.redeem does.
+                try {
+                    $pdo->prepare(
+                        'INSERT INTO invitation_code_uses (codeId, uid, usedAt) VALUES (:codeId, :uid, NOW())'
+                    )->execute([':codeId' => $link['codeId'], ':uid' => $userRow['uid']]);
+                } catch (PDOException $e) {
+                    if ((int) $e->errorInfo[1] === 1062) {
+                        $pdo->rollBack();
+                        json_error('You have already used this code.', 409);
+                    }
+                    throw $e;
+                }
+                $pdo->prepare('UPDATE invitation_codes SET usedCount = usedCount + 1 WHERE codeId = :codeId')
+                    ->execute([':codeId' => $link['codeId']]);
+            }
+
+            try {
+                insert_member_from_user($pdo, $groupId, $userRow, $invite !== '' ? $link['invitedBy'] : null);
+            } catch (PDOException $e) {
+                if ((int) $e->errorInfo[1] !== 1062) {
+                    throw $e;
+                }
+                // Already a member: the invite/code is still spent.
+            }
+
+            $pdo->commit();
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
+
+        // AFTER commit: a new account gets its session (as login does); a
+        // signed-in user whose accept set passwordChangedAt is re-stamped so
+        // only sessions from BEFORE this proof end.
+        if ($newUser !== null || $restamp) {
+            start_secure_session();
+            session_regenerate_id(true);
+            $_SESSION['uid'] = $userRow['uid'];
+            $_SESSION['email'] = $userRow['email'];
+            $_SESSION['authAt'] = bn_auth_now($pdo);
+        }
+
+        $verifyMailSent = false;
+        if ($verifyToken !== null) {
+            try {
+                email_verify_send((string) $userRow['email'], (string) $userRow['fullName'], $verifyToken);
+                $verifyMailSent = true;
+            } catch (Throwable $e) {
+                error_log('[invitations.accept] verify mail failed: ' . $e->getMessage());
+            }
+        }
+
+        json_response([
+            'groupId' => $groupId,
+            'groupName' => $link['groupName'],
+            'uid' => $userRow['uid'],
+            'accountCreated' => $newUser !== null,
+            'emailVerified' => $restamp || (int) $userRow['emailVerified'] === 1,
+            'verifyMailSent' => $verifyMailSent,
+        ]);
     }
 }
 

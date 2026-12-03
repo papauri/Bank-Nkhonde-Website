@@ -211,6 +211,50 @@ if (!function_exists('platform_set_subscription')) {
     }
 }
 
+if (!function_exists('platform_verify_user')) {
+    /**
+     * POST ?action=platform.verifyUser  body {email} or {uid}
+     * Lockout guard (EMAIL_PLAN correction 2): the platform admin marks a
+     * user's email as confirmed when the confirmation mail cannot reach them.
+     * Any outstanding confirmation link is cleared.
+     */
+    function platform_verify_user(): void
+    {
+        require_platform_admin();
+
+        $body = read_json_body();
+        $uid = trim((string) ($body['uid'] ?? ''));
+        $email = strtolower(trim((string) ($body['email'] ?? '')));
+        if ($uid === '' && $email === '') {
+            json_error('email or uid is required.', 422);
+        }
+
+        $pdo = getDbConnection();
+        $stmt = $uid !== ''
+            ? $pdo->prepare('SELECT uid, email, emailVerified FROM users WHERE uid = :k LIMIT 1')
+            : $pdo->prepare('SELECT uid, email, emailVerified FROM users WHERE email = :k LIMIT 1');
+        $stmt->execute([':k' => $uid !== '' ? $uid : $email]);
+        $row = $stmt->fetch();
+        $stmt->closeCursor();
+
+        if ($row === false) {
+            json_error('User not found.', 404);
+        }
+
+        $pdo->prepare(
+            'UPDATE users SET emailVerified = 1, emailVerifyTokenHash = NULL, emailVerifyExpiresAt = NULL, '
+            . 'updatedAt = NOW() WHERE uid = :uid'
+        )->execute([':uid' => $row['uid']]);
+
+        json_response([
+            'uid' => $row['uid'],
+            'email' => $row['email'],
+            'emailVerified' => true,
+            'wasVerified' => (int) $row['emailVerified'] === 1,
+        ]);
+    }
+}
+
 if (!function_exists('platform_licence_status')) {
     /**
      * The app's licence status (LAUNCH_PLAN P4-2). bn_licence_status() returns only whitelisted fields: never the

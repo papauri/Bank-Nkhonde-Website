@@ -292,11 +292,18 @@ if (!function_exists('change_password')) {
             json_error('Your current password is incorrect.', 403);
         }
 
-        $pdo->prepare('UPDATE users SET passwordHash = :hash, updatedAt = NOW() WHERE uid = :uid')
+        // passwordChangedAt ends every OTHER session (correction 7); this one is
+        // re-stamped below so the user who changed it stays signed in.
+        $pdo->prepare('UPDATE users SET passwordHash = :hash, passwordChangedAt = NOW(), updatedAt = NOW() WHERE uid = :uid')
             ->execute([
                 ':hash' => hash_password($newPassword),
                 ':uid' => (string) $user['uid'],
             ]);
+
+        if (session_status() === PHP_SESSION_ACTIVE) {
+            session_regenerate_id(true);
+        }
+        $_SESSION['authAt'] = bn_auth_now($pdo);
 
         json_response(['success' => true]);
     }

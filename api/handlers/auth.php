@@ -8,7 +8,9 @@
 require_once __DIR__ . '/../lib/http.php';
 require_once __DIR__ . '/../lib/session.php';
 require_once __DIR__ . '/../lib/password.php';
+require_once __DIR__ . '/../lib/mailer.php';
 require_once __DIR__ . '/../../config/database.php';
+require_once __DIR__ . '/email_verify.php';
 
 if (!function_exists('register')) {
     function register(): void
@@ -33,9 +35,16 @@ if (!function_exists('register')) {
         $uid = bin2hex(random_bytes(16));
         $passwordHash = hash_password($password);
 
+        // EMAIL_PLAN T4: when mail is configured, a 24 h confirmation token
+        // (only its sha256 is stored) is issued with the account.
+        $mailConfigured = mail_is_configured();
+        $verifyToken = $mailConfigured ? bin2hex(random_bytes(32)) : null;
+
         $insert = $pdo->prepare(
-            'INSERT INTO users (uid, email, fullName, passwordHash, emailVerified, createdAt, updatedAt) '
-            . 'VALUES (:uid, :email, :fullName, :passwordHash, 0, NOW(), NOW())'
+            'INSERT INTO users (uid, email, fullName, passwordHash, emailVerified, '
+            . 'emailVerifyTokenHash, emailVerifyExpiresAt, emailVerifySentAt, createdAt, updatedAt) '
+            . 'VALUES (:uid, :email, :fullName, :passwordHash, 0, :tokenHash, '
+            . 'IF(:issued = 1, NOW() + INTERVAL 24 HOUR, NULL), IF(:issued2 = 1, NOW(), NULL), NOW(), NOW())'
         );
 
         // The UNIQUE index on users.email is the authority, not a prior SELECT —
@@ -46,6 +55,9 @@ if (!function_exists('register')) {
                 ':email' => $email,
                 ':fullName' => $fullName,
                 ':passwordHash' => $passwordHash,
+                ':tokenHash' => $verifyToken === null ? null : hash('sha256', $verifyToken),
+                ':issued' => $verifyToken === null ? 0 : 1,
+                ':issued2' => $verifyToken === null ? 0 : 1,
             ]);
         } catch (PDOException $e) {
             if ($e->errorInfo[1] === 1062) { // MySQL ER_DUP_ENTRY
@@ -54,11 +66,21 @@ if (!function_exists('register')) {
             throw $e;
         }
 
+        // The account exists: a mail failure is logged and never blocks the 201.
+        if ($verifyToken !== null) {
+            try {
+                email_verify_send($email, $fullName, $verifyToken);
+            } catch (Throwable $e) {
+                error_log('[register] verify mail failed: ' . $e->getMessage());
+            }
+        }
+
         json_response([
             'uid' => $uid,
             'email' => $email,
             'fullName' => $fullName,
             'emailVerified' => 0,
+            'emailVerificationRequired' => $mailConfigured,
         ], 201);
     }
 }
@@ -92,6 +114,8 @@ if (!function_exists('login')) {
         session_regenerate_id(true);
         $_SESSION['uid'] = $user['uid'];
         $_SESSION['email'] = $user['email'];
+        // Correction 7: current_user() refuses a session older than passwordChangedAt.
+        $_SESSION['authAt'] = bn_auth_now($pdo);
 
         json_response([
             'uid' => $user['uid'],
@@ -144,13 +168,17 @@ if (!function_exists('session_status_handler')) {
 
         $pdo = getDbConnection();
         $stmt = $pdo->prepare(
-            'SELECT fullName, profileImageUrl FROM users WHERE uid = :uid LIMIT 1'
+            'SELECT fullName, profileImageUrl, emailVerified FROM users WHERE uid = :uid LIMIT 1'
         );
         $stmt->execute([':uid' => $user['uid']]);
         $profile = $stmt->fetch();
 
         $user['fullName'] = $profile !== false ? $profile['fullName'] : null;
         $user['profileImageUrl'] = $profile !== false ? $profile['profileImageUrl'] : null;
+        // EMAIL_PLAN T4: required only when mail is configured and not yet confirmed.
+        $verified = $profile !== false && (int) $profile['emailVerified'] === 1;
+        $user['emailVerified'] = $verified;
+        $user['emailVerificationRequired'] = !$verified && mail_is_configured();
 
         json_response($user);
     }

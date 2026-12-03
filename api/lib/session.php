@@ -65,9 +65,26 @@ if (!function_exists('bn_request_is_write')) {
     }
 }
 
+if (!function_exists('bn_auth_now')) {
+    /**
+     * The database clock as a Unix time. Sessions stamp authAt with it so the
+     * comparison with users.passwordChangedAt (written with NOW()) uses ONE
+     * clock, whatever the skew between the PHP host and the DB host.
+     */
+    function bn_auth_now(PDO $pdo): int
+    {
+        return (int) $pdo->query('SELECT UNIX_TIMESTAMP()')->fetchColumn();
+    }
+}
+
 if (!function_exists('current_user')) {
     /**
      * The authenticated identity from the session, or null.
+     *
+     * A session that started before users.passwordChangedAt is refused
+     * (EMAIL_PLAN correction 7): a password reset or change, or proof of the
+     * email address, ends every earlier session. A session with no authAt
+     * predates the stamp and counts as older than any change.
      */
     function current_user(): ?array
     {
@@ -76,13 +93,23 @@ if (!function_exists('current_user')) {
         }
 
         $pdo = getDbConnection();
-        $stmt = $pdo->prepare('SELECT uid FROM users WHERE uid = :uid LIMIT 1');
+        $stmt = $pdo->prepare(
+            'SELECT uid, UNIX_TIMESTAMP(passwordChangedAt) AS pwChangedAt FROM users WHERE uid = :uid LIMIT 1'
+        );
         $stmt->execute([':uid' => $_SESSION['uid']]);
         $row = $stmt->fetch();
 
         if ($row === false) {
             session_unset();
             session_destroy();
+            return null;
+        }
+
+        if ($row['pwChangedAt'] !== null && (int) ($_SESSION['authAt'] ?? 0) < (int) $row['pwChangedAt']) {
+            $_SESSION = [];
+            if (session_status() === PHP_SESSION_ACTIVE) {
+                session_destroy();
+            }
             return null;
         }
 

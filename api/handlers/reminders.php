@@ -21,14 +21,16 @@
 require_once __DIR__ . '/../lib/http.php';
 require_once __DIR__ . '/../lib/session.php';
 require_once __DIR__ . '/../lib/mailer.php';
+require_once __DIR__ . '/../lib/email_template.php';
 require_once __DIR__ . '/../../config/database.php';
 
 const REMINDER_ADMIN_ROLES = ['admin', 'senior_admin', 'treasurer'];
 
-if (!function_exists('reminders_group_name')) {
-    function reminders_group_name(PDO $pdo, string $groupId): string
+if (!function_exists('reminders_group')) {
+    /** The group's name and logo path (logoUrl, '' when none) from one query. */
+    function reminders_group(PDO $pdo, string $groupId): array
     {
-        $stmt = $pdo->prepare('SELECT groupName FROM `groups` WHERE groupId = :groupId LIMIT 1');
+        $stmt = $pdo->prepare('SELECT groupName, logoUrl FROM `groups` WHERE groupId = :groupId LIMIT 1');
         $stmt->execute([':groupId' => $groupId]);
         $group = $stmt->fetch();
 
@@ -36,7 +38,10 @@ if (!function_exists('reminders_group_name')) {
             json_error('Group not found.', 404);
         }
 
-        return (string) $group['groupName'];
+        return [
+            'groupName' => (string) $group['groupName'],
+            'logoUrl' => (string) ($group['logoUrl'] ?? ''),
+        ];
     }
 }
 
@@ -112,7 +117,8 @@ if (!function_exists('send_reminders')) {
         }
 
         $pdo = getDbConnection();
-        $groupName = reminders_group_name($pdo, $groupId);
+        $group = reminders_group($pdo, $groupId);
+        $groupName = $group['groupName'];
 
         if ($recipientMode === 'specific') {
             $member = reminders_one_active_member($pdo, $groupId, $targetUid);
@@ -163,9 +169,6 @@ if (!function_exists('send_reminders')) {
         $emailed = 0;
         $emailFailed = 0;
 
-        $safeSubject = htmlspecialchars($subject, ENT_QUOTES, 'UTF-8');
-        $safeMessage = htmlspecialchars($message, ENT_QUOTES, 'UTF-8');
-
         foreach ($recipients as $recipient) {
             $toEmail = trim((string) ($recipient['email'] ?? ''));
             if ($toEmail === '') {
@@ -174,14 +177,18 @@ if (!function_exists('send_reminders')) {
             }
 
             $toName = trim((string) ($recipient['fullName'] ?? ''));
-            $safeName = htmlspecialchars($toName !== '' ? $toName : $toEmail, ENT_QUOTES, 'UTF-8');
-
-            $text = ($toName !== '' ? "Hello {$toName},\n\n" : '') . $message;
-            $html = '<p>' . ($toName !== '' ? "Hello {$safeName}," : '') . '</p>'
-                . '<p>' . nl2br($safeMessage) . '</p>';
 
             try {
-                send_mail($toEmail, $toName, $subject, $text, $html);
+                // Branded layout (EMAIL_PLAN T3): group name + logo; the template escapes.
+                $mail = bn_email_render([
+                    'heading' => $subject,
+                    'greetingName' => $toName,
+                    'paragraphs' => [$message],
+                    'groupName' => $groupName,
+                    'groupLogoUrl' => $group['logoUrl'],
+                    'footer' => 'You received this email because you are a member of ' . $groupName . ' on Bank Nkhonde.',
+                ]);
+                send_mail($toEmail, $toName, $subject, $mail['text'], $mail['html']);
                 $emailed++;
             } catch (Throwable $e) {
                 error_log('[reminders] send to ' . $recipient['uid'] . ' failed: ' . $e->getMessage());

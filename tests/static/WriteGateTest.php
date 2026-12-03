@@ -40,7 +40,7 @@ bn_test('write_gate_exempt_list_is_pinned', function () {
     // Adding to this list opens a write on a lapsed group: it must be a
     // deliberate, reviewed change (LAUNCH_PLAN P3-4 + D4).
     bn_assert_same([
-        'register', 'login', 'logout', 'password.reset.*', 'profile.*',
+        'register', 'login', 'logout', 'password.reset.*', 'email.verify.*', 'profile.*',
         'notifications.read', 'notifications.readAll', 'notifications.dismiss',
         'groups.create', 'platform.*', 'cycle.settle', 'lifecycle.exit', 'lifecycle.settle',
     ], BN_WRITE_GATE_EXEMPT, 'BN_WRITE_GATE_EXEMPT');
@@ -63,6 +63,8 @@ bn_test('write_gate_flag_matching', function () {
     bn_assert_same(false, bn_route_is_write('lifecycle.exit', 'POST'), 'lifecycle.exit (D4)');
     bn_assert_same(false, bn_route_is_write('profile.update', 'POST'), 'profile.* wildcard');
     bn_assert_same(false, bn_route_is_write('password.reset.perform', 'POST'), 'password.reset.* wildcard');
+    bn_assert_same(false, bn_route_is_write('email.verify.confirm', 'POST'), 'email.verify.* wildcard');
+    bn_assert_same(true, bn_route_is_write('email.verifyX', 'POST'), 'email.verify prefix needs the dot');
     bn_assert_same(false, bn_route_is_write('platform.setSubscription', 'POST'), 'platform.* wildcard');
     bn_assert_same(true, bn_route_is_write('payments.record', 'POST'), 'payments.record');
     bn_assert_same(true, bn_route_is_write('codes.redeem', 'POST'), 'codes.redeem');

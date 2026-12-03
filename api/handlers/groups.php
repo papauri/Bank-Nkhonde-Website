@@ -10,6 +10,7 @@ require_once __DIR__ . '/../lib/http.php';
 require_once __DIR__ . '/../lib/session.php';
 require_once __DIR__ . '/../lib/subscription.php';
 require_once __DIR__ . '/../lib/mailer.php';
+require_once __DIR__ . '/../lib/email_template.php';
 require_once __DIR__ . '/../../config/database.php';
 require_once __DIR__ . '/rules.php';
 
@@ -96,18 +97,19 @@ if (!function_exists('group_signup_notify_owner')) {
         $chairEmail = (string) ($userRow['email'] ?? '');
         $trialLine = $trialEndsAt === null ? 'no trial: existing chair' : $trialEndsAt;
 
-        $text = "A new group signed up on Bank Nkhonde.\n\n"
-            . 'Group: ' . $groupName . "\n"
-            . 'Chair: ' . $chairName . ' <' . $chairEmail . ">\n"
-            . 'Trial ends: ' . $trialLine . "\n";
+        // Branded layout (EMAIL_PLAN T3); create_group calls this inside its try block.
+        $mail = bn_email_render([
+            'heading' => 'New group signup',
+            'paragraphs' => [
+                'A new group signed up on Bank Nkhonde.',
+                'Group: ' . $groupName . "\n"
+                    . 'Chair: ' . $chairName . ' <' . $chairEmail . ">\n"
+                    . 'Trial ends: ' . $trialLine,
+            ],
+            'footer' => 'You received this email because you are the Bank Nkhonde platform owner.',
+        ]);
 
-        $h = static fn (string $v): string => htmlspecialchars($v, ENT_QUOTES, 'UTF-8');
-        $html = '<p>A new group signed up on Bank Nkhonde.</p>'
-            . '<p>Group: ' . $h($groupName) . '<br>'
-            . 'Chair: ' . $h($chairName) . ' &lt;' . $h($chairEmail) . '&gt;<br>'
-            . 'Trial ends: ' . $h($trialLine) . '</p>';
-
-        send_mail($to, '', 'New group signup: ' . $groupName, $text, $html);
+        send_mail($to, '', 'New group signup: ' . $groupName, $mail['text'], $mail['html']);
     }
 }
 
@@ -130,12 +132,19 @@ if (!function_exists('create_group')) {
 
         // Look up the caller's profile for the denormalised member fields —
         // never trust client-supplied fullName/email for this insert.
-        $userStmt = $pdo->prepare('SELECT email, fullName FROM users WHERE uid = :uid LIMIT 1');
+        $userStmt = $pdo->prepare('SELECT email, fullName, emailVerified FROM users WHERE uid = :uid LIMIT 1');
         $userStmt->execute([':uid' => $user['uid']]);
         $userRow = $userStmt->fetch();
 
         if ($userRow === false) {
             json_error('User profile not found.', 404);
+        }
+
+        // EMAIL_PLAN T5: the one hard email gate, before the D5 trial logic.
+        // Only when mail is configured, so a server without SMTP never locks
+        // anyone out of creating a group.
+        if (mail_is_configured() && (int) $userRow['emailVerified'] !== 1) {
+            json_error('Confirm your email address before creating a group.', 403);
         }
 
         $groupId = bin2hex(random_bytes(16));

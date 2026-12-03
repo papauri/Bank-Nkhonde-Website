@@ -14,6 +14,7 @@ require_once __DIR__ . '/lib/http.php';
 require_once __DIR__ . '/lib/session.php';
 require_once __DIR__ . '/lib/password.php';
 require_once __DIR__ . '/lib/email_template.php';
+require_once __DIR__ . '/handlers/email_verify.php';
 require_once __DIR__ . '/handlers/auth.php';
 // files.php (which loads uploads.php) must come before handlers that
 // validate upload URLs (groups.php, profile.php) — upload_web_url() is
@@ -52,6 +53,10 @@ const ROUTES = [
 
     'password.reset.request' => ['POST', 'request_password_reset'],
     'password.reset.perform' => ['POST', 'perform_password_reset'],
+
+    // Email confirmation (EMAIL_PLAN T4). confirm needs no session; resend is require_auth.
+    'email.verify.confirm' => ['POST', 'email_verify_confirm'],
+    'email.verify.resend'  => ['POST', 'email_verify_resend'],
 
     'groups.mine'   => ['GET', 'list_my_groups'],
     'groups.get'    => ['GET', 'get_group'],
@@ -141,6 +146,9 @@ const ROUTES = [
     'invitations.create'  => ['POST', 'create_invitation'],
     'invitations.list'    => ['GET', 'list_invitations'],
     'invitations.respond' => ['POST', 'respond_invitation'],
+    // EMAIL_PLAN T7: preview needs no session; accept may create the account.
+    'invitations.preview' => ['GET', 'preview_invitation'],
+    'invitations.accept'  => ['POST', 'accept_invitation'],
 
     'codes.create' => ['POST', 'create_invitation_code'],
     'codes.list'   => ['GET', 'list_invitation_codes'],
@@ -157,6 +165,7 @@ const ROUTES = [
     'platform.groups'          => ['GET', 'platform_list_groups'],
     'platform.setSubscription' => ['POST', 'platform_set_subscription'],
     'platform.licence'         => ['GET', 'platform_licence_status'],
+    'platform.verifyUser'      => ['POST', 'platform_verify_user'],
 ];
 
 /**
@@ -164,7 +173,7 @@ const ROUTES = [
  * subscription, LAUNCH_PLAN P3-4 and decision D4). A trailing '.*' matches
  * every action under that prefix. Everything else that is POST is a write and
  * is refused by require_role() with 402 on a read-only group.
- *   - account actions that are not group data;
+ *   - account actions that are not group data (incl. email.verify.*);
  *   - groups.create (a new group starts its own trial);
  *   - platform.* (the platform admin re-opens groups);
  *   - D4: settling money owed to people is never trapped by a lapse.
@@ -174,6 +183,7 @@ const BN_WRITE_GATE_EXEMPT = [
     'login',
     'logout',
     'password.reset.*',
+    'email.verify.*',
     'profile.*',
     'notifications.read',
     'notifications.readAll',

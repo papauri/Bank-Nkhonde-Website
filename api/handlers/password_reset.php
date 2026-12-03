@@ -20,6 +20,7 @@
 require_once __DIR__ . '/../lib/http.php';
 require_once __DIR__ . '/../lib/password.php';
 require_once __DIR__ . '/../lib/mailer.php';
+require_once __DIR__ . '/../lib/email_template.php';
 require_once __DIR__ . '/../../config/database.php';
 
 if (!function_exists('password_reset_generic_ok')) {
@@ -126,24 +127,24 @@ if (!function_exists('request_password_reset')) {
         }
 
         // Recipient is the STORED address, never the request body.
-        $link = password_reset_base_url() . '/reset_password.html?token=' . $token;
         $name = (string) $user['fullName'];
         $subject = 'Reset your Bank Nkhonde password';
-        $text = "Hello {$name},\n\n"
-            . "We received a request to reset your Bank Nkhonde password.\n"
-            . "Open this link to choose a new password (it expires in 1 hour):\n\n"
-            . "{$link}\n\n"
-            . "If you did not request this, you can ignore this email — your password will not change.";
-        $safeName = htmlspecialchars($name, ENT_QUOTES, 'UTF-8');
-        $safeLink = htmlspecialchars($link, ENT_QUOTES, 'UTF-8');
-        $html = "<p>Hello {$safeName},</p>"
-            . '<p>We received a request to reset your Bank Nkhonde password. '
-            . 'Click the link below to choose a new password (it expires in 1 hour):</p>'
-            . "<p><a href=\"{$safeLink}\">Reset my password</a></p>"
-            . '<p>If you did not request this, you can ignore this email — your password will not change.</p>';
 
         try {
-            send_mail((string) $user['email'], $name, $subject, $text, $html);
+            // Built inside the try: a missing APP_BASE_URL or a non-http(s) link
+            // throws, and that must still end in the generic response.
+            $link = password_reset_base_url() . '/pages/reset_password.html?token=' . $token;
+            $mail = bn_email_render([
+                'heading' => 'Reset your password',
+                'greetingName' => $name,
+                'paragraphs' => [
+                    'We received a request to reset your Bank Nkhonde password.',
+                    'Use the button below to choose a new password. The link expires in 1 hour.',
+                    'If you did not request this, you can ignore this email. Your password will not change.',
+                ],
+                'button' => ['label' => 'Reset my password', 'url' => $link],
+            ]);
+            send_mail((string) $user['email'], $name, $subject, $mail['text'], $mail['html']);
         } catch (Throwable $e) {
             // An SMTP failure must not reveal that the address exists — log, return generic.
             error_log('[password_reset] send failed: ' . $e->getMessage());
@@ -206,8 +207,10 @@ if (!function_exists('perform_password_reset')) {
             }
 
             // Argon2id via the existing helper — never reimplement hashing.
+            // passwordChangedAt ends every session opened before this moment
+            // (current_user() compares it with the session's authAt).
             $pdo->prepare(
-                'UPDATE users SET passwordHash = :hash, updatedAt = NOW() WHERE uid = :uid'
+                'UPDATE users SET passwordHash = :hash, passwordChangedAt = NOW(), updatedAt = NOW() WHERE uid = :uid'
             )->execute([
                 ':hash' => hash_password($password),
                 ':uid' => $uid,
