@@ -1,6 +1,6 @@
 # STATUS: Bank Nkhonde Website
 
-**Read this first.** Any agent should be able to continue from this file alone. Last updated: **2026-12-03**.
+**Read this first.** Any agent should be able to continue from this file alone. Last updated: **2026-12-03 (end of session 1)**.
 
 ## What this is
 - A web platform for Malawian village-banking groups (bank nkhonde / savings clubs). It covers groups, members, seed
@@ -113,15 +113,25 @@ Plan detail and progress live in `.claude/LAUNCH_PLAN.md` (created by the planne
   - Plan: .claude/SHEETS_PLAN.md (planner running): .xlsx exports (dependency-free writer), filtered accounting
     downloads (members only their own rows), and an admin Sheet view (contributions grid + member contacts) with
     review-before-save, server validation per row, idempotency and an audit row.
-- RUNNING:
-  - penalty-config validation (the browser pass found a Money Masters wizard group whose dashboard returned 501:
-    contribution penalty on with no amount). Presets now set the contribution penalty off (uncommitted
-    rule_presets.js + registration_sql.js tag).
-  - SHEETS_PLAN planner.
-- QUEUE:
-  1. Commit the penalty validation.
-  2. Spec-check, then build SHEETS_PLAN.
-  3. Docs (STATUS, README, PROJECT.md map card, CLAUDE.md stale notes, MSP/STATUS.md row).
+- Penalty-config guard committed (95b3283): rules.update refuses an enabled penalty with no price; new groups
+  start with penalties off; the wizard boxes start unticked. 176 passed, 0 failed, 0 skipped.
+- Plan for the owner's spreadsheet/export request committed: .claude/SHEETS_PLAN.md (139d7bf). NOT started.
+- **NEXT SESSION (start here):** build .claude/SHEETS_PLAN.md. Its W1 gate (the penalty work) is done.
+  1. spec-check tasks 1, 4, 6 (record_payment split into payment_record_core, the bulk save, the export scoping)
+  2. W1-W6 builds with reviewer-critical on each money/access task
+  3. browser pass (extend tests/browser/full_pass.mjs: grid keyboard/paste/review/save, the .xlsx download)
+  4. docs: STATUS, README, .claude/PROJECT.md (map-check lists new files), CLAUDE.md stale notes (no test
+     framework, _new twins), MSP/STATUS.md row
+  Working tree is clean at 95b3283.
+- How to test:
+  - `php tests/run.php`: all suites; the test DB only (guarded); one DB run at a time (file lock)
+  - `node tests/browser/full_pass.mjs`: 34 headless steps on the mail sink; self-cleans
+  - `php tests/render_emails.php && node tests/browser/email_shots.mjs`: email screenshots
+  - `php tests/send_sample_emails.php <address> --yes-send-real-mail`: real samples to the owner only
+  - NEVER start a plain php -S and trigger mail: .env has real SMTP. Use
+    `php -d auto_prepend_file=<abs>/tests/browser/mail_sink.php -S ...`
+- Launch (owner deploys): database/README.md (fresh prod DB from schema.sql; re-run `php tools/dump_schema.php` if any
+  DDL is added later).
 - LATER list: bottom of `.claude/LAUNCH_PLAN.md`.
 
 ## Key files
