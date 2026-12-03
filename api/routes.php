@@ -169,6 +169,8 @@ const ROUTES = [
     'exports.members'  => ['GET', 'export_members'],
     'exports.report'   => ['GET', 'export_report'],
     'exports.statement' => ['GET', 'export_statement'],
+    'exports.workbook' => ['GET', 'export_workbook'],
+    'exports.preview'  => ['GET', 'export_preview'],
 
     // Platform admin (users.isPlatformAdmin, re-read on every call).
     'platform.groups'          => ['GET', 'platform_list_groups'],
