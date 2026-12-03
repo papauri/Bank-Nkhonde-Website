@@ -48,6 +48,7 @@
 
 import {apiGet, requireSession, listMyGroups, ApiError, redirectToLogin, downloadExport} from "./api.js";
 import { formatCurrency } from "./utils_financial.js";
+import { mountAccountingDownload } from "./accounting_download.js";
 
 const REPORT_ADMIN_ROLES = ["admin", "senior_admin", "treasurer"];
 const SETTLED_STATUSES = ["approved", "completed"];
@@ -123,6 +124,9 @@ function setupEventListeners() {
     if (currentGroupId) {
       sessionStorage.setItem("selectedGroupId", currentGroupId);
       await loadReportData();
+    } else {
+      const acctBody = document.getElementById("accountingDownloadBody");
+      if (acctBody && acctBody.__acctPanel) acctBody.__acctPanel.update({groupId: ""});
     }
   });
 
@@ -223,6 +227,7 @@ async function loadReportData() {
   showSpinner(true);
   try {
     await loadMembers();
+    mountAccountingPanel();
     await loadPayments();
     await loadLoans();
     await loadLiveObligations();
@@ -237,6 +242,16 @@ async function loadReportData() {
   } finally {
     showSpinner(false);
   }
+}
+
+/**
+ * Mount or re-point the "Accounting download" panel at the selected group and
+ * its member list (admin view: member select shown, the server scopes it).
+ */
+function mountAccountingPanel() {
+  const body = document.getElementById("accountingDownloadBody");
+  if (!body) return;
+  mountAccountingDownload(body, {groupId: currentGroupId || "", isAdmin: true, members});
 }
 
 async function loadMembers() {

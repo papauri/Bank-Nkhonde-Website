@@ -55,6 +55,7 @@ import {apiGet, requireSession, listMyGroups, ApiError, redirectToLogin, logout,
 import { formatCurrency } from "./utils_financial.js";
 import { emptyState as uiEmptyState } from "./ui.js";
 import { attachCardInfo, infoContent } from "./card_info.js";
+import { mountAccountingDownload } from "./accounting_download.js";
 
 /**
  * Loan statuses where the loan was actually ISSUED (money left the box).
@@ -130,6 +131,8 @@ function setupEventListeners() {
         activity.appendChild(emptyState("📊", "Select a group to view recent activity"));
       }
       clearStatementSections();
+      const acctBody = document.getElementById("accountingDownloadBody");
+      if (acctBody && acctBody.__acctPanel) acctBody.__acctPanel.update({groupId: ""});
     }
   });
 
@@ -192,6 +195,7 @@ async function loadUserGroups() {
 // selected group, then renders every stat block the real markup exposes.
 async function loadGroupData() {
   if (!currentGroupId) return;
+  mountAccountingPanel(currentGroupId);
   await loadContributions();
   await loadLoans();
   /* Called AGAIN after loadLoans(). loadContributions() runs first and fills
@@ -201,6 +205,19 @@ async function loadGroupData() {
   renderWhenDetails();
   await loadAccountStatement();
   await loadGroupStats();
+}
+
+/**
+ * Mount or re-point the "Accounting download" panel at a group ("" = none).
+ * Member view: no member select; always the caller's OWN records (selfUid), even for a group admin.
+ * @param {string} groupId
+ */
+function mountAccountingPanel(groupId) {
+  const body = document.getElementById("accountingDownloadBody");
+  if (!body) return;
+  const selfUid = currentUser && currentUser.uid;
+  if (!selfUid) return; // no signed-in user: do not mount a panel that could drift to group scope
+  mountAccountingDownload(body, {groupId, isAdmin: false, selfUid});
 }
 
 // ── Group stats (group-wide, member-gated to caller's own group) ───────────
