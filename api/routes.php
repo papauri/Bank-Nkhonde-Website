@@ -108,6 +108,8 @@ const ROUTES = [
 
     // Admin Sheet view (SHEETS_PLAN task 5): the contributions grid; admin roles only.
     'sheet.contributions' => ['GET', 'sheet_contributions'],
+    // Task 6: bulk contribution save (validate|save), all-or-nothing, idempotent, audited.
+    'sheet.saveContributions' => ['POST', 'sheet_save_contributions'],
 
     'statement.get' => ['GET', 'get_statement'],
 

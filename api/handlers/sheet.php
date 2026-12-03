@@ -332,3 +332,414 @@ if (!function_exists('sheet_contributions')) {
         json_response($grid);
     }
 }
+
+// Bulk contribution save (SHEETS_PLAN task 6).
+const SHEET_SAVE_MAX_CHANGES = 200;
+// payments.notes is TEXT (database/schema.sql:286): 65,535 bytes.
+const SHEET_SAVE_NOTES_MAX_BYTES = 65535;
+const SHEET_SAVE_ACTION = 'sheet.saveContributions';
+const SHEET_JSON_FLAGS = JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE;
+
+if (!function_exists('sheet_save_amount_minor')) {
+    /**
+     * The amount in minor units, or null when it does not parse. Never throws:
+     * an unparseable amount is left to payment_record_core, whose refusal
+     * text is the one a hand entry gets.
+     */
+    function sheet_save_amount_minor($value): ?int
+    {
+        try {
+            return money_to_minor(payment_money_input_to_string_or_refuse($value));
+        } catch (BnRefusal $e) {
+            return null;
+        } catch (InvalidArgumentException $e) {
+            return null;
+        }
+    }
+}
+
+if (!function_exists('sheet_save_contributions_in_tx')) {
+    /**
+     * Steps 5-9 of a bulk save, inside the handler's open transaction. Never
+     * begins, commits or rolls back; the handler does that from the result.
+     *
+     * @param array $changes normalised: uid, paymentType, year, month|null, amount (raw)
+     * @return array{code: int, body: array, commit: bool, logId: ?string}
+     * @throws BnRefusal for a whole-batch refusal (404 group, 409 key reuse)
+     */
+    function sheet_save_contributions_in_tx(
+        PDO $pdo,
+        array $caller,
+        string $groupId,
+        string $mode,
+        string $key,
+        string $method,
+        ?string $notes,
+        int $year,
+        array $changes
+    ): array {
+        // 5. Lock the group FIRST: bulk saves (and hand entries, which lock the
+        //    same row in payment_record_core) on one group serialise here.
+        $stmt = $pdo->prepare('SELECT groupId, groupName FROM `groups` WHERE groupId = :groupId FOR UPDATE');
+        $stmt->execute([':groupId' => $groupId]);
+        $group = $stmt->fetch();
+        if ($group === false) {
+            throw new BnRefusal('Group not found.', 404);
+        }
+
+        // 6. Save mode: the audit row first. Its primary key is the idempotency
+        //    key, so a replay collides here (SC6, D8).
+        $logId = null;
+        if ($mode === 'save') {
+            $canonical = [];
+            foreach ($changes as $ch) {
+                $minor = sheet_save_amount_minor($ch['amount']);
+                $canonical[] = [
+                    'uid' => $ch['uid'],
+                    'paymentType' => $ch['paymentType'],
+                    'year' => $ch['year'],
+                    'month' => $ch['month'],
+                    'amount' => $minor !== null ? money_from_minor($minor)
+                        : (is_string($ch['amount']) ? $ch['amount'] : json_encode($ch['amount'], SHEET_JSON_FLAGS)),
+                ];
+            }
+            usort($canonical, static function (array $a, array $b): int {
+                return strcmp(
+                    implode('|', [$a['uid'], $a['paymentType'], $a['year'], (string) $a['month']]),
+                    implode('|', [$b['uid'], $b['paymentType'], $b['year'], (string) $b['month']])
+                );
+            });
+            $payloadHash = hash('sha256', json_encode(
+                ['paymentMethod' => $method, 'notes' => $notes, 'changes' => $canonical],
+                SHEET_JSON_FLAGS
+            ));
+            $logId = 'sheet:' . hash('sha256', implode('|', [SHEET_SAVE_ACTION, $groupId, (string) $caller['uid'], $key]));
+
+            $stmt = $pdo->prepare('SELECT fullName FROM users WHERE uid = :uid LIMIT 1');
+            $stmt->execute([':uid' => (string) $caller['uid']]);
+            $performedByName = (string) ($stmt->fetchColumn() ?: '');
+
+            $insert = $pdo->prepare(
+                'INSERT INTO audit_logs (logId, action, entityType, entityId, performedBy, performedByName, '
+                . 'performedByRole, groupId, groupName, changesBeforeJson, changesAfterJson, ipAddress, '
+                . 'userAgent, timestamp) VALUES (:logId, :action, :entityType, :entityId, :performedBy, '
+                . ':performedByName, :performedByRole, :groupId, :groupName, :before, NULL, :ip, :ua, NOW())'
+            );
+            try {
+                $insert->execute([
+                    ':logId' => $logId,
+                    ':action' => SHEET_SAVE_ACTION,
+                    ':entityType' => 'group',
+                    ':entityId' => $groupId,
+                    ':performedBy' => (string) $caller['uid'],
+                    ':performedByName' => $performedByName,
+                    ':performedByRole' => (string) $caller['role'],
+                    ':groupId' => $groupId,
+                    ':groupName' => (string) $group['groupName'],
+                    ':before' => json_encode([
+                        'payloadHash' => $payloadHash,
+                        'year' => $year,
+                        'paymentMethod' => $method,
+                        'changeCount' => count($changes),
+                    ], SHEET_JSON_FLAGS),
+                    ':ip' => isset($_SERVER['REMOTE_ADDR']) ? substr((string) $_SERVER['REMOTE_ADDR'], 0, 45) : null,
+                    ':ua' => isset($_SERVER['HTTP_USER_AGENT']) ? (string) $_SERVER['HTTP_USER_AGENT'] : null,
+                ]);
+            } catch (PDOException $e) {
+                if (($e->errorInfo[1] ?? null) !== 1062) {
+                    throw $e;
+                }
+                // A replay. Only an exact replay gets the stored result.
+                $stmt = $pdo->prepare(
+                    'SELECT changesBeforeJson, changesAfterJson FROM audit_logs WHERE logId = :logId LIMIT 1'
+                );
+                $stmt->execute([':logId' => $logId]);
+                $stored = $stmt->fetch();
+                $before = $stored === false ? null : json_decode((string) $stored['changesBeforeJson'], true);
+                if (!is_array($before) || !hash_equals((string) ($before['payloadHash'] ?? ''), $payloadHash)) {
+                    throw new BnRefusal('This save key was already used for different changes.', 409);
+                }
+                $after = json_decode((string) $stored['changesAfterJson'], true);
+                if (!is_array($after)) {
+                    throw new RuntimeException('Stored sheet save result is unreadable.');
+                }
+                $after['replayed'] = true;
+                return ['code' => 200, 'body' => $after, 'commit' => false, 'logId' => null];
+            }
+        }
+
+        // 7. The scope gate: ONE grid for the batch's year, built inside this
+        //    transaction before any row is written. Each cell is changed at
+        //    most once per batch, so the pre-batch view is the right one.
+        $grid = sheet_contribution_grid($pdo, $groupId, $year);
+        $gridRows = [];
+        foreach ($grid['rows'] as $row) {
+            $gridRows[$row['uid']] = $row;
+        }
+
+        $rows = [];
+        $okCount = 0;
+        $refusedCount = 0;
+        $addingMinor = 0;
+        foreach ($changes as $ch) {
+            $out = [
+                'uid' => $ch['uid'],
+                'paymentType' => $ch['paymentType'],
+                'year' => $ch['year'],
+                'month' => $ch['month'],
+            ];
+            try {
+                $gridRow = $gridRows[$ch['uid']] ?? null;
+                if ($gridRow === null) {
+                    throw new BnRefusal('That member is not in this group.', 404);
+                }
+                $cell = $gridRow['cells'][$ch['paymentType'] === 'monthly_contribution' ? $ch['month'] : $ch['paymentType']];
+                if (!$cell['editable']) {
+                    throw new BnRefusal(SHEET_LOCK_REASONS[$cell['lockReason']], 409);
+                }
+
+                // The client always sends a string (D12): a JSON number could be
+                // a float that the core would silently round to 2 dp.
+                if (!is_string($ch['amount'])) {
+                    throw new BnRefusal('amount must be a string like 1000.00', 422);
+                }
+
+                // 8. The all-years cap. The core only caps this year's row; the
+                //    grid's seed `verified` is every year's approved seed money.
+                $amountMinor = sheet_save_amount_minor($ch['amount']);
+                if ($amountMinor !== null && $amountMinor > 0) {
+                    $remainingMinor = max(
+                        0,
+                        money_to_minor($cell['due']) - money_to_minor($cell['verified']) - money_to_minor($cell['pending'])
+                    );
+                    if ($amountMinor > $remainingMinor) {
+                        throw new BnRefusal(
+                            'Payment exceeds the amount due. Outstanding on this obligation: '
+                            . money_from_minor($remainingMinor) . '.',
+                            422
+                        );
+                    }
+                }
+
+                // 9. The one money path. targetUid always (recordedManually
+                //    follows SC7); the advance flag only for a month not yet
+                //    started (SC8; the core re-derives it from the due date).
+                $input = [
+                    'paymentType' => $ch['paymentType'],
+                    'paymentMethod' => $method,
+                    'year' => $ch['year'],
+                    'amount' => $ch['amount'],
+                    'targetUid' => $ch['uid'],
+                    'notes' => $notes,
+                ];
+                if ($ch['month'] !== null) {
+                    $input['month'] = $ch['month'];
+                }
+                if (!empty($cell['advance'])) {
+                    $input['isAdvancedPayment'] = true;
+                }
+                $result = payment_record_core($pdo, $caller, $groupId, $input);
+
+                $okCount++;
+                $addingMinor += money_to_minor($result['effect']['adding']);
+                $out['status'] = 'ok';
+                $out['reason'] = null;
+                $out['effect'] = [
+                    'verified' => $result['effect']['verifiedBefore'],
+                    'adding' => $result['effect']['adding'],
+                    'newPendingTotal' => $result['effect']['newPendingTotal'],
+                    'due' => $result['effect']['due'],
+                ];
+                // Seed money is owed once across ALL years: the core's figures
+                // are this year's row only, so show the grid's all-years
+                // position (the same one the cap above used).
+                if ($ch['paymentType'] === 'seed_money') {
+                    $out['effect']['verified'] = $cell['verified'];
+                    $out['effect']['newPendingTotal'] = money_from_minor(
+                        money_to_minor($cell['verified']) + money_to_minor($cell['pending'])
+                        + money_to_minor($result['effect']['adding'])
+                    );
+                    $out['effect']['due'] = $cell['due'];
+                }
+            } catch (BnRefusal $e) {
+                $refusedCount++;
+                $out['status'] = 'refused';
+                $out['reason'] = $e->publicMessage;
+                $out['effect'] = null;
+            }
+            $rows[] = $out;
+        }
+
+        $commit = $mode === 'save' && $refusedCount === 0;
+        foreach ($rows as &$r) {
+            if ($r['status'] === 'ok' && $commit) {
+                $r['status'] = 'saved';
+            }
+            $r['result'] = $r['status'] === 'refused' ? 'refused: ' . $r['reason'] : $r['status'];
+        }
+        unset($r);
+
+        $body = [
+            'saved' => $commit,
+            'replayed' => false,
+            'mode' => $mode,
+            'groupId' => $groupId,
+            'year' => $year,
+            'paymentMethod' => $method,
+            'rows' => $rows,
+            'totals' => [
+                'count' => count($rows),
+                'ok' => $okCount,
+                'refused' => $refusedCount,
+                'adding' => money_from_minor($addingMinor),
+            ],
+        ];
+
+        if ($commit) {
+            $stmt = $pdo->prepare('UPDATE audit_logs SET changesAfterJson = :after WHERE logId = :logId');
+            $stmt->execute([':after' => json_encode($body, SHEET_JSON_FLAGS), ':logId' => $logId]);
+        }
+
+        return ['code' => $commit ? 201 : 200, 'body' => $body, 'commit' => $commit, 'logId' => $logId];
+    }
+}
+
+if (!function_exists('sheet_save_contributions')) {
+    /**
+     * POST sheet.saveContributions — record several contribution payments at
+     * once (SHEETS_PLAN task 6, D2/D3/D5/D7/D8).
+     *
+     * Body: {groupId, mode: validate|save, idempotencyKey (UUID), paymentMethod,
+     * notes?, changes[{uid, paymentType, year, month, amount}]}.
+     *
+     * Every row goes through payment_record_core, so each is a PENDING claim
+     * that ADDS to the cell (D2, D3). All-or-nothing: validate, or any refused
+     * row, rolls the whole batch back (no audit row either, so a retry with
+     * the same key works). A save commits every row plus one audit row whose
+     * key makes a retry return the stored result (replayed:true).
+     * A PDOException is a 500 for the whole batch, never a row reason.
+     *
+     * Codes: 201 a committed save; 200 validate, a refused batch (saved:false)
+     * and a replay; 409 a key reused for different changes; 422 shape.
+     */
+    function sheet_save_contributions(): void
+    {
+        $body = read_json_body();
+
+        // 1. Shape.
+        $groupId = $body['groupId'] ?? '';
+        if (!is_string($groupId) || $groupId === '') {
+            json_error('groupId is required.', 422);
+        }
+        $mode = $body['mode'] ?? '';
+        if (!in_array($mode, ['validate', 'save'], true)) {
+            json_error('mode must be validate or save.', 422);
+        }
+        $key = $body['idempotencyKey'] ?? '';
+        if (!is_string($key)
+            || preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i', $key) !== 1) {
+            json_error('idempotencyKey must be a UUID.', 422);
+        }
+        $key = strtolower($key);
+        $method = $body['paymentMethod'] ?? '';
+        if (!in_array($method, PAYMENT_METHODS, true)) {
+            json_error('paymentMethod must be one of: cash, bank_transfer, mobile_money.', 422);
+        }
+        $notes = $body['notes'] ?? null;
+        if ($notes !== null && !is_string($notes)) {
+            json_error('notes must be text.', 422);
+        }
+        $notes = $notes !== null && trim($notes) !== '' ? trim($notes) : null;
+        $rawChanges = $body['changes'] ?? null;
+        if (!is_array($rawChanges) || !array_is_list($rawChanges)) {
+            json_error('changes must be a list.', 422);
+        }
+        // The size limit BEFORE walking the entries (no unbounded work).
+        if (count($rawChanges) < 1 || count($rawChanges) > SHEET_SAVE_MAX_CHANGES) {
+            json_error('A save takes between 1 and ' . SHEET_SAVE_MAX_CHANGES . ' changes.', 422);
+        }
+        $changes = [];
+        foreach ($rawChanges as $i => $ch) {
+            $n = $i + 1;
+            if (!is_array($ch)) {
+                json_error("Change {$n}: must be an object.", 422);
+            }
+            $uid = $ch['uid'] ?? '';
+            if (!is_string($uid) || trim($uid) === '') {
+                json_error("Change {$n}: uid is required.", 422);
+            }
+            $type = $ch['paymentType'] ?? '';
+            if (!in_array($type, PAYMENT_TYPES, true)) {
+                json_error("Change {$n}: paymentType must be one of: seed_money, monthly_contribution, service_fee.", 422);
+            }
+            $month = null;
+            if ($type === 'monthly_contribution') {
+                $month = $ch['month'] ?? '';
+                if (!in_array($month, PAYMENT_MONTHS, true)) {
+                    json_error("Change {$n}: month is required for a monthly contribution and must be a calendar month.", 422);
+                }
+            }
+            $rawYear = $ch['year'] ?? null;
+            if (!(is_int($rawYear) || (is_string($rawYear) && preg_match('/^\d{4}$/', $rawYear) === 1))
+                || (int) $rawYear < 2000 || (int) $rawYear > 2100) {
+                json_error("Change {$n}: year is not a valid year.", 422);
+            }
+            if (!array_key_exists('amount', $ch)) {
+                json_error("Change {$n}: amount is required.", 422);
+            }
+            $changes[] = [
+                'uid' => trim($uid),
+                'paymentType' => $type,
+                'year' => (int) $rawYear,
+                'month' => $month,
+                'amount' => $ch['amount'],
+            ];
+        }
+
+        // 2. The gate (403 / 402 lapsed group, as every POST write).
+        $caller = require_role($groupId, PAYMENT_ADMIN_ROLES);
+
+        // 3. Batch rules (the 1-200 count is checked in step 1).
+        $seen = [];
+        $year = $changes[0]['year'];
+        foreach ($changes as $i => $ch) {
+            if ($ch['year'] !== $year) {
+                json_error('All changes in one save must be for the same year.', 422);
+            }
+            $cellKey = implode('|', [$ch['uid'], $ch['paymentType'], $ch['year'], (string) $ch['month']]);
+            if (isset($seen[$cellKey])) {
+                json_error('Change ' . ($i + 1) . ': the same cell is changed twice in one save.', 422);
+            }
+            $seen[$cellKey] = true;
+        }
+        if ($notes !== null && strlen($notes) > SHEET_SAVE_NOTES_MAX_BYTES) {
+            json_error('notes is too long.', 422);
+        }
+
+        // 4. One transaction for the batch.
+        $pdo = getDbConnection();
+        $pdo->beginTransaction();
+        try {
+            $outcome = sheet_save_contributions_in_tx(
+                $pdo, $caller, $groupId, $mode, $key, $method, $notes, $year, $changes
+            );
+            if ($outcome['commit']) {
+                $pdo->commit();
+            } else {
+                $pdo->rollBack();
+            }
+        } catch (BnRefusal $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            json_error($e->publicMessage, $e->httpCode);
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
+
+        json_response($outcome['body'], $outcome['code']);
+    }
+}
