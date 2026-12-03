@@ -704,32 +704,21 @@ if (!function_exists('payment_due_date')) {
     }
 }
 
-if (!function_exists('payment_cycle_months_to_date')) {
+if (!function_exists('payment_cycle_months_in_year')) {
     /**
-     * The months of $year the group's monthly contribution is ACTUALLY owed for,
-     * up to today. THE OBLIGATION CLOCK — every "what is owed" figure hangs off
-     * this list.
+     * The months of $year inside the group's cycle window, with NO today bound:
+     * the window payment_cycle_months_to_date() applies, before it cuts the
+     * months that have not begun. The sheet grid (SHEETS_PLAN task 5) uses it
+     * for which monthly cells may take money at all (future months in the window
+     * are advance payments); what is OWED stays payment_cycle_months_to_date().
      *
-     * Bounded at both ends, and both bounds invent or erase real debt:
-     *
-     *   - the CYCLE START. A group whose cycle began in July owes nothing for
-     *     January-June: those months pre-date the group's own rules. Counting
-     *     them fabricates arrears no rule ever created.
-     *   - TODAY. A month that has not begun cannot be owed. The previous
-     *     all-twelve-months loop charged members in July for the following
-     *     December, which is how payments.groupArrears came to report 750,000
-     *     against a group whose real position was 220,000.
-     *   - the CYCLE END, when the group set one: obligations stop with the cycle.
-     *
-     * A group that has not set a cycle start date falls back to
-     * January..current month — still bounded at today, never into the future.
+     * A group that has not set a cycle start date (or set an unparseable one)
+     * gets all twelve months.
      *
      * @return string[] month names from PAYMENT_MONTHS, in calendar order
      */
-    function payment_cycle_months_to_date(?array $rules, int $year): array
+    function payment_cycle_months_in_year(?array $rules, int $year): array
     {
-        $today = payment_day(date('Y-m-d'));
-
         // The cycle window, as first-of-month boundaries: [start, end).
         $windowStart = null;
         $windowEnd = null;
@@ -759,14 +748,56 @@ if (!function_exists('payment_cycle_months_to_date')) {
         foreach (PAYMENT_MONTHS as $index => $name) {
             $monthStart = payment_day(sprintf('%04d-%02d-01', $year, $index + 1));
 
-            if ($monthStart > $today) {
-                break; // hasn't begun — and neither has any later month
-            }
             if ($windowStart !== null && $monthStart < $windowStart) {
                 continue; // before the cycle started
             }
             if ($windowEnd !== null && $monthStart >= $windowEnd) {
                 break; // after the cycle ended
+            }
+
+            $months[] = $name;
+        }
+
+        return $months;
+    }
+}
+
+if (!function_exists('payment_cycle_months_to_date')) {
+    /**
+     * The months of $year the group's monthly contribution is ACTUALLY owed for,
+     * up to today. THE OBLIGATION CLOCK — every "what is owed" figure hangs off
+     * this list.
+     *
+     * Bounded at both ends, and both bounds invent or erase real debt:
+     *
+     *   - the CYCLE START. A group whose cycle began in July owes nothing for
+     *     January-June: those months pre-date the group's own rules. Counting
+     *     them fabricates arrears no rule ever created.
+     *   - TODAY. A month that has not begun cannot be owed. The previous
+     *     all-twelve-months loop charged members in July for the following
+     *     December, which is how payments.groupArrears came to report 750,000
+     *     against a group whose real position was 220,000.
+     *   - the CYCLE END, when the group set one: obligations stop with the cycle.
+     *
+     * A group that has not set a cycle start date falls back to
+     * January..current month — still bounded at today, never into the future.
+     *
+     * @return string[] month names from PAYMENT_MONTHS, in calendar order
+     */
+    function payment_cycle_months_to_date(?array $rules, int $year): array
+    {
+        $today = payment_day(date('Y-m-d'));
+
+        // The cycle window (payment_cycle_months_in_year), cut at today. The
+        // window list is in calendar order, so the first month that has not
+        // begun ends it — and neither has any later month.
+        $months = [];
+        foreach (payment_cycle_months_in_year($rules, $year) as $name) {
+            $index = (int) array_search($name, PAYMENT_MONTHS, true);
+            $monthStart = payment_day(sprintf('%04d-%02d-01', $year, $index + 1));
+
+            if ($monthStart > $today) {
+                break;
             }
 
             $months[] = $name;

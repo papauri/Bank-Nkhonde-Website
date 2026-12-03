@@ -25,6 +25,8 @@ require_once __DIR__ . '/handlers/members.php';
 require_once __DIR__ . '/handlers/loans.php';
 require_once __DIR__ . '/handlers/repayments.php';
 require_once __DIR__ . '/handlers/payments.php';
+// sheet.php AFTER payments.php — the grid reuses its obligation helpers.
+require_once __DIR__ . '/handlers/sheet.php';
 require_once __DIR__ . '/handlers/rules.php';
 require_once __DIR__ . '/handlers/profile.php';
 require_once __DIR__ . '/handlers/reminders.php';
@@ -103,6 +105,9 @@ const ROUTES = [
     'payments.groupStats'  => ['GET', 'member_group_stats'],
     'payments.compliance'  => ['GET', 'group_compliance_summary'],
     'payments.collections' => ['GET', 'group_collections_breakdown'],
+
+    // Admin Sheet view (SHEETS_PLAN task 5): the contributions grid; admin roles only.
+    'sheet.contributions' => ['GET', 'sheet_contributions'],
 
     'statement.get' => ['GET', 'get_statement'],
 
