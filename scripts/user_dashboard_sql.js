@@ -1209,7 +1209,10 @@ function renderMyStanding(ob, loans, loansSummary, obligationsSummary) {
   rows.push(
     ["Late penalties", formatCurrency(summary.penaltyAccrued || "0.00")],
     ["Active loans", String(active.length)],
-    ["Loan balance", formatCurrency(loansSummary.activeBalance || "0.00")],
+    // activeOwedIncomplete: a loan's all-in figure is unknown (set-up fault),
+    // so the stored balance is shown rather than a partial all-in total.
+    ["Loan balance", formatCurrency((loansSummary.activeOwedIncomplete ? null : loansSummary.activeOwed)
+      || loansSummary.activeBalance || "0.00")],
   );
 
   for (const [label, value] of rows) {
@@ -1458,14 +1461,18 @@ function renderGroupLending(data) {
     const owedTd = document.createElement("td");
     owedTd.className = "cell-right";
     owedTd.dataset.label = "Still owed";
-    owedTd.textContent = formatCurrency(m.outstanding);
+    // All-in owed today (server `totalOwed`), the same figure the server ranks by.
+    const owedStr = m.totalOwed != null ? m.totalOwed : m.outstanding;
+    owedTd.textContent = formatCurrency(owedStr);
+    // All-in figure unknown (set-up fault): the stored balance is shown; say why.
+    if (m.totalOwed == null && m.totalOwedError) owedTd.title = m.totalOwedError;
     tr.appendChild(owedTd);
 
     const statusTd = document.createElement("td");
     statusTd.dataset.label = "Status";
     const badge = document.createElement("span");
-    // Driven by the outstanding balance, not by a stored flag.
-    if (toMinor(m.outstanding) > 0) {
+    // Driven by the all-in amount owed, not by a stored flag.
+    if (toMinor(owedStr) > 0) {
       badge.className = "badge badge-warning";
       badge.textContent = m.activeLoans === 1 ? "1 active loan" : `${m.activeLoans} active loans`;
     } else if (toMinor(m.totalBorrowed) > 0) {
@@ -1957,7 +1964,7 @@ function cleanAmount(value) {
  * @param {Array<Object>} loans Rows from loans.list — used for the COUNT and the
  *   due badge only; never for money.
  * @param {Object} summary loans.list `summary` — supplies activePrincipal and
- *   activeBalance, both already totalled server-side over the same statuses.
+ *   activeOwed (all-in), both already totalled server-side over the same statuses.
  */
 function renderActiveLoans(loans, summary = {}) {
   const detailsEl = document.getElementById("activeLoansDetails");
@@ -1985,8 +1992,26 @@ function renderActiveLoans(loans, summary = {}) {
      SERVER-SIDE per member — so the figures stay authoritative without the
      browser adding anything up. Falls back to the list summary only when the
      transparency call failed, which for a plain member is already their own. */
+  /* Balance is the ALL-IN amount owed today (server `totalOwed`: schedule +
+     penalty + rollover interest), never the schedule-only balance. */
   const receivedStr = myLendingRow ? myLendingRow.totalBorrowed : summary.activePrincipal;
-  const balanceStr = myLendingRow ? myLendingRow.outstanding : summary.activeBalance;
+  // When the server cannot work out the all-in figure (a set-up fault), it
+  // sends totalOwed null + a plain sentence: show the stored balance and say why.
+  let balanceStr;
+  let owedNote = "";
+  if (myLendingRow) {
+    if (myLendingRow.totalOwed != null) {
+      balanceStr = myLendingRow.totalOwed;
+    } else {
+      balanceStr = myLendingRow.outstanding;
+      owedNote = myLendingRow.totalOwedError || "";
+    }
+  } else if (summary.activeOwedIncomplete) {
+    balanceStr = summary.activeBalance;
+    owedNote = (active.find((l) => l.totalOwedError) || {}).totalOwedError || "";
+  } else {
+    balanceStr = summary.activeOwed || summary.activeBalance;
+  }
 
   detailsEl.replaceChildren();
   if (receivedStr !== undefined && toMinor(receivedStr) > 0) {
@@ -1994,6 +2019,9 @@ function renderActiveLoans(loans, summary = {}) {
   }
   if (balanceStr !== undefined && toMinor(balanceStr) > 0) {
     detailsEl.appendChild(makeLine(`Balance: ${formatCurrency(balanceStr)}`));
+  }
+  if (owedNote) {
+    detailsEl.appendChild(makeLine(owedNote));
   }
   /* A route to loans already REPAID. The card counts ACTIVE loans only (which
      is what a member asks it), so without this their settled history had no
@@ -3475,12 +3503,13 @@ function heroStatInfoSpec(cardId, label) {
           detail: () =>
             myLoans.map((l) => [
               l.loanNumber ? String(l.loanNumber) : "Loan",
-              formatCurrency(l.remainingBalance ?? "0.00"),
+              formatCurrency(l.totalOwed ?? l.remainingBalance ?? "0.00"),
             ]),
           detailLabel: "Show each loan and its balance",
         },
         ["Money you received", formatCurrency(ls.activePrincipal || "0.00")],
-        ["Still owed", formatCurrency(ls.activeBalance || "0.00")],
+        ["Still owed", formatCurrency((ls.activeOwedIncomplete ? null : ls.activeOwed)
+          || ls.activeBalance || "0.00")],
       ],
       action: myLoans.length
         ? { label: "Make a repayment →", onClick: () => openLoanRepayModal() }
@@ -4263,9 +4292,13 @@ function renderLoanStanding(elig) {
     list.style.fontSize = "12px";
     for (const loan of elig.activeLoans) {
       const li = document.createElement("li");
+      // All-in owed today (server `totalOwed`); the stored balance plus the
+      // server's reason only when it could not be worked out.
+      const owed = loan.totalOwed != null ? loan.totalOwed : loan.remainingBalance;
       li.textContent =
-        `${loan.loanNumber} — balance ${formatCurrency(loan.remainingBalance)} ` +
-        `(${loan.status})`;
+        `${loan.loanNumber} — balance ${formatCurrency(owed)} ` +
+        `(${loan.status})` +
+        (loan.totalOwed == null && loan.totalOwedError ? ` ${loan.totalOwedError}` : "");
       list.appendChild(li);
     }
     wrap.appendChild(list);
@@ -4689,7 +4722,9 @@ function openLoanRepayModal() {
   active.forEach((l, i) => {
     const opt = document.createElement("option");
     opt.value = String(i);
-    const bal = l.remainingBalance != null ? l.remainingBalance : l.totalRepayment;
+    // All-in owed today (server `totalOwed`); stored balance only if absent.
+    const bal = l.totalOwed != null ? l.totalOwed
+      : (l.remainingBalance != null ? l.remainingBalance : l.totalRepayment);
     opt.textContent = `Loan ${l.loanNumber || i + 1} — ${formatCurrency(bal || "0.00")} outstanding`;
     select.appendChild(opt);
   });
@@ -5102,12 +5137,16 @@ function buildLoansDrilldown(frag, data) {
       const bits = [];
       if (l.dueDate) bits.push(`Due ${formatDate(parseServerDate(l.dueDate))}`);
       if (l.amountRepaid != null) bits.push(`${formatCurrency(l.amountRepaid)} repaid so far`);
+      // All-in owed today (server `totalOwed`); stored balance only if absent,
+      // with the server's reason when it could not be worked out.
+      const owed = l.totalOwed != null ? l.totalOwed : l.remainingBalance;
+      if (l.totalOwed == null && l.totalOwedError) bits.push(l.totalOwedError);
       frag.appendChild(ddRow(
         `Loan ${ref}`,
         bits.join(" · "),
-        formatCurrency(l.remainingBalance),
+        formatCurrency(owed),
         "",
-        toMinor(l.remainingBalance) > 0
+        toMinor(owed) > 0
       ));
     });
     frag.appendChild(ddActions([

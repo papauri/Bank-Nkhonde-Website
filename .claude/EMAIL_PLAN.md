@@ -230,5 +230,10 @@ reminder and owner notify in-process, writing tests/out/emails/NAME.html. NEW te
 screenshots at 600 and 375 px. DONE WHEN: php tests/render_emails.php -> 6 files; node tests/browser/email_shots.mjs ->
 12 PNGs; wordmark, logo, button and escaping checked by eye.
 **T17 reset page.** NEW pages/reset_password.html + scripts/reset_password_sql.js (or fix the link to an existing page), posting password.reset.perform with the token; the same look as T8. DONE WHEN: on SINK, the browser pass requests a reset, takes the token from the outbox, sets a new password, and logs in with it.
+**T16b real-inbox proof (owner 2026-12-03: "For test emails to send to use my email").** After T16, send ONE real copy
+of each email type (verify, invite, invite with a group logo, reset, reminder, owner notify) through the project SMTP
+(.env, ProManaged mailbox) to the owner's own address. The address is NOT stored in the repo: pass it as a CLI
+argument to NEW tests/send_sample_emails.php (CLI only, test DB guard, sample data, "[TEST]" in each subject).
+Automated tests never send real mail.
 OPEN QUESTIONS FOR THE OWNER: none. Every decision above is a recorded assumption the owner may override.
 LATER: replaced logo/avatar files stay on disk; `scripts/invitation_code_sql.js` is dead.

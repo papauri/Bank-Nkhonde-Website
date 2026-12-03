@@ -696,6 +696,10 @@ if (!function_exists('cycle_resigned_loan_offsets')) {
             foreach ($loanStmt->fetchAll() as $loan) {
                 $penalty = compute_loan_penalty($loan, $rules);
                 $penaltyOutstandingMinor = money_to_minor($penalty['amountOutstanding']);
+                // P3-12: rollover interest past the term is part of what is owed.
+                $rolloverOutstandingMinor = money_to_minor(
+                    compute_loan_rollover($pdo, $loan)['amountOutstanding']
+                );
 
                 $schedule = repayment_fetch_schedule($pdo, (string) $loan['loanId']);
                 $scheduleOutstandingMinor = 0;
@@ -704,7 +708,7 @@ if (!function_exists('cycle_resigned_loan_offsets')) {
                     $scheduleOutstandingMinor += $split['interestOutstanding'] + $split['principalOutstanding'];
                 }
 
-                $balanceMinor = $penaltyOutstandingMinor + $scheduleOutstandingMinor;
+                $balanceMinor = $penaltyOutstandingMinor + $rolloverOutstandingMinor + $scheduleOutstandingMinor;
                 if ($balanceMinor <= 0) {
                     continue;
                 }
@@ -727,7 +731,7 @@ if (!function_exists('cycle_resigned_loan_offsets')) {
                     'balanceMinor' => $balanceMinor,
                     'offsetMinor' => $offsetMinor,
                     'split' => $offsetMinor > 0
-                        ? repayment_allocate($offsetMinor, $penaltyOutstandingMinor, $schedule)
+                        ? repayment_allocate($offsetMinor, $penaltyOutstandingMinor, $schedule, $rolloverOutstandingMinor)
                         : null,
                 ];
             }
@@ -1147,7 +1151,9 @@ if (!function_exists('cycle_settle')) {
             // A cycle set by months has no end date (the column defaults to NULL).
             // cycle_compute_payout() then sums the open window up to now, so the
             // cycle is settled AS OF NOW, and that moment is what gets recorded as
-            // its end. The DB clock is used so it matches settledAt (NOW() below).
+            // its end. The DB clock is used so it matches settledAt (NOW() below)
+            // and every paidAt (also NOW(); the session zone is Malawi time,
+            // config/database.php), so a repayment lands on exactly one side.
             if ($cycleEndDate === null) {
                 $cycleEndDate = (string) $pdo->query('SELECT NOW()')->fetchColumn();
             }
@@ -1292,10 +1298,10 @@ if (!function_exists('cycle_settle')) {
             $offsetInsert = $pdo->prepare(
                 'INSERT INTO loan_payments '
                 . '(paymentId, loanId, groupId, uid, userName, amount, principalPortion, '
-                . 'interestPortion, penaltyPortion, scheduledAmount, scheduledMonth, status, '
+                . 'interestPortion, rolloverInterestPortion, penaltyPortion, scheduledAmount, scheduledMonth, status, '
                 . 'approvedBy, approvedAt, paidAt, createdAt, paymentMethod, notes) '
                 . 'VALUES (:paymentId, :loanId, :groupId, :uid, :userName, :amount, :principalPortion, '
-                . ":interestPortion, :penaltyPortion, :scheduledAmount, :scheduledMonth, 'approved', "
+                . ":interestPortion, :rolloverInterestPortion, :penaltyPortion, :scheduledAmount, :scheduledMonth, 'approved', "
                 . ':approvedBy, NOW(), NOW(), NOW(), NULL, :notes)'
             );
             $loanOffsetSumMinor = 0;
@@ -1370,6 +1376,7 @@ if (!function_exists('cycle_settle')) {
                         ':amount' => money_from_minor($part['offsetMinor']),
                         ':principalPortion' => money_from_minor($split['principal']),
                         ':interestPortion' => money_from_minor($split['interest']),
+                        ':rolloverInterestPortion' => money_from_minor($split['rollover']),
                         ':penaltyPortion' => money_from_minor($split['penalty']),
                         ':scheduledAmount' => (string) $loan['monthlyPayment'],
                         ':scheduledMonth' => $split['scheduledMonth'] ?? 0,
@@ -1384,7 +1391,8 @@ if (!function_exists('cycle_settle')) {
                         $split['interest'],
                         $split['principal'],
                         $part['penalty'],
-                        (string) $caller['uid']
+                        (string) $caller['uid'],
+                        $split['rollover']
                     );
                     $loanOffsetSumMinor += $part['offsetMinor'];
                     $rowAppliedMinor += $part['offsetMinor'];

@@ -37,11 +37,22 @@ if (!function_exists('getDbConnection')) {
             $config['DB_NAME']
         );
 
-        $pdo = new PDO($dsn, $config['DB_USER'], $config['DB_PASSWORD'], [
+        $conn = new PDO($dsn, $config['DB_USER'], $config['DB_PASSWORD'], [
             PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
             PDO::ATTR_EMULATE_PREPARES => false,
             PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
         ]);
+
+        // ONE CLOCK. PHP runs in Africa/Blantyre (config.php); the MySQL server
+        // clock is GMT. Without this, NOW()/CURDATE() stamps (cycle end,
+        // settledAt, ...) were 2 hours behind PHP-written stamps (paidAt), so a
+        // repayment at 00:00-02:00 local could fall on both sides of a settle.
+        // Malawi is UTC+2 all year (no DST), so a fixed offset is exact. Every
+        // date column is DATETIME (none TIMESTAMP), so this changes only what
+        // NOW()/CURDATE() return, never how stored values are read.
+        // Set before the connection is cached: a failure here fails closed.
+        $conn->exec("SET time_zone = '+02:00'");
+        $pdo = $conn;
 
         return $pdo;
     }

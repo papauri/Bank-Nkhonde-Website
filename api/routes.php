@@ -13,6 +13,7 @@ require_once __DIR__ . '/../config.php';
 require_once __DIR__ . '/lib/http.php';
 require_once __DIR__ . '/lib/session.php';
 require_once __DIR__ . '/lib/password.php';
+require_once __DIR__ . '/lib/email_template.php';
 require_once __DIR__ . '/handlers/auth.php';
 // files.php (which loads uploads.php) must come before handlers that
 // validate upload URLs (groups.php, profile.php) — upload_web_url() is

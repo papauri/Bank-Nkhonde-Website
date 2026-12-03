@@ -63,6 +63,93 @@ if (!function_exists('smtp_strip_header_breaks')) {
     }
 }
 
+if (!function_exists('mail_header_clean')) {
+    /**
+     * Strip every control character (\x00-\x1F, \x7F) from a header value: CR/LF
+     * would inject headers, the rest has no business in a Subject or a name.
+     * Bytes >= 0x80 (UTF-8) are left alone.
+     */
+    function mail_header_clean(string $value): string
+    {
+        return trim((string) preg_replace('/[\x00-\x1F\x7F]/', '', $value));
+    }
+}
+
+if (!function_exists('mail_subject_cap')) {
+    /** Cap a subject at $max characters (not bytes), never splitting a UTF-8 character. */
+    function mail_subject_cap(string $subject, int $max = 150): string
+    {
+        $subject = mb_scrub($subject, 'UTF-8');
+        if (mb_strlen($subject, 'UTF-8') <= $max) {
+            return $subject;
+        }
+        return rtrim(mb_substr($subject, 0, $max, 'UTF-8'));
+    }
+}
+
+if (!function_exists('mail_header_encode')) {
+    /**
+     * RFC 2047: printable ASCII passes through unchanged; anything else becomes
+     * =?UTF-8?B?...?= encoded-words of at most 75 characters each (45 bytes of
+     * text, cut on character boundaries), folded with CRLF + space.
+     * Pass a value through mail_header_clean() first.
+     */
+    function mail_header_encode(string $value): string
+    {
+        if (!preg_match('/[^\x20-\x7E]/', $value)) {
+            return $value;
+        }
+        $value = mb_scrub($value, 'UTF-8');
+        $words = [];
+        $chunk = '';
+        foreach (mb_str_split($value, 1, 'UTF-8') as $ch) {
+            if ($chunk !== '' && strlen($chunk) + strlen($ch) > 45) {
+                $words[] = '=?UTF-8?B?' . base64_encode($chunk) . '?=';
+                $chunk = '';
+            }
+            $chunk .= $ch;
+        }
+        if ($chunk !== '') {
+            $words[] = '=?UTF-8?B?' . base64_encode($chunk) . '?=';
+        }
+        return implode("\r\n ", $words);
+    }
+}
+
+if (!function_exists('mail_format_subject')) {
+    /** The Subject header value: cleaned, capped at 150 characters, then encoded. */
+    function mail_format_subject(string $subject): string
+    {
+        return mail_header_encode(mail_subject_cap(mail_header_clean($subject)));
+    }
+}
+
+if (!function_exists('mail_format_address')) {
+    /** A To/From header value: "Encoded Name <email>", or the bare address without a name. */
+    function mail_format_address(string $name, string $email): string
+    {
+        $email = mail_header_clean($email);
+        $name = mail_header_encode(mail_header_clean($name));
+        return $name === '' ? $email : sprintf('%s <%s>', $name, $email);
+    }
+}
+
+if (!function_exists('mail_is_configured')) {
+    /**
+     * True when mail can go out with working links: every SMTP_* key is set
+     * (smtp_config() does not throw) AND APP_BASE_URL is set.
+     */
+    function mail_is_configured(): bool
+    {
+        try {
+            smtp_config();
+        } catch (RuntimeException $e) {
+            return false;
+        }
+        return trim((string) getenv('APP_BASE_URL')) !== '';
+    }
+}
+
 if (!function_exists('smtp_expect')) {
     /**
      * Read a (possibly multi-line) SMTP reply and assert the code is 2xx or 3xx.
@@ -123,10 +210,7 @@ if (!function_exists('send_mail')) {
 
         // Sanitise everything that lands in a header, before it lands in a header.
         $toEmail = smtp_strip_header_breaks($toEmail);
-        $toName = smtp_strip_header_breaks($toName);
-        $subject = smtp_strip_header_breaks($subject);
         $fromEmail = smtp_strip_header_breaks($config['SMTP_FROM']);
-        $fromName = smtp_strip_header_breaks($config['SMTP_FROM_NAME']);
 
         if ($toEmail === '' || !filter_var($toEmail, FILTER_VALIDATE_EMAIL)) {
             throw new RuntimeException('send_mail: recipient is not a valid email address.');
@@ -189,14 +273,16 @@ if (!function_exists('send_mail')) {
             smtp_expect($socket, 'DATA');
 
             $boundary = 'bn_' . bin2hex(random_bytes(16));
-            $to = $toName === '' ? $toEmail : sprintf('%s <%s>', $toName, $toEmail);
-            $from = sprintf('%s <%s>', $fromName, $fromEmail);
+            // Names and Subject: control characters stripped, RFC 2047 for non-ASCII,
+            // Subject capped at 150 characters.
+            $to = mail_format_address($toName, $toEmail);
+            $from = mail_format_address($config['SMTP_FROM_NAME'], $fromEmail);
 
             $headers = [
                 'Date: ' . date('r'),
                 'From: ' . $from,
                 'To: ' . $to,
-                'Subject: ' . $subject,
+                'Subject: ' . mail_format_subject($subject),
                 'MIME-Version: 1.0',
                 'Content-Type: multipart/alternative; boundary="' . $boundary . '"',
             ];

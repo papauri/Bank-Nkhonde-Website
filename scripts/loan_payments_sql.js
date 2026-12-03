@@ -47,7 +47,18 @@ function isLoanSettled(loan) {
   if (SETTLED_STATUSES.includes(loan.status)) return true;
   if (!PAYABLE_STATUSES.includes(loan.status)) return false;
   // Half a cent of float dust is not a debt; anything real is > 0.01.
-  return numberOf(loan.remainingBalance) <= 0.004;
+  return owedOf(loan) <= 0.004;
+}
+
+/**
+ * What the loan owes right now, all in, as the SERVER computed it (loans.list /
+ * loans.get `totalOwed`: schedule + penalty + rollover interest). Falls back to
+ * the stored schedule balance only if the field is absent. No client maths.
+ * @param {Object} loan
+ * @return {number}
+ */
+function owedOf(loan) {
+  return numberOf(loan.totalOwed != null ? loan.totalOwed : loan.remainingBalance);
 }
 
 /**
@@ -294,7 +305,7 @@ function createLoanRow(loan) {
 
   const principal = numberOf(loan.principalAmount ?? loan.approvedAmount);
   const repaid = numberOf(loan.amountRepaid);
-  const remaining = numberOf(loan.remainingBalance);
+  const remaining = owedOf(loan);
   const interest = numberOf(loan.totalInterest);
 
   const statusLabels = {
@@ -498,10 +509,10 @@ async function showLoanHistory(loanId) {
     const sValue = document.createElement("strong");
     sValue.textContent = formatCurrency((loan && loan.amountRepaid) || "0.00");
     summary.append(sLabel, sValue);
-    if (loan && loan.remainingBalance != null) {
+    if (loan && (loan.totalOwed != null || loan.remainingBalance != null)) {
       const still = document.createElement("span");
       still.style.cssText = "font-size: var(--bn-text-sm); color: var(--bn-gray); margin-left: var(--bn-space-3);";
-      still.textContent = `Still owed: ${formatCurrency(loan.remainingBalance)}`;
+      still.textContent = `Still owed: ${formatCurrency(loan.totalOwed != null ? loan.totalOwed : loan.remainingBalance)}`;
       summary.appendChild(still);
     }
     body.appendChild(summary);
@@ -795,6 +806,14 @@ function renderLoanMaths(loan, remaining) {
   row("Total to repay", formatCurrency(total), "is-total");
   row("Paid so far", formatCurrency(paid));
   row("Still owed", formatCurrency(remaining), "is-owing");
+  // Charges outside the schedule, as the server computed them (P3-12).
+  const rolloverDue = numberOf(loan.rolloverInterestDue);
+  const penaltyDue = numberOf(loan.penaltyDue);
+  if (rolloverDue > 0) row("Rollover interest (after the term)", formatCurrency(loan.rolloverInterestDue));
+  if (penaltyDue > 0) row("Penalty", formatCurrency(loan.penaltyDue));
+  if ((rolloverDue > 0 || penaltyDue > 0) && loan.totalOwed != null) {
+    row("Owed now, all in", formatCurrency(loan.totalOwed), "is-owing");
+  }
 
   const note = document.createElement("div");
   note.className = "loan-maths-note";
@@ -927,7 +946,9 @@ async function renderLoanSchedule(loanId) {
 function openPaymentModal(loan) {
   if (!loan) return;
 
-  const remaining = numberOf(loan.remainingBalance);
+  // All-in owed today (server `totalOwed`): the pay-off amount the server
+  // accepts, so the field max never blocks it.
+  const remaining = owedOf(loan);
 
   setValue("paymentLoanId", loan.loanId);
   setValue("loanReference", loan.loanNumber || `LOAN-${String(loan.loanId || "").substring(0, 8).toUpperCase()}`);
@@ -936,7 +957,7 @@ function openPaymentModal(loan) {
   setText("totalPaidAmount", formatCurrency(numberOf(loan.amountRepaid)));
   setText("totalLoanAmount", formatCurrency(numberOf(loan.totalRepayment)));
 
-  renderLoanMaths(loan, remaining);
+  renderLoanMaths(loan, numberOf(loan.remainingBalance));
   // Fire-and-forget: the schedule fills in when it arrives; the form is usable
   // immediately either way.
   renderLoanSchedule(loan.loanId);

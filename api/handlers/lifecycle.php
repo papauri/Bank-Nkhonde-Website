@@ -106,7 +106,10 @@ if (!function_exists('lifecycle_outstanding_loan_minor')) {
         $minor = 0;
         $loans = [];
         foreach ($stmt->fetchAll() as $row) {
-            $bal = money_to_minor(trim((string) $row['remainingBalance']));
+            // P3-12: rollover interest past the term is owed on top of the
+            // schedule balance (zero for keep_on_loan and for defaulted loans).
+            $rolloverMinor = money_to_minor(compute_loan_rollover($pdo, $row)['amountOutstanding']);
+            $bal = money_to_minor(trim((string) $row['remainingBalance'])) + $rolloverMinor;
             if ($bal <= 0) {
                 continue;
             }
@@ -116,6 +119,7 @@ if (!function_exists('lifecycle_outstanding_loan_minor')) {
                 'loanNumber' => (string) $row['loanNumber'],
                 'status' => (string) $row['status'],
                 'remainingBalance' => money_from_minor($bal),
+                'rolloverInterest' => money_from_minor($rolloverMinor),
             ];
         }
 
@@ -453,13 +457,17 @@ if (!function_exists('lifecycle_settle_estate')) {
                amount is recorded on the member row — the group's books must
                show a loss it absorbed, not a debt that silently disappeared. */
             if ($loan['minor'] > 0) {
+                // Exactly the loans counted in $loan['minor'] (a balance or, P3-12,
+                // rollover interest still owed), one by one.
                 $writeOff = $pdo->prepare(
                     "UPDATE loans SET remainingBalance = 0, status = 'defaulted', "
                     . 'completedAt = COALESCE(completedAt, NOW()), updatedAt = NOW() '
-                    . 'WHERE groupId = :groupId AND borrowerId = :uid '
-                    . "AND status IN ('approved', 'disbursed', 'defaulted') AND remainingBalance > 0"
+                    . 'WHERE loanId = :loanId AND groupId = :groupId AND borrowerId = :uid '
+                    . "AND status IN ('approved', 'disbursed', 'defaulted')"
                 );
-                $writeOff->execute([':groupId' => $groupId, ':uid' => $uid]);
+                foreach ($loan['loans'] as $owed) {
+                    $writeOff->execute([':loanId' => $owed['loanId'], ':groupId' => $groupId, ':uid' => $uid]);
+                }
             }
 
             $settle = $pdo->prepare(

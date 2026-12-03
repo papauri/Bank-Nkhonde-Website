@@ -217,3 +217,22 @@ function bn_money_oracle(string $groupId): array
 
     return ['in' => $in, 'out' => $out, 'cash' => $in - $out];
 }
+
+/**
+ * One APPROVED loan_payments row for a test loan, with an explicit paidAt
+ * (rollover clock tests). Does not move the schedule; the caller does that.
+ */
+function bn_fixture_loan_payment(string $loanId, string $paidAt, string $amount, string $principal): string
+{
+    $loan = bn_row('SELECT groupId, borrowerId FROM loans WHERE loanId = :l', [':l' => $loanId]);
+    bn_assert_test_group((string) ($loan['groupId'] ?? ''));
+    $paymentId = bin2hex(random_bytes(16));
+    bn_pdo()->prepare(
+        'INSERT INTO loan_payments (paymentId, loanId, groupId, uid, userName, amount, principalPortion, '
+        . 'interestPortion, rolloverInterestPortion, penaltyPortion, scheduledAmount, scheduledMonth, status, '
+        . 'paidAt, approvedAt, createdAt, paymentMethod) VALUES (:p, :l, :g, :u, \'[TEST]\', :a, :pr, \'0.00\', '
+        . '\'0.00\', \'0.00\', :a2, 1, \'approved\', :paid, :paid2, NOW(), \'cash\')'
+    )->execute([':p' => $paymentId, ':l' => $loanId, ':g' => $loan['groupId'], ':u' => $loan['borrowerId'],
+        ':a' => $amount, ':pr' => $principal, ':a2' => $amount, ':paid' => $paidAt, ':paid2' => $paidAt]);
+    return $paymentId;
+}

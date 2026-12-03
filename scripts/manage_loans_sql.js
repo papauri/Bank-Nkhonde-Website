@@ -82,7 +82,9 @@ function isLoanSettled(l) {
   if (l.status === "completed" || l.status === "repaid") return true;
   if (l.status !== "approved" && l.status !== "disbursed") return false;
   // Half a cent of float dust is not a debt; anything real is > 0.01.
-  return numberOf(l.remainingBalance) <= 0.004;
+  // All-in owed (server `totalOwed`: schedule + penalty + rollover) when the
+  // field exists, exactly as loan_payments_sql.js owedOf(); else the balance.
+  return numberOf(l.totalOwed != null ? l.totalOwed : l.remainingBalance) <= 0.004;
 }
 
 /**
@@ -1898,7 +1900,8 @@ function openRecordPaymentModal(loanId = null) {
     const activeLoans = loans.filter((l) => l.status === "approved" || l.status === "disbursed");
     activeLoans.forEach((loan) => {
       const borrowerName = members.find((m) => m.uid === loan.borrowerId)?.fullName || "Unknown";
-      const remaining = numberOf(loan.remainingBalance);
+      // All-in owed today (server `totalOwed`: schedule + penalty + rollover).
+      const remaining = numberOf(loan.totalOwed != null ? loan.totalOwed : loan.remainingBalance);
       const option = document.createElement("option");
       option.value = loan.loanId;
       option.textContent = `${borrowerName} - ${formatCurrency(remaining)} remaining`;

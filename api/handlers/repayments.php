@@ -23,6 +23,7 @@ require_once __DIR__ . '/../lib/http.php';
 require_once __DIR__ . '/../lib/session.php';
 require_once __DIR__ . '/../lib/money.php';
 require_once __DIR__ . '/../lib/penalty.php';
+require_once __DIR__ . '/../lib/rollover.php';
 require_once __DIR__ . '/../../config/database.php';
 
 // A repayment may be recorded against a loan that is live. A pending loan has no
@@ -114,6 +115,21 @@ if (!function_exists('repayment_penalty_or_501')) {
     }
 }
 
+if (!function_exists('repayment_rollover_or_501')) {
+    /**
+     * Run the rollover engine (P3-12), mapping its refusal (a rollover loan with
+     * no usable rate) to a 501, exactly like repayment_penalty_or_501().
+     */
+    function repayment_rollover_or_501(PDO $pdo, array $loan, ?string $asOf = null): array
+    {
+        try {
+            return compute_loan_rollover($pdo, $loan, $asOf);
+        } catch (RuntimeException $e) {
+            json_error($e->getMessage(), 501);
+        }
+    }
+}
+
 if (!function_exists('repayment_split_instalment')) {
     /**
      * Split an instalment's settled amountPaid back into its interest and
@@ -159,19 +175,33 @@ if (!function_exists('repayment_allocate')) {
      * Paying the oldest instalment down is what eventually clears the overdue
      * balance and stops the daily penalty.
      *
-     * @return array{penalty:int, interest:int, principal:int, scheduledMonth:?int}
+     * ROLLOVER (P3-12): rollover interest owed past the term sits between the
+     * penalty and the schedule (penalty, rollover, then interest/principal).
+     * It is returned inside 'interest' (it IS interest, and flows into the
+     * cycle interest pool) and separately as 'rollover', the part of
+     * 'interest' that must NOT be applied to the schedule.
+     *
+     * @return array{penalty:int, interest:int, principal:int, rollover:int, scheduledMonth:?int}
      *
      * @throws RuntimeException if the portions do not reconcile to the payment.
      */
-    function repayment_allocate(int $amountMinor, int $penaltyOutstandingMinor, array $schedule): array
-    {
+    function repayment_allocate(
+        int $amountMinor,
+        int $penaltyOutstandingMinor,
+        array $schedule,
+        int $rolloverOutstandingMinor = 0
+    ): array {
         $remaining = $amountMinor;
 
         // 1) PENALTY — the cost of being late, settled before anything else.
         $penaltyMinor = min($remaining, max(0, $penaltyOutstandingMinor));
         $remaining -= $penaltyMinor;
 
-        $interestMinor = 0;
+        // 1b) ROLLOVER INTEREST — charged on the balance carried past the term.
+        $rolloverMinor = min($remaining, max(0, $rolloverOutstandingMinor));
+        $remaining -= $rolloverMinor;
+
+        $interestMinor = $rolloverMinor;
         $principalMinor = 0;
         $scheduledMonth = null;
 
@@ -215,7 +245,8 @@ if (!function_exists('repayment_allocate')) {
         // THE RECONCILIATION ASSERT: the three portions must sum EXACTLY to the
         // amount paid. A payment whose parts do not add up to the whole is a
         // corrupt financial record; refuse to produce it.
-        if ($penaltyMinor + $interestMinor + $principalMinor !== $amountMinor) {
+        if ($penaltyMinor + $interestMinor + $principalMinor !== $amountMinor
+            || $rolloverMinor < 0 || $rolloverMinor > $interestMinor) {
             throw new RuntimeException('Repayment portions do not sum to the amount paid.');
         }
 
@@ -223,6 +254,7 @@ if (!function_exists('repayment_allocate')) {
             'penalty' => $penaltyMinor,
             'interest' => $interestMinor,
             'principal' => $principalMinor,
+            'rollover' => $rolloverMinor,
             'scheduledMonth' => $scheduledMonth,
         ];
     }
@@ -250,10 +282,18 @@ if (!function_exists('repayment_quick_amounts')) {
      *
      * @param array $schedule loan_repayment_schedule rows, month ASC
      * @param int   $penaltyOutstandingMinor live penalty still owed
+     * @param int   $rolloverOutstandingMinor live rollover interest still owed
+     *              (P3-12). Allocated right after the penalty, so it is added
+     *              to every loan preset for the same reason; it is loan
+     *              interest, so it sits in the 'loan' part of the breakdown.
      * @return array<int, array{key:string,label:string,description:string,amount:string}>
      */
-    function repayment_quick_amounts(array $schedule, int $penaltyOutstandingMinor): array
-    {
+    function repayment_quick_amounts(
+        array $schedule,
+        int $penaltyOutstandingMinor,
+        int $rolloverOutstandingMinor = 0
+    ): array {
+        $rolloverOutstandingMinor = max(0, $rolloverOutstandingMinor);
         $today = new DateTimeImmutable('today');
 
         $scheduleOutstandingMinor = 0;
@@ -295,7 +335,7 @@ if (!function_exists('repayment_quick_amounts')) {
             }
         }
 
-        $totalOutstandingMinor = $penaltyOutstandingMinor + $scheduleOutstandingMinor;
+        $totalOutstandingMinor = $penaltyOutstandingMinor + $rolloverOutstandingMinor + $scheduleOutstandingMinor;
         if ($totalOutstandingMinor <= 0) {
             return [];
         }
@@ -363,7 +403,7 @@ if (!function_exists('repayment_quick_amounts')) {
             $penaltyOutstandingMinor > 0
                 ? 'The next instalment plus the outstanding penalty, which is what it takes to actually clear it.'
                 : 'The next instalment due on this loan.',
-            $penaltyOutstandingMinor + $nextInstalmentMinor,
+            $penaltyOutstandingMinor + $rolloverOutstandingMinor + $nextInstalmentMinor,
             $nextDueDate,
             $penaltyOutstandingMinor
         );
@@ -374,7 +414,7 @@ if (!function_exists('repayment_quick_amounts')) {
             $overdueCount === 1
                 ? 'The one instalment already past its due date, plus the penalty.'
                 : $overdueCount . ' instalments already past their due date, plus the penalty.',
-            $penaltyOutstandingMinor + $overdueOutstandingMinor,
+            $penaltyOutstandingMinor + $rolloverOutstandingMinor + $overdueOutstandingMinor,
             null,
             $penaltyOutstandingMinor
         );
@@ -438,6 +478,70 @@ if (!function_exists('repayment_upcoming_instalments')) {
     }
 }
 
+if (!function_exists('repayment_total_owed')) {
+    /**
+     * What a loan owes right now, all in: the unpaid schedule (interest +
+     * principal) + the live penalty + the live rollover interest (P3-12), as of
+     * today. Built from the very helpers record_repayment() caps a payment
+     * with, so a screen showing this figure can never offer more or less than
+     * the server will accept. A loan not open for repayment owes its stored
+     * remainingBalance (unchanged behaviour for those screens).
+     *
+     * READ PATHS ONLY (loans.list / loans.get / loans.transparency /
+     * loans.eligibility). A penalty or rollover set-up fault does NOT fail the
+     * whole read: that loan gets totalOwed/penaltyDue/rolloverInterestDue null
+     * and totalOwedError, a plain sentence, so screens fall back to the stored
+     * balance and say why. Write paths (record/approve/settle) still refuse
+     * loudly through repayment_penalty_or_501 / repayment_rollover_or_501.
+     *
+     * @return array{totalOwed:?string, penaltyDue:?string, rolloverInterestDue:?string, totalOwedError:?string}
+     */
+    function repayment_total_owed(PDO $pdo, array $loan, ?array $rules): array
+    {
+        if (!in_array((string) ($loan['status'] ?? ''), REPAYMENT_PAYABLE_STATUSES, true)) {
+            return [
+                'totalOwed' => money_from_minor(money_to_minor(trim((string) ($loan['remainingBalance'] ?? '0.00')))),
+                'penaltyDue' => '0.00',
+                'rolloverInterestDue' => '0.00',
+                'totalOwedError' => null,
+            ];
+        }
+
+        $unknown = static function (string $why): array {
+            return [
+                'totalOwed' => null,
+                'penaltyDue' => null,
+                'rolloverInterestDue' => null,
+                'totalOwedError' => $why,
+            ];
+        };
+        try {
+            $penaltyMinor = money_to_minor(compute_loan_penalty($loan, $rules)['amountOutstanding']);
+        } catch (RuntimeException $e) {
+            return $unknown('The group\'s late-payment penalty is not fully set up, so the full amount owed '
+                . 'cannot be worked out yet.');
+        }
+        try {
+            $rolloverMinor = money_to_minor(compute_loan_rollover($pdo, $loan)['amountOutstanding']);
+        } catch (RuntimeException $e) {
+            return $unknown('This loan\'s overdue interest rate is not set up, so the full amount owed '
+                . 'cannot be worked out yet.');
+        }
+        $scheduleMinor = 0;
+        foreach (repayment_fetch_schedule($pdo, (string) $loan['loanId']) as $row) {
+            $split = repayment_split_instalment($row);
+            $scheduleMinor += $split['interestOutstanding'] + $split['principalOutstanding'];
+        }
+
+        return [
+            'totalOwed' => money_from_minor($scheduleMinor + $penaltyMinor + $rolloverMinor),
+            'penaltyDue' => money_from_minor($penaltyMinor),
+            'rolloverInterestDue' => money_from_minor($rolloverMinor),
+            'totalOwedError' => null,
+        ];
+    }
+}
+
 if (!function_exists('loan_balance')) {
     /**
      * GET repayments.balance — the loan, its schedule, and its LIVE penalty
@@ -463,6 +567,7 @@ if (!function_exists('loan_balance')) {
 
         $rules = penalty_fetch_rules($pdo, (string) $loan['groupId']);
         $penalty = repayment_penalty_or_501($loan, $rules);
+        $rollover = repayment_rollover_or_501($pdo, $loan);
 
         $schedule = repayment_fetch_schedule($pdo, $loanId);
 
@@ -503,12 +608,16 @@ if (!function_exists('loan_balance')) {
             'loan' => $loan,
             'schedule' => $schedule,
             'penalty' => $penalty,
+            // Rollover interest past the term (P3-12), derived on read like the
+            // penalty. Zero figures for a keep_on_loan loan.
+            'rollover' => $rollover,
             'history' => $history,
             // Server-computed preset amounts for the record-payment form, so the
             // borrower picks an outcome ("pay it off") rather than typing a figure.
             'quickAmounts' => repayment_quick_amounts(
                 $schedule,
-                money_to_minor($penalty['amountOutstanding'])
+                money_to_minor($penalty['amountOutstanding']),
+                money_to_minor($rollover['amountOutstanding'])
             ),
             // Every instalment still to pay, with its date — so a borrower can see
             // not just what is due next but what follows it and when.
@@ -578,6 +687,8 @@ if (!function_exists('record_repayment')) {
         $rules = penalty_fetch_rules($pdo, (string) $loan['groupId']);
         $penalty = repayment_penalty_or_501($loan, $rules);
         $penaltyOutstandingMinor = money_to_minor($penalty['amountOutstanding']);
+        $rollover = repayment_rollover_or_501($pdo, $loan);
+        $rolloverOutstandingMinor = money_to_minor($rollover['amountOutstanding']);
 
         $schedule = repayment_fetch_schedule($pdo, $loanId);
 
@@ -589,7 +700,7 @@ if (!function_exists('record_repayment')) {
             $scheduleOutstandingMinor += $split['interestOutstanding'] + $split['principalOutstanding'];
         }
 
-        $totalOutstandingMinor = $penaltyOutstandingMinor + $scheduleOutstandingMinor;
+        $totalOutstandingMinor = $penaltyOutstandingMinor + $rolloverOutstandingMinor + $scheduleOutstandingMinor;
 
         if ($totalOutstandingMinor <= 0) {
             json_error('This loan has nothing outstanding to repay.', 409);
@@ -602,7 +713,7 @@ if (!function_exists('record_repayment')) {
             json_error('Payment exceeds the outstanding balance.', 422);
         }
 
-        $split = repayment_allocate($amountMinor, $penaltyOutstandingMinor, $schedule);
+        $split = repayment_allocate($amountMinor, $penaltyOutstandingMinor, $schedule, $rolloverOutstandingMinor);
 
         $paymentId = bin2hex(random_bytes(16));
         $proofUrl = $body['proofOfPaymentImageUrl'] ?? null;
@@ -614,11 +725,11 @@ if (!function_exists('record_repayment')) {
         $insert = $pdo->prepare(
             'INSERT INTO loan_payments '
             . '(paymentId, loanId, groupId, uid, userName, amount, principalPortion, '
-            . 'interestPortion, penaltyPortion, scheduledAmount, scheduledMonth, status, '
+            . 'interestPortion, rolloverInterestPortion, penaltyPortion, scheduledAmount, scheduledMonth, status, '
             . 'proofOfPaymentImageUrl, proofOfPaymentUploadedAt, paidAt, createdAt, '
             . 'paymentMethod, notes) '
             . 'VALUES (:paymentId, :loanId, :groupId, :uid, :userName, :amount, :principalPortion, '
-            . ":interestPortion, :penaltyPortion, :scheduledAmount, :scheduledMonth, 'pending', "
+            . ":interestPortion, :rolloverInterestPortion, :penaltyPortion, :scheduledAmount, :scheduledMonth, 'pending', "
             . ':proofUrl, :proofUploadedAt, NOW(), NOW(), :paymentMethod, :notes)'
         );
         $insert->execute([
@@ -630,6 +741,7 @@ if (!function_exists('record_repayment')) {
             ':amount' => money_from_minor($amountMinor),
             ':principalPortion' => money_from_minor($split['principal']),
             ':interestPortion' => money_from_minor($split['interest']),
+            ':rolloverInterestPortion' => money_from_minor($split['rollover']),
             ':penaltyPortion' => money_from_minor($split['penalty']),
             ':scheduledAmount' => (string) $loan['monthlyPayment'],
             ':scheduledMonth' => $split['scheduledMonth'] ?? 0,
@@ -647,10 +759,13 @@ if (!function_exists('record_repayment')) {
             'allocation' => [
                 'penaltyPortion' => money_from_minor($split['penalty']),
                 'interestPortion' => money_from_minor($split['interest']),
+                // The part of interestPortion that is rollover interest (P3-12).
+                'rolloverInterestPortion' => money_from_minor($split['rollover']),
                 'principalPortion' => money_from_minor($split['principal']),
                 'amount' => money_from_minor($amountMinor),
             ],
             'penalty' => $penalty,
+            'rollover' => $rollover,
         ], 201);
     }
 }
@@ -671,6 +786,11 @@ if (!function_exists('repayment_apply_approved')) {
      *                            before this payment was applied
      * @param array|null $penalty compute_loan_penalty() figures; needed when
      *                            $penaltyMinor > 0 (recorded on the settlement)
+     * @param int        $rolloverMinor the part of $interestMinor that is
+     *                            rollover interest (P3-12). It was never part of
+     *                            the schedule or totalRepayment, so it is not
+     *                            applied to them; it is a fact on the payment row
+     *                            (loan_payments.rolloverInterestPortion) only.
      * @return array{remainingBalanceMinor:int, completed:bool}
      *
      * @throws RuntimeException when the payment cannot be applied in full.
@@ -682,12 +802,18 @@ if (!function_exists('repayment_apply_approved')) {
         int $interestMinor,
         int $principalMinor,
         ?array $penalty,
-        string $approvedByUid
+        string $approvedByUid,
+        int $rolloverMinor = 0
     ): array {
+        if ($rolloverMinor < 0 || $rolloverMinor > $interestMinor) {
+            throw new RuntimeException('Rollover interest portion is not part of the interest paid.');
+        }
+
         // Only interest and principal repay the LOAN. The penalty is a separate
         // charge that was never part of totalRepayment, so it must not reduce the
         // outstanding balance — it is recorded against penaltiesCharged instead.
-        $ledgerMinor = $interestMinor + $principalMinor;
+        // Rollover interest likewise sits outside the schedule.
+        $ledgerMinor = ($interestMinor - $rolloverMinor) + $principalMinor;
 
         // Apply interest + principal across the schedule, oldest first — the
         // same order the split was computed in.
@@ -756,6 +882,17 @@ if (!function_exists('repayment_apply_approved')) {
         }
 
         $completed = $remainingBalanceMinor === 0;
+
+        // P3-12: a loan still owing rollover interest is not settled. Read after
+        // the schedule update above and with this payment's row already approved
+        // by the caller (same connection, same transaction), so it nets this
+        // payment's own rollover portion.
+        if ($completed) {
+            $rollover = compute_loan_rollover($pdo, $loan);
+            if (money_to_minor($rollover['amountOutstanding']) > 0) {
+                $completed = false;
+            }
+        }
 
         // Fully bound — the completion state is passed as a parameter, never
         // spliced into the SQL text.
@@ -841,7 +978,8 @@ if (!function_exists('approve_repayment')) {
 
         $paymentStmt = $pdo->prepare(
             'SELECT paymentId, loanId, groupId, uid, amount, principalPortion, interestPortion, '
-            . 'penaltyPortion, status FROM loan_payments WHERE paymentId = :paymentId LIMIT 1'
+            . 'rolloverInterestPortion, penaltyPortion, status FROM loan_payments '
+            . 'WHERE paymentId = :paymentId LIMIT 1'
         );
         $paymentStmt->execute([':paymentId' => $paymentId]);
         $payment = $paymentStmt->fetch();
@@ -863,6 +1001,8 @@ if (!function_exists('approve_repayment')) {
         $penaltyMinor = money_to_minor(trim((string) $payment['penaltyPortion']));
         $interestMinor = money_to_minor(trim((string) $payment['interestPortion']));
         $principalMinor = money_to_minor(trim((string) $payment['principalPortion']));
+        // NULL on rows recorded before P3-12 = no rollover interest in them.
+        $rolloverMinor = money_to_minor(trim((string) ($payment['rolloverInterestPortion'] ?? '0.00')));
 
         // Re-assert the reconciliation at the point the money actually moves. A
         // stored payment whose parts do not sum to its whole never gets applied.
@@ -899,7 +1039,8 @@ if (!function_exists('approve_repayment')) {
                 $interestMinor,
                 $principalMinor,
                 $penalty,
-                (string) $caller['uid']
+                (string) $caller['uid'],
+                $rolloverMinor
             );
 
             $pdo->commit();

@@ -76,6 +76,34 @@ $columns = [
     'cycle_payouts' => [
         'loanOffsetAmount' => 'DECIMAL(15,2) NULL DEFAULT NULL',
     ],
+    // P3-12 (2026-12-03): the part of interestPortion that paid rollover
+    // interest (charged past the term). NULL = none (every row before P3-12).
+    'loan_payments' => [
+        'rolloverInterestPortion' => 'DECIMAL(15,2) NULL DEFAULT NULL',
+    ],
+];
+// EMAIL_PLAN T1 (2026-12-03): email verify link, password-change stamp (a session
+// older than passwordChangedAt is refused), tokened invites, group logo. All NULL:
+// NULL = no token / never sent / no logo (current behaviour).
+$columns['users'] += [
+    'emailVerifyTokenHash' => 'CHAR(64) NULL',
+    'emailVerifyExpiresAt' => 'DATETIME NULL',
+    'emailVerifySentAt'    => 'DATETIME NULL',
+    'passwordChangedAt'    => 'DATETIME NULL',
+];
+$columns['invitations'] = [
+    'tokenHash'      => 'CHAR(64) NULL',
+    'tokenExpiresAt' => 'DATETIME NULL',
+    'sentAt'         => 'DATETIME NULL',
+];
+$columns['groups'] += [
+    'logoUrl' => 'VARCHAR(512) NULL',
+];
+
+// Named non-unique token lookup indexes, guarded by INDEX_NAME (EMAIL_PLAN T0-5).
+$namedIndexes = [
+    ['users', 'idx_users_emailVerifyTokenHash', 'emailVerifyTokenHash'],
+    ['invitations', 'idx_invitations_tokenHash', 'tokenHash'],
 ];
 
 $colExists = $pdo->prepare(
@@ -143,6 +171,36 @@ if (!$hasKeyCol) {
     }
 }
 
+$idxByName = $pdo->prepare(
+    'SELECT COUNT(*) FROM INFORMATION_SCHEMA.STATISTICS
+      WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND INDEX_NAME = ?'
+);
+foreach ($namedIndexes as [$table, $name, $col]) {
+    $colExists->execute([$table, $col]);
+    $hasCol = (int) $colExists->fetchColumn() > 0;
+    $colExists->closeCursor();
+    if (!$hasCol) {
+        echo "  {$table} {$name}: skipped ({$col} missing)\n";
+        $failed = true;
+        continue;
+    }
+    $idxByName->execute([$table, $name]);
+    $hasIdx = (int) $idxByName->fetchColumn() > 0;
+    $idxByName->closeCursor();
+    if ($hasIdx) {
+        echo "  {$table} {$name}: already present\n";
+        continue;
+    }
+    $sql = "ALTER TABLE `{$table}` ADD INDEX `{$name}` (`{$col}`)";
+    try {
+        $pdo->exec($sql);
+        echo "  {$table} {$name}: ADDED  ({$sql})\n";
+    } catch (PDOException $e) {
+        $failed = true;
+        echo "  {$table} {$name}: FAILED (", $e->getMessage(), ")\n";
+    }
+}
+
 if ($blankRaw) {
     $rawExists = $pdo->prepare(
         'SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
@@ -176,6 +234,17 @@ foreach ($columns as $table => $defs) {
 }
 foreach ($pdo->query("SHOW INDEX FROM system_settings WHERE Column_name = 'settingKey'") as $r) {
     echo "  system_settings index {$r['Key_name']} non_unique={$r['Non_unique']}\n";
+}
+foreach ($namedIndexes as [$table, $name, $col]) {
+    $st = $pdo->query("SHOW INDEX FROM `{$table}` WHERE Key_name = " . $pdo->quote($name));
+    $r = $st->fetch();
+    $st->closeCursor();
+    if ($r) {
+        echo "  {$table} index {$r['Key_name']} ({$r['Column_name']}) non_unique={$r['Non_unique']}\n";
+    } else {
+        echo "  {$table} index {$name} MISSING\n";
+        $failed = true;
+    }
 }
 echo '  users WHERE rawPassword IS NOT NULL: ',
     $pdo->query('SELECT COUNT(*) FROM users WHERE rawPassword IS NOT NULL')->fetchColumn(), "\n";

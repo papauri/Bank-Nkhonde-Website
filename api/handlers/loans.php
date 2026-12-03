@@ -21,6 +21,9 @@ require_once __DIR__ . '/../../config/database.php';
 // a member's contribution arrears/penalty standing, computed the same way
 // payments.obligations shows it to that member.
 require_once __DIR__ . '/payments.php';
+// repayment_total_owed() — the all-in amount owed (schedule + penalty +
+// rollover interest) shown on loan rows, from the helpers repayments caps with.
+require_once __DIR__ . '/repayments.php';
 
 // Fallbacks used only when a group has no group_rules row at all.
 const LOAN_FALLBACK_MIN_MONTHS = 1;
@@ -677,7 +680,19 @@ if (!function_exists('list_loans')) {
         // "Received" and "Balance" on the member dashboard are two columns of one
         // set of loans and can never be scoped differently.
         $activeBalanceMinor = 0;
-        foreach ($rows as $row) {
+        // P3-12: all-in owed today on the still-open loans (schedule + penalty +
+        // rollover interest); activeBalance stays the stored schedule balance.
+        $activeOwedMinor = 0;
+        // A loan whose all-in figure cannot be worked out (set-up fault) is
+        // left out of activeOwed, and the summary says so.
+        $activeOwedIncomplete = false;
+        $owedRules = penalty_fetch_rules($pdo, $groupId);
+        foreach ($rows as $i => $row) {
+            $owed = repayment_total_owed($pdo, $row, $owedRules);
+            $rows[$i]['totalOwed'] = $owed['totalOwed'];
+            $rows[$i]['rolloverInterestDue'] = $owed['rolloverInterestDue'];
+            $rows[$i]['penaltyDue'] = $owed['penaltyDue'];
+            $rows[$i]['totalOwedError'] = $owed['totalOwedError'];
             $principalMinor = money_to_minor(
                 trim((string) ($row['approvedAmount'] ?? $row['principalAmount']))
             );
@@ -687,6 +702,11 @@ if (!function_exists('list_loans')) {
             if (in_array((string) $row['status'], ['approved', 'disbursed'], true)) {
                 $activePrincipalMinor += $principalMinor;
                 $activeBalanceMinor += money_to_minor(trim((string) $row['remainingBalance']));
+                if ($owed['totalOwed'] === null) {
+                    $activeOwedIncomplete = true;
+                } else {
+                    $activeOwedMinor += money_to_minor($owed['totalOwed']);
+                }
             }
             if (in_array((string) $row['status'], ['approved', 'disbursed', 'completed', 'defaulted'], true)) {
                 $issuedPrincipalMinor += $principalMinor;
@@ -701,6 +721,9 @@ if (!function_exists('list_loans')) {
                 'totalInterest' => money_from_minor($totalInterestMinor),
                 'activePrincipal' => money_from_minor($activePrincipalMinor),
                 'activeBalance' => money_from_minor($activeBalanceMinor),
+                'activeOwed' => money_from_minor($activeOwedMinor),
+                // True when activeOwed skips a loan whose all-in figure is unknown.
+                'activeOwedIncomplete' => $activeOwedIncomplete,
                 'issuedPrincipal' => money_from_minor($issuedPrincipalMinor),
             ],
         ]);
@@ -730,6 +753,13 @@ if (!function_exists('get_loan')) {
             . 'FROM loan_repayment_schedule WHERE loanId = :loanId ORDER BY month ASC'
         );
         $scheduleStmt->execute([':loanId' => $loanId]);
+
+        // P3-12: all-in owed today (schedule + penalty + rollover interest).
+        $owed = repayment_total_owed($pdo, $loan, penalty_fetch_rules($pdo, (string) $loan['groupId']));
+        $loan['totalOwed'] = $owed['totalOwed'];
+        $loan['rolloverInterestDue'] = $owed['rolloverInterestDue'];
+        $loan['penaltyDue'] = $owed['penaltyDue'];
+        $loan['totalOwedError'] = $owed['totalOwedError'];
 
         /* THE PAYMENT LOG — what was actually handed over, and when.
            The schedule says what SHOULD happen; this says what DID. A loan
@@ -775,7 +805,9 @@ if (!function_exists('group_loan_transparency')) {
      * WHAT IT DOES NOT EXPOSE, deliberately: no contact details, no proof-of-
      * payment documents, no collateral or guarantor records, no penalty figures,
      * no per-instalment schedule. Only what a member needs to judge the group's
-     * lending: who borrowed, how much, and how much is still owed.
+     * lending: who borrowed, how much, and how much is still owed. "Still
+     * owed" (totalOwed) is the all-in figure (P3-12), one total with no
+     * penalty / rollover breakdown.
      *
      * Every figure is summed ROW-WISE in integer minor units — never SQL SUM()
      * on a DECIMAL, never a float.
@@ -811,6 +843,9 @@ if (!function_exists('group_loan_transparency')) {
         $stmt->execute([':groupId' => $groupId]);
 
         $byMember = [];
+        // P3-12: all-in owed today per open loan, from the same helper loans.list
+        // and loans.get use (schedule + unpaid penalty + unpaid rollover).
+        $owedRules = penalty_fetch_rules($pdo, $groupId);
         $monthStart = (new DateTimeImmutable('first day of this month'))->setTime(0, 0, 0);
         $approvedThisMonthMinor = 0;
         $approvedThisMonthCount = 0;
@@ -823,6 +858,8 @@ if (!function_exists('group_loan_transparency')) {
                     'fullName' => $row['fullName'] ?? 'Unknown',
                     'borrowedMinor' => 0,
                     'outstandingMinor' => 0,
+                    'owedMinor' => 0,
+                    'owedError' => null,
                     'activeLoans' => 0,
                 ];
             }
@@ -838,7 +875,23 @@ if (!function_exists('group_loan_transparency')) {
 
             $byMember[$uid]['borrowedMinor'] += $principalMinor;
             $byMember[$uid]['outstandingMinor'] += $outstandingMinor;
-            if ($outstandingMinor > 0) {
+            // Only an open loan owes anything; a completed one owes 0. The
+            // active count follows the all-in figure, so a loan still owing
+            // rollover interest is never shown as repaid.
+            $owedMinor = 0;
+            if (in_array((string) $row['status'], ['approved', 'disbursed'], true)) {
+                $owed = repayment_total_owed($pdo, $row, $owedRules);
+                if ($owed['totalOwed'] === null) {
+                    // Set-up fault: all-in unknown. Left out of the sums and
+                    // flagged; the stored balance decides whether it is active.
+                    $byMember[$uid]['owedError'] = $owed['totalOwedError'];
+                    $owedMinor = $outstandingMinor;
+                } else {
+                    $owedMinor = money_to_minor($owed['totalOwed']);
+                    $byMember[$uid]['owedMinor'] += $owedMinor;
+                }
+            }
+            if ($owedMinor > 0) {
                 $byMember[$uid]['activeLoans']++;
             }
 
@@ -857,21 +910,37 @@ if (!function_exists('group_loan_transparency')) {
         $members = [];
         $totalBorrowedMinor = 0;
         $totalOutstandingMinor = 0;
+        $totalOwedMinor = 0;
+        $totalOwedIncomplete = false;
         foreach ($byMember as $m) {
             $totalBorrowedMinor += $m['borrowedMinor'];
             $totalOutstandingMinor += $m['outstandingMinor'];
+            // Known loans only; an unknown one is flagged, never guessed.
+            $totalOwedMinor += $m['owedMinor'];
+            if ($m['owedError'] !== null) {
+                $totalOwedIncomplete = true;
+            }
             $members[] = [
                 'uid' => $m['uid'],
                 'fullName' => $m['fullName'],
                 'totalBorrowed' => money_from_minor($m['borrowedMinor']),
+                // Stored schedule balance (kept for existing readers).
                 'outstanding' => money_from_minor($m['outstandingMinor']),
+                // All-in owed today: what a member is shown as "owed". Null when
+                // one of their loans cannot be worked out (totalOwedError says why).
+                'totalOwed' => $m['owedError'] === null ? money_from_minor($m['owedMinor']) : null,
+                'totalOwedError' => $m['owedError'],
                 'activeLoans' => $m['activeLoans'],
             ];
         }
 
-        // Ranked by what is still owed — the group's own risk, largest first.
-        usort($members, static function (array $a, array $b): int {
-            return money_to_minor($b['outstanding']) <=> money_to_minor($a['outstanding']);
+        // Ranked by what is still owed, all in (the stored balance where the
+        // all-in figure is unknown) — the group's own risk, largest first.
+        $rankMinor = static function (array $m): int {
+            return money_to_minor($m['totalOwed'] ?? $m['outstanding']);
+        };
+        usort($members, static function (array $a, array $b) use ($rankMinor): int {
+            return $rankMinor($b) <=> $rankMinor($a);
         });
 
         /* --- THE POT: what is actually available to lend right now. ---
@@ -924,6 +993,8 @@ if (!function_exists('group_loan_transparency')) {
                 'memberCount' => count($members),
                 'totalBorrowed' => money_from_minor($totalBorrowedMinor),
                 'totalOutstanding' => money_from_minor($totalOutstandingMinor),
+                'totalOwed' => money_from_minor($totalOwedMinor),
+                'totalOwedIncomplete' => $totalOwedIncomplete,
                 'approvedThisMonth' => money_from_minor($approvedThisMonthMinor),
                 'approvedThisMonthCount' => $approvedThisMonthCount,
                 'contributions' => money_from_minor($contributedMinor),
@@ -1285,7 +1356,7 @@ if (!function_exists('loan_member_standing')) {
     function loan_member_standing(PDO $pdo, string $groupId, string $uid): array
     {
         $stmt = $pdo->prepare(
-            'SELECT loanNumber, status, remainingBalance FROM loans '
+            'SELECT loanId, loanNumber, status, remainingBalance FROM loans '
             . 'WHERE groupId = :groupId AND borrowerId = :uid '
             // A loan only counts against the allowance while money is still owed
             // on it. Status alone over-counts: a balance can reach zero without
@@ -1479,12 +1550,18 @@ if (!function_exists('loan_eligibility_endpoint')) {
         $standing = loan_member_standing($pdo, $groupId, $targetUid);
         $eligibility = loan_eligibility_check($rules, $standing);
 
+        // P3-12: each loan's all-in owed today, from the same read-safe helper
+        // loans.list/get use (null + totalOwedError on a set-up fault).
+        $owedRules = penalty_fetch_rules($pdo, $groupId);
         $activeLoans = [];
         foreach ($standing['activeLoans'] as $loan) {
+            $owed = repayment_total_owed($pdo, $loan, $owedRules);
             $activeLoans[] = [
                 'loanNumber' => $loan['loanNumber'],
                 'status' => $loan['status'],
                 'remainingBalance' => money_from_minor(money_to_minor(trim((string) $loan['remainingBalance']))),
+                'totalOwed' => $owed['totalOwed'],
+                'totalOwedError' => $owed['totalOwedError'],
             ];
         }
 
