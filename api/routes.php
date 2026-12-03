@@ -110,6 +110,9 @@ const ROUTES = [
     'sheet.contributions' => ['GET', 'sheet_contributions'],
     // Task 6: bulk contribution save (validate|save), all-or-nothing, idempotent, audited.
     'sheet.saveContributions' => ['POST', 'sheet_save_contributions'],
+    // Task 7: the Members tab (contact details only); admin roles only.
+    'sheet.members' => ['GET', 'sheet_members'],
+    'sheet.saveMembers' => ['POST', 'sheet_save_members'],
 
     'statement.get' => ['GET', 'get_statement'],
 

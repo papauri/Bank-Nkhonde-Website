@@ -265,14 +265,136 @@ if (!function_exists('member_select_row')) {
     }
 }
 
-if (!function_exists('update_member')) {
+// Column widths (characters, utf8mb4) from database/schema.sql: members.phone
+// and members.whatsappNumber varchar(20); users.nextOfKinName varchar(255),
+// nextOfKinPhone varchar(20), nextOfKinRelationship varchar(100). SHEETS_PLAN D9.
+const MEMBER_CONTACT_MAX_LENGTHS = [
+    'phone' => 20,
+    'whatsappNumber' => 20,
+    'nextOfKinName' => 255,
+    'nextOfKinPhone' => 20,
+    'nextOfKinRelationship' => 100,
+];
+
+if (!function_exists('member_update_contacts_core')) {
     /**
-     * POST members.update — edit a member's own profile/contact fields.
+     * The shared write behind members.update and sheet.saveMembers.
      *
      * Explicit whitelist of literal column fragments — never build the SET
      * clause from raw client keys. role, status, groupId, uid and every
-     * money/eligibility column are NEVER reachable through this endpoint; they
-     * have their own dedicated, more tightly gated endpoints.
+     * money/eligibility column are NEVER reachable here. Keys of $fields that
+     * are not on the whitelist are ignored (as members.update always did).
+     * The members fields are phone, whatsappNumber, profileImageUrl, fullName;
+     * the KYC fields live on `users` (per person, so shared across that
+     * person's groups). Either set may be empty, not both.
+     *
+     * Never emits a response and never begins, commits or rolls back: safe
+     * inside a caller's transaction.
+     *
+     * @return array|null the members row after the update
+     * @throws BnRefusal 422 empty fullName / nothing to update / too long; 404 not a member
+     */
+    function member_update_contacts_core(PDO $pdo, string $groupId, string $uid, array $fields): ?array
+    {
+        $updates = [];
+        $params = [':groupId' => $groupId, ':uid' => $uid];
+
+        if (array_key_exists('phone', $fields)) {
+            $updates[] = 'phone = :phone';
+            $params[':phone'] = member_optional_text($fields['phone']);
+        }
+        if (array_key_exists('whatsappNumber', $fields)) {
+            $updates[] = 'whatsappNumber = :whatsappNumber';
+            $params[':whatsappNumber'] = member_optional_text($fields['whatsappNumber']);
+        }
+        if (array_key_exists('profileImageUrl', $fields)) {
+            $updates[] = 'profileImageUrl = :profileImageUrl';
+            $params[':profileImageUrl'] = member_optional_text($fields['profileImageUrl']);
+        }
+        if (array_key_exists('fullName', $fields)) {
+            $fullName = trim((string) $fields['fullName']);
+            if ($fullName === '') {
+                throw new BnRefusal('fullName cannot be empty.', 422);
+            }
+            $updates[] = 'fullName = :fullName';
+            $params[':fullName'] = $fullName;
+        }
+
+        // Optional KYC fields (guarantor, collateral, ID, next-of-kin) live on
+        // `users`, not `members` — a per-person attribute, not per-membership.
+        $kycFields = [
+            'guarantorName', 'guarantorPhone', 'guarantorRelationship', 'guarantorAddress',
+            'collateralDescription', 'idType', 'idNumber',
+            'nextOfKinName', 'nextOfKinPhone', 'nextOfKinRelationship',
+        ];
+
+        $userUpdates = [];
+        $userParams = [':uid' => $uid];
+        foreach ($kycFields as $field) {
+            if (array_key_exists($field, $fields)) {
+                // Literal fragments only — $field comes from THIS hardcoded
+                // list, never from the client's key set.
+                $userUpdates[] = "{$field} = :{$field}";
+                $userParams[":{$field}"] = member_optional_text($fields[$field]);
+            }
+        }
+
+        if (empty($updates) && empty($userUpdates)) {
+            throw new BnRefusal('No updatable fields provided.', 422);
+        }
+
+        $exists = member_select_row($pdo, $groupId, $uid);
+        if ($exists === null) {
+            throw new BnRefusal('Member not found.', 404);
+        }
+
+        // D9: the stored (trimmed) value must fit its column; an over-long
+        // value is a 422 here, never a database error.
+        foreach (MEMBER_CONTACT_MAX_LENGTHS as $field => $max) {
+            if (!array_key_exists($field, $fields)) {
+                continue;
+            }
+            $value = member_optional_text($fields[$field]);
+            if ($value !== null && mb_strlen($value, 'UTF-8') > $max) {
+                throw new BnRefusal("{$field} is too long (at most {$max} characters).", 422);
+            }
+        }
+
+        if (!empty($updates)) {
+            $updates[] = 'updatedAt = NOW()';
+            $sql = 'UPDATE members SET ' . implode(', ', $updates) . ' WHERE groupId = :groupId AND uid = :uid';
+            $stmt = $pdo->prepare($sql);
+            $stmt->execute($params);
+        }
+
+        // $uid is already confirmed above to be a member of this groupId; no
+        // additional auth check is added here.
+        if (!empty($userUpdates)) {
+            $userUpdates[] = 'updatedAt = NOW()';
+            $userSql = 'UPDATE users SET ' . implode(', ', $userUpdates) . ' WHERE uid = :uid';
+            try {
+                $pdo->prepare($userSql)->execute($userParams);
+            } catch (PDOException $e) {
+                // If KYC columns don't exist yet (migration 011 not applied),
+                // silently skip the KYC update — the member row was still saved.
+                if (stripos($e->getMessage(), 'Unknown column') === false) {
+                    throw $e;
+                }
+            }
+        }
+
+        return member_select_row($pdo, $groupId, $uid);
+    }
+}
+
+if (!function_exists('update_member')) {
+    /**
+     * POST members.update — edit a member's own profile/contact fields,
+     * through member_update_contacts_core (the whitelist lives there).
+     *
+     * role, status, groupId, uid and every money/eligibility column are NEVER
+     * reachable through this endpoint; they have their own dedicated, more
+     * tightly gated endpoints.
      */
     function update_member(): void
     {
@@ -289,84 +411,31 @@ if (!function_exists('update_member')) {
 
         require_role($groupId, ['admin', 'senior_admin', 'treasurer']);
 
-        $pdo = getDbConnection();
-
-        $updates = [];
-        $params = [':groupId' => $groupId, ':uid' => $uid];
-
-        if (array_key_exists('phone', $body)) {
-            $updates[] = 'phone = :phone';
-            $params[':phone'] = member_optional_text($body['phone']);
-        }
-        if (array_key_exists('whatsappNumber', $body)) {
-            $updates[] = 'whatsappNumber = :whatsappNumber';
-            $params[':whatsappNumber'] = member_optional_text($body['whatsappNumber']);
-        }
-        if (array_key_exists('profileImageUrl', $body)) {
-            $updates[] = 'profileImageUrl = :profileImageUrl';
-            $params[':profileImageUrl'] = member_optional_text($body['profileImageUrl']);
-        }
-        if (array_key_exists('fullName', $body)) {
-            $fullName = trim((string) $body['fullName']);
-            if ($fullName === '') {
-                json_error('fullName cannot be empty.', 422);
+        // Unchanged rule of this endpoint: at least one members-table field
+        // (a body with only KYC keys was always a 422). An empty fullName is
+        // reported first, as before.
+        $hasMemberField = false;
+        foreach (['phone', 'whatsappNumber', 'profileImageUrl', 'fullName'] as $field) {
+            if (array_key_exists($field, $body)) {
+                $hasMemberField = true;
             }
-            $updates[] = 'fullName = :fullName';
-            $params[':fullName'] = $fullName;
         }
-
-        if (empty($updates)) {
+        if (array_key_exists('fullName', $body) && trim((string) $body['fullName']) === '') {
+            json_error('fullName cannot be empty.', 422);
+        }
+        if (!$hasMemberField) {
             json_error('No updatable fields provided.', 422);
         }
 
-        $updates[] = 'updatedAt = NOW()';
+        $pdo = getDbConnection();
 
-        $exists = member_select_row($pdo, $groupId, $uid);
-        if ($exists === null) {
-            json_error('Member not found.', 404);
+        try {
+            $row = member_update_contacts_core($pdo, $groupId, $uid, $body);
+        } catch (BnRefusal $e) {
+            json_error($e->publicMessage, $e->httpCode);
         }
 
-        $sql = 'UPDATE members SET ' . implode(', ', $updates) . ' WHERE groupId = :groupId AND uid = :uid';
-        $stmt = $pdo->prepare($sql);
-        $stmt->execute($params);
-
-        // Optional KYC fields (guarantor, collateral, ID, next-of-kin) live on
-        // `users`, not `members` — a per-person attribute, not per-membership.
-        // Entirely optional: if the body has none of these keys, skip this
-        // second update. $uid is already confirmed above to be a member of
-        // this groupId; no additional auth check is added here.
-        $kycFields = [
-            'guarantorName', 'guarantorPhone', 'guarantorRelationship', 'guarantorAddress',
-            'collateralDescription', 'idType', 'idNumber',
-            'nextOfKinName', 'nextOfKinPhone', 'nextOfKinRelationship',
-        ];
-
-        $userUpdates = [];
-        $userParams = [':uid' => $uid];
-        foreach ($kycFields as $field) {
-            if (array_key_exists($field, $body)) {
-                // Literal fragments only — $field comes from THIS hardcoded
-                // list, never from the client's key set.
-                $userUpdates[] = "{$field} = :{$field}";
-                $userParams[":{$field}"] = member_optional_text($body[$field]);
-            }
-        }
-
-        if (!empty($userUpdates)) {
-            $userUpdates[] = 'updatedAt = NOW()';
-            $userSql = 'UPDATE users SET ' . implode(', ', $userUpdates) . ' WHERE uid = :uid';
-            try {
-                $pdo->prepare($userSql)->execute($userParams);
-            } catch (PDOException $e) {
-                // If KYC columns don't exist yet (migration 011 not applied),
-                // silently skip the KYC update — the member row was still saved.
-                if (stripos($e->getMessage(), 'Unknown column') === false) {
-                    throw $e;
-                }
-            }
-        }
-
-        json_response(member_select_row($pdo, $groupId, $uid));
+        json_response($row);
     }
 }
 

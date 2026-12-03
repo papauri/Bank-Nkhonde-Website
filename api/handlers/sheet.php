@@ -22,6 +22,8 @@ require_once __DIR__ . '/../lib/http.php';
 require_once __DIR__ . '/../lib/session.php';
 require_once __DIR__ . '/../lib/money.php';
 require_once __DIR__ . '/payments.php';
+// The Members tab writes through member_update_contacts_core (task 7).
+require_once __DIR__ . '/members.php';
 require_once __DIR__ . '/../../config/database.php';
 
 // Why a cell cannot take money from the grid (SHEETS_PLAN D4). Codes are
@@ -723,6 +725,323 @@ if (!function_exists('sheet_save_contributions')) {
             $outcome = sheet_save_contributions_in_tx(
                 $pdo, $caller, $groupId, $mode, $key, $method, $notes, $year, $changes
             );
+            if ($outcome['commit']) {
+                $pdo->commit();
+            } else {
+                $pdo->rollBack();
+            }
+        } catch (BnRefusal $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            json_error($e->publicMessage, $e->httpCode);
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
+
+        json_response($outcome['body'], $outcome['code']);
+    }
+}
+
+// Members tab (SHEETS_PLAN task 7, D9): contact details only — never role,
+// status or money. The next-of-kin fields live on `users` (per person), so an
+// edit here shows in every group that person belongs to, exactly as
+// members.update does.
+const SHEET_MEMBER_FIELDS = ['phone', 'whatsappNumber', 'nextOfKinName', 'nextOfKinPhone', 'nextOfKinRelationship'];
+const SHEET_MEMBERS_ACTION = 'sheet.saveMembers';
+
+if (!function_exists('sheet_members')) {
+    /**
+     * GET sheet.members?groupId — one row per member of THIS group: uid and
+     * fullName (read only) plus the five editable contact fields. Admins only.
+     */
+    function sheet_members(): void
+    {
+        $groupId = (string) ($_GET['groupId'] ?? '');
+        if ($groupId === '') {
+            json_error('groupId is required.', 422);
+        }
+
+        require_role($groupId, ['admin', 'senior_admin', 'treasurer']);
+
+        $stmt = getDbConnection()->prepare(
+            'SELECT members.uid, members.fullName, members.phone, members.whatsappNumber, '
+            . 'users.nextOfKinName, users.nextOfKinPhone, users.nextOfKinRelationship '
+            . 'FROM members JOIN users ON users.uid = members.uid '
+            . 'WHERE members.groupId = :groupId ORDER BY members.joinedAt ASC, members.uid ASC'
+        );
+        $stmt->execute([':groupId' => $groupId]);
+
+        json_response(['groupId' => $groupId, 'rows' => $stmt->fetchAll()]);
+    }
+}
+
+if (!function_exists('sheet_save_members_in_tx')) {
+    /**
+     * The body of a Members-tab save, inside the handler's open transaction.
+     * Never begins, commits or rolls back; the handler does that from the
+     * result. Mirrors sheet_save_contributions_in_tx (D7, D8, SC6).
+     *
+     * @param array $changes normalised: uid, field, value (string|null, raw)
+     * @return array{code: int, body: array, commit: bool}
+     * @throws BnRefusal for a whole-batch refusal (404 group, 409 key reuse)
+     */
+    function sheet_save_members_in_tx(PDO $pdo, array $caller, string $groupId, string $mode, string $key,
+        array $changes): array
+    {
+        // Lock the group FIRST: Members-tab saves on one group serialise here.
+        $stmt = $pdo->prepare('SELECT groupId, groupName FROM `groups` WHERE groupId = :groupId FOR UPDATE');
+        $stmt->execute([':groupId' => $groupId]);
+        $group = $stmt->fetch();
+        if ($group === false) {
+            throw new BnRefusal('Group not found.', 404);
+        }
+
+        // The before values, locked (the members row of THIS group and the
+        // person's users row, which other groups share). A uid with no row
+        // here is not a member of this group.
+        $uids = array_values(array_unique(array_column($changes, 'uid')));
+        $placeholders = [];
+        $params = [':groupId' => $groupId];
+        foreach ($uids as $i => $u) {
+            $placeholders[] = ":u{$i}";
+            $params[":u{$i}"] = $u;
+        }
+        $stmt = $pdo->prepare(
+            'SELECT members.uid, members.phone, members.whatsappNumber, users.nextOfKinName, '
+            . 'users.nextOfKinPhone, users.nextOfKinRelationship '
+            . 'FROM members JOIN users ON users.uid = members.uid '
+            . 'WHERE members.groupId = :groupId AND members.uid IN (' . implode(', ', $placeholders) . ') FOR UPDATE'
+        );
+        $stmt->execute($params);
+        $current = [];
+        foreach ($stmt->fetchAll() as $r) {
+            $current[$r['uid']] = $r;
+        }
+
+        // Save mode: the audit row before any write. Its primary key is the
+        // idempotency key, so a replay collides here (SC6, D8).
+        $logId = null;
+        if ($mode === 'save') {
+            $canonical = [];
+            $beforeValues = [];
+            foreach ($changes as $ch) {
+                $canonical[] = ['uid' => $ch['uid'], 'field' => $ch['field'], 'value' => $ch['value']];
+                if (isset($current[$ch['uid']]) && in_array($ch['field'], SHEET_MEMBER_FIELDS, true)) {
+                    $beforeValues[] = [
+                        'uid' => $ch['uid'],
+                        'field' => $ch['field'],
+                        'value' => $current[$ch['uid']][$ch['field']],
+                    ];
+                }
+            }
+            usort($canonical, static function (array $a, array $b): int {
+                return strcmp($a['uid'] . '|' . $a['field'], $b['uid'] . '|' . $b['field']);
+            });
+            $payloadHash = hash('sha256', json_encode(['changes' => $canonical], SHEET_JSON_FLAGS));
+            $logId = 'sheet:' . hash('sha256', implode('|', [SHEET_MEMBERS_ACTION, $groupId, (string) $caller['uid'], $key]));
+
+            $stmt = $pdo->prepare('SELECT fullName FROM users WHERE uid = :uid LIMIT 1');
+            $stmt->execute([':uid' => (string) $caller['uid']]);
+            $performedByName = (string) ($stmt->fetchColumn() ?: '');
+
+            $insert = $pdo->prepare(
+                'INSERT INTO audit_logs (logId, action, entityType, entityId, performedBy, performedByName, '
+                . 'performedByRole, groupId, groupName, changesBeforeJson, changesAfterJson, ipAddress, '
+                . 'userAgent, timestamp) VALUES (:logId, :action, :entityType, :entityId, :performedBy, '
+                . ':performedByName, :performedByRole, :groupId, :groupName, :before, NULL, :ip, :ua, NOW())'
+            );
+            try {
+                $insert->execute([
+                    ':logId' => $logId,
+                    ':action' => SHEET_MEMBERS_ACTION,
+                    ':entityType' => 'group',
+                    ':entityId' => $groupId,
+                    ':performedBy' => (string) $caller['uid'],
+                    ':performedByName' => $performedByName,
+                    ':performedByRole' => (string) $caller['role'],
+                    ':groupId' => $groupId,
+                    ':groupName' => (string) $group['groupName'],
+                    ':before' => json_encode([
+                        'payloadHash' => $payloadHash,
+                        'changeCount' => count($changes),
+                        'before' => $beforeValues,
+                    ], SHEET_JSON_FLAGS),
+                    ':ip' => isset($_SERVER['REMOTE_ADDR']) ? substr((string) $_SERVER['REMOTE_ADDR'], 0, 45) : null,
+                    ':ua' => isset($_SERVER['HTTP_USER_AGENT']) ? (string) $_SERVER['HTTP_USER_AGENT'] : null,
+                ]);
+            } catch (PDOException $e) {
+                if (($e->errorInfo[1] ?? null) !== 1062) {
+                    throw $e;
+                }
+                // A replay. Only an exact replay gets the stored result.
+                $stmt = $pdo->prepare(
+                    'SELECT changesBeforeJson, changesAfterJson FROM audit_logs WHERE logId = :logId LIMIT 1'
+                );
+                $stmt->execute([':logId' => $logId]);
+                $stored = $stmt->fetch();
+                $before = $stored === false ? null : json_decode((string) $stored['changesBeforeJson'], true);
+                if (!is_array($before) || !hash_equals((string) ($before['payloadHash'] ?? ''), $payloadHash)) {
+                    throw new BnRefusal('This save key was already used for different changes.', 409);
+                }
+                $after = json_decode((string) $stored['changesAfterJson'], true);
+                if (!is_array($after)) {
+                    throw new RuntimeException('Stored sheet save result is unreadable.');
+                }
+                $after['replayed'] = true;
+                return ['code' => 200, 'body' => $after, 'commit' => false];
+            }
+        }
+
+        $rows = [];
+        $okCount = 0;
+        $refusedCount = 0;
+        foreach ($changes as $ch) {
+            $out = ['uid' => $ch['uid'], 'field' => $ch['field'], 'before' => null, 'after' => null];
+            try {
+                if (!in_array($ch['field'], SHEET_MEMBER_FIELDS, true)) {
+                    throw new BnRefusal(
+                        'Only phone, WhatsApp number and next-of-kin details can be edited in the Sheet view.',
+                        422
+                    );
+                }
+                $cur = $current[$ch['uid']] ?? null;
+                if ($cur === null) {
+                    throw new BnRefusal('That member is not in this group.', 404);
+                }
+                $out['before'] = $cur[$ch['field']];
+                member_update_contacts_core($pdo, $groupId, $ch['uid'], [$ch['field'] => $ch['value']]);
+                $out['after'] = member_optional_text($ch['value']);
+                $okCount++;
+                $out['status'] = 'ok';
+                $out['reason'] = null;
+            } catch (BnRefusal $e) {
+                $refusedCount++;
+                $out['status'] = 'refused';
+                $out['reason'] = $e->publicMessage;
+            }
+            $rows[] = $out;
+        }
+
+        $commit = $mode === 'save' && $refusedCount === 0;
+        foreach ($rows as &$r) {
+            if ($r['status'] === 'ok' && $commit) {
+                $r['status'] = 'saved';
+            }
+            $r['result'] = $r['status'] === 'refused' ? 'refused: ' . $r['reason'] : $r['status'];
+        }
+        unset($r);
+
+        $body = [
+            'saved' => $commit,
+            'replayed' => false,
+            'mode' => $mode,
+            'groupId' => $groupId,
+            'rows' => $rows,
+            'totals' => [
+                'count' => count($rows),
+                'ok' => $okCount,
+                'refused' => $refusedCount,
+            ],
+        ];
+
+        if ($commit) {
+            $stmt = $pdo->prepare('UPDATE audit_logs SET changesAfterJson = :after WHERE logId = :logId');
+            $stmt->execute([':after' => json_encode($body, SHEET_JSON_FLAGS), ':logId' => $logId]);
+        }
+
+        return ['code' => $commit ? 201 : 200, 'body' => $body, 'commit' => $commit];
+    }
+}
+
+if (!function_exists('sheet_save_members')) {
+    /**
+     * POST sheet.saveMembers — edit several members' contact details at once
+     * (SHEETS_PLAN task 7, D7/D8/D9).
+     *
+     * Body: {groupId, mode: validate|save, idempotencyKey (UUID),
+     * changes[{uid, field, value}]}. value is a string or null (blank or null
+     * clears the field). Every row goes through member_update_contacts_core,
+     * the same write as members.update, restricted to SHEET_MEMBER_FIELDS.
+     * All-or-nothing: validate, or any refused row, rolls the whole batch back
+     * (no audit row either, so a retry with the same key works). A save
+     * commits every row plus one audit row whose key makes a retry return the
+     * stored result (replayed:true). A PDOException is a 500 for the whole
+     * batch, never a row reason.
+     *
+     * Codes: 201 a committed save; 200 validate, a refused batch (saved:false)
+     * and a replay; 409 a key reused for different changes; 422 shape.
+     */
+    function sheet_save_members(): void
+    {
+        $body = read_json_body();
+
+        // 1. Shape.
+        $groupId = $body['groupId'] ?? '';
+        if (!is_string($groupId) || $groupId === '') {
+            json_error('groupId is required.', 422);
+        }
+        $mode = $body['mode'] ?? '';
+        if (!in_array($mode, ['validate', 'save'], true)) {
+            json_error('mode must be validate or save.', 422);
+        }
+        $key = $body['idempotencyKey'] ?? '';
+        if (!is_string($key)
+            || preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i', $key) !== 1) {
+            json_error('idempotencyKey must be a UUID.', 422);
+        }
+        $key = strtolower($key);
+        $rawChanges = $body['changes'] ?? null;
+        if (!is_array($rawChanges) || !array_is_list($rawChanges)) {
+            json_error('changes must be a list.', 422);
+        }
+        // The size limit BEFORE walking the entries (no unbounded work).
+        if (count($rawChanges) < 1 || count($rawChanges) > SHEET_SAVE_MAX_CHANGES) {
+            json_error('A save takes between 1 and ' . SHEET_SAVE_MAX_CHANGES . ' changes.', 422);
+        }
+        $changes = [];
+        foreach ($rawChanges as $i => $ch) {
+            $n = $i + 1;
+            if (!is_array($ch)) {
+                json_error("Change {$n}: must be an object.", 422);
+            }
+            $uid = $ch['uid'] ?? '';
+            if (!is_string($uid) || trim($uid) === '') {
+                json_error("Change {$n}: uid is required.", 422);
+            }
+            $field = $ch['field'] ?? '';
+            if (!is_string($field) || preg_match('/^[A-Za-z][A-Za-z0-9_]{0,63}$/', $field) !== 1) {
+                json_error("Change {$n}: field is required.", 422);
+            }
+            // A non-string would be stored as NULL by member_optional_text,
+            // silently clearing the field: refuse it here.
+            if (!array_key_exists('value', $ch) || !($ch['value'] === null || is_string($ch['value']))) {
+                json_error("Change {$n}: value must be text or null.", 422);
+            }
+            $changes[] = ['uid' => trim($uid), 'field' => $field, 'value' => $ch['value']];
+        }
+
+        // 2. The gate (403 / 402 lapsed group, as every POST write).
+        $caller = require_role($groupId, ['admin', 'senior_admin', 'treasurer']);
+
+        // 3. One change per member and field.
+        $seen = [];
+        foreach ($changes as $i => $ch) {
+            $cellKey = $ch['uid'] . '|' . $ch['field'];
+            if (isset($seen[$cellKey])) {
+                json_error('Change ' . ($i + 1) . ': the same field of the same member is changed twice in one save.', 422);
+            }
+            $seen[$cellKey] = true;
+        }
+
+        // 4. One transaction for the batch.
+        $pdo = getDbConnection();
+        $pdo->beginTransaction();
+        try {
+            $outcome = sheet_save_members_in_tx($pdo, $caller, $groupId, $mode, $key, $changes);
             if ($outcome['commit']) {
                 $pdo->commit();
             } else {
