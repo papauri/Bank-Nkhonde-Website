@@ -55,6 +55,8 @@ function bn_re_ctx(stdClass $c): stdClass
         'requireArrearsClearedBeforeLoan' => 0,
         'requirePenaltiesClearedBeforeLoan' => 0,
         'loanPenaltyDailyAmount' => '5000.00',
+        'loanPenaltyEnabled' => 1,
+        'contributionPenaltyEnabled' => 1,
         'contributionPenaltyDailyAmount' => '5000.00',
     ]);
     $c->b = bn_fixture_member($c->groupId, 'member', 'B saver');

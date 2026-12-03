@@ -32,7 +32,7 @@
  */
 
 import {apiGet, apiPost, login, getSession, ApiError} from "./api.js";
-import {PRESETS, presetRulesPayload, applyPresetToForm} from "./rule_presets.js?v=20261203b";
+import {PRESETS, presetRulesPayload, applyPresetToForm} from "./rule_presets.js?v=20261204b";
 
 /*
  * P3-8 additions. A preset only pre-fills the form (applyPresetToForm); on save

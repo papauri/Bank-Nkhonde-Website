@@ -98,6 +98,13 @@ if (!function_exists('rules_ensure_row')) {
      * still switch a group to 'percentage' later via rules.update once/if
      * that mode is implemented.
      *
+     * Also: loanPenaltyEnabled / contributionPenaltyEnabled start at 0. Their
+     * schema DEFAULT is 1, which with type 'fixed', period 'day' and a NULL
+     * amount is a penalty the engine cannot price (rules.update now refuses
+     * that set, see rules_penalty_config_error()). A new group therefore
+     * starts with both penalties OFF until the chair sets an amount. Only
+     * new rows: the ON DUPLICATE KEY no-op leaves existing groups untouched.
+     *
      * Takes the caller's PDO and never opens its own transaction/commit/
      * rollback, so it is safe to call both inside create_group()'s existing
      * transaction and standalone from get_rules()/update_rules().
@@ -105,8 +112,9 @@ if (!function_exists('rules_ensure_row')) {
     function rules_ensure_row(PDO $pdo, string $groupId): void
     {
         $stmt = $pdo->prepare(
-            'INSERT INTO group_rules (groupId, cycleDurationStartDate, loanPenaltyType, contributionPenaltyType) '
-            . "VALUES (:groupId, NOW(), 'fixed', 'fixed') "
+            'INSERT INTO group_rules (groupId, cycleDurationStartDate, loanPenaltyType, contributionPenaltyType, '
+            . 'loanPenaltyEnabled, contributionPenaltyEnabled) '
+            . "VALUES (:groupId, NOW(), 'fixed', 'fixed', 0, 0) "
             . 'ON DUPLICATE KEY UPDATE groupId = groupId'
         );
         $stmt->execute([':groupId' => $groupId]);
@@ -196,6 +204,78 @@ if (!function_exists('rules_penalty_rate_string')) {
         }
 
         return $str;
+    }
+}
+
+if (!function_exists('rules_penalty_config_error')) {
+    /**
+     * Can the penalty engine price this rule set? Returns null when it can,
+     * otherwise a plain sentence for the chair.
+     *
+     * Mirrors compute_loan_penalty() (api/lib/penalty.php) and
+     * compute_contribution_penalty() (api/handlers/payments.php): enabled
+     * defaults to 1, an unknown period falls back to 'day', and the field each
+     * type/period needs is the one those engines read:
+     *   loan  fixed/day   loanPenaltyDailyAmount
+     *   loan  fixed/month loanPenaltyMonthlyAmount
+     *   loan  percentage  loanPenaltyRate (both periods)
+     *   contribution fixed/day        contributionPenaltyDailyAmount
+     *   contribution fixed/month      contributionPenaltyMonthlyAmount
+     *   contribution percentage/day   contributionPenaltyDailyRate
+     *   contribution percentage/month contributionPenaltyMonthlyRate
+     * Stricter than the engines on one point: the figure must be above zero,
+     * because an enabled penalty of 0.00 charges nothing. Integer maths only.
+     */
+    function rules_penalty_config_error(array $rules): ?string
+    {
+        $specs = [
+            'loanPenalty' => [
+                'label' => 'late-loan',
+                'fixed' => ['day' => 'loanPenaltyDailyAmount', 'month' => 'loanPenaltyMonthlyAmount'],
+                'percentage' => ['day' => 'loanPenaltyRate', 'month' => 'loanPenaltyRate'],
+            ],
+            'contributionPenalty' => [
+                'label' => 'late-contribution',
+                'fixed' => ['day' => 'contributionPenaltyDailyAmount', 'month' => 'contributionPenaltyMonthlyAmount'],
+                'percentage' => ['day' => 'contributionPenaltyDailyRate', 'month' => 'contributionPenaltyMonthlyRate'],
+            ],
+        ];
+
+        foreach ($specs as $prefix => $spec) {
+            if ((int) ($rules[$prefix . 'Enabled'] ?? 1) !== 1) {
+                continue;
+            }
+
+            $label = $spec['label'];
+            $type = (string) ($rules[$prefix . 'Type'] ?? '');
+            if ($type !== 'fixed' && $type !== 'percentage') {
+                return "Choose a fixed amount or a percentage for the {$label} penalty, or turn the penalty off.";
+            }
+
+            $period = (string) ($rules[$prefix . 'Period'] ?? 'day');
+            if ($period !== 'day' && $period !== 'month') {
+                $period = 'day';
+            }
+
+            $raw = trim((string) ($rules[$spec[$type][$period]] ?? ''));
+            $positive = false;
+            if ($raw !== '') {
+                try {
+                    $positive = $type === 'fixed'
+                        ? money_to_minor($raw) > 0
+                        : money_rate_to_hundredths($raw) > 0;
+                } catch (InvalidArgumentException $e) {
+                    $positive = false;
+                }
+            }
+
+            if (!$positive) {
+                $what = $type === 'fixed' ? 'amount' : 'rate';
+                return "Set the {$label} penalty {$what} per {$period}, or turn the penalty off.";
+            }
+        }
+
+        return null;
     }
 }
 
@@ -997,9 +1077,51 @@ if (!function_exists('update_rules')) {
             json_error('No updatable fields provided.', 422);
         }
 
-        $sql = 'UPDATE group_rules SET ' . implode(', ', $updates) . ' WHERE groupId = :groupId';
-        $stmt = $pdo->prepare($sql);
-        $stmt->execute($params);
+        /* PENALTY CONFIG GATE. Validate the RESULTING rule set (stored row +
+           this save), not only the fields sent, so turning a penalty on, or
+           switching its type/period, can never leave a group with a penalty
+           the engine cannot price (which 501s the member's obligations and
+           loan eligibility). The row is locked and re-read so a concurrent
+           save cannot combine with this one into a broken set. Nothing is
+           written on refusal. */
+        $pdo->beginTransaction();
+        try {
+            $lock = $pdo->prepare(
+                'SELECT ' . RULES_SELECT_COLUMNS . ' FROM group_rules WHERE groupId = :groupId LIMIT 1 FOR UPDATE'
+            );
+            $lock->execute([':groupId' => $groupId]);
+            $effective = $lock->fetch() ?: [];
+            foreach (
+                [
+                    'loanPenaltyEnabled', 'loanPenaltyType', 'loanPenaltyPeriod', 'loanPenaltyDailyAmount',
+                    'loanPenaltyMonthlyAmount', 'loanPenaltyRate',
+                    'contributionPenaltyEnabled', 'contributionPenaltyType', 'contributionPenaltyPeriod',
+                    'contributionPenaltyDailyAmount', 'contributionPenaltyMonthlyAmount',
+                    'contributionPenaltyDailyRate', 'contributionPenaltyMonthlyRate',
+                ] as $col
+            ) {
+                if (array_key_exists(':' . $col, $params)) {
+                    $effective[$col] = $params[':' . $col];
+                } elseif (in_array($col . ' = NULL', $updates, true)) {
+                    $effective[$col] = null;
+                }
+            }
+            $penaltyError = rules_penalty_config_error($effective);
+            if ($penaltyError !== null) {
+                $pdo->rollBack();
+                json_error($penaltyError, 422);
+            }
+
+            $sql = 'UPDATE group_rules SET ' . implode(', ', $updates) . ' WHERE groupId = :groupId';
+            $stmt = $pdo->prepare($sql);
+            $stmt->execute($params);
+            $pdo->commit();
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
 
         json_response(rules_select_row($pdo, $groupId));
     }

@@ -40,6 +40,7 @@ function bn_con_ctx(stdClass $c): stdClass
         'contributionPenaltyPeriod' => 'day',
         'contributionPenaltyDailyAmount' => '5000.00',
         'contributionPenaltyGracePeriodDays' => 0,
+        'loanPenaltyEnabled' => 1,
         'loanPenaltyDailyAmount' => '5000.00',
     ]);
     foreach (['paid' => 'On time', 'late' => 'Late', 'part' => 'Partial', 'adv' => 'Advance', 'top' => 'Top-up'] as $k => $label) {

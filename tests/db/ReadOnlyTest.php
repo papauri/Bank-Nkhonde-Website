@@ -46,6 +46,8 @@ function bn_ro_rules(string $groupId): void
         'loanRulesMaxActiveLoansByMember' => 1,
         'loanPenaltyType' => 'fixed',
         'loanPenaltyDailyAmount' => '5000.00',
+        'loanPenaltyEnabled' => 1,
+        'contributionPenaltyEnabled' => 1,
         'contributionPenaltyDailyAmount' => '5000.00',
     ]);
 }

@@ -397,3 +397,6 @@ Presets (P3-7): Money Masters = principal_only, 6 months, rollover. The wizard a
 - L19 Rows written in GMT before the one-clock fix (test DB only) read 2h early. isLoanDue (user_dashboard ~:2181) and admin remainingBalance uses are still schedule-only.
 - L20 mail_format_address leaves ASCII display names unquoted. Every T3 caller must catch bn_email_render's throw on a non-http(s) URL.
 - L21 The prod DB is fresh from schema.sql, so all DDL lands there by construction. If any DB other than the test DB is ever used, run tools/apply_launch_ddl.php against it first (it needs an explicit prod flag).
+- L22 (penalty-config review) rules.php ~:263 refuses an enabled fixed 0.00 penalty that the engine prices as zero; groups stored like that are locked out of rules saves until fixed.
+- L23 The wizard sends no loan penalty amount, and the contribution radio defaults to percentage: ticking either box from scratch gives a 422 (shown). Add the amount inputs, or default the type to fixed + amount.
+- L24 registration_sql.js ~:349 PRESET_INPUT_IDS lacks contributionPenaltyEnabled. Partial saves on manage_loans/manage_payments/interest_penalties give 422 on a stored-broken group.

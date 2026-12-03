@@ -45,6 +45,7 @@ function bn_loan_ctx(stdClass $c): stdClass
         'loanPenaltyPeriod' => 'day',
         'loanPenaltyDailyAmount' => '5000.00',
         'loanPenaltyGracePeriodDays' => 0,
+        'contributionPenaltyEnabled' => 1,
         'contributionPenaltyDailyAmount' => '5000.00',
     ]);
     $c->borrower = bn_fixture_member($c->groupId, 'member', 'Borrower');

@@ -37,6 +37,8 @@ export const PRESETS = deepFreeze({
       // The rulebook has no monthly contribution: the seed is each member's share.
       monthlyContributionRequired: false,
       serviceFeeRequired: false,
+      // No late-contribution fine (the loan late fee covers lateness); the chair can add one in Manage Rules.
+      contributionPenaltyEnabled: false,
       cycleDurationMonths: 11,
       lastLoanMonth: 10,
       loanRepaymentDayOfMonth: 5,
@@ -79,6 +81,8 @@ export const PRESETS = deepFreeze({
       loansEnabled: true,
       // Social (welfare) fund: the once-per-cycle, non-refundable service fee.
       serviceFeeRequired: true,
+      // No late-contribution fine (the loan late fee covers lateness); the chair can add one in Manage Rules.
+      contributionPenaltyEnabled: false,
       serviceFeeAmount: "5000.00",
       loanInterestRateMonth1: "10.00",
       loanInterestRateMonth2: "10.00",
@@ -110,9 +114,12 @@ export const PRESETS = deepFreeze({
       monthlyContributionRequired: true,
       monthlyContributionAmount: "20000.00",
       serviceFeeRequired: false,
+      // No late-contribution fine (the loan late fee covers lateness); the chair can add one in Manage Rules.
+      contributionPenaltyEnabled: false,
       cycleDurationMonths: 12,
       loansEnabled: false,
       forcedLoansEnabled: false,
+      loanPenaltyEnabled: false,
       exitPayoutPolicy: "principal_plus_share",
       minMembershipMonths: 0,
     },
@@ -193,6 +200,7 @@ const FORM_FIELDS = {
   seedMoneyAmount: {id: "seedMoney", kind: "currency", saved: true},
   monthlyContributionAmount: {id: "monthlyContribution", kind: "currency", saved: true},
   serviceFeeAmount: {id: "serviceFee", kind: "currency", saved: true},
+  contributionPenaltyEnabled: {id: "contributionPenaltyEnabled", kind: "checkbox", saved: true},
   loanInterestRateMonth1: {id: "interestRateMonth1", kind: "text", saved: true},
   loanInterestRateMonth2: {id: "interestRateMonth2", kind: "text", saved: true},
   loanInterestRateMonth3: {id: "interestRateMonth3", kind: "text", saved: true},

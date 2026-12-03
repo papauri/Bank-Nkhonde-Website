@@ -69,6 +69,8 @@ bn_test('clock_repayment_at_0030_counted_once_across_a_0100_settle', function ()
         'loanPenaltyType' => 'fixed',
         'loanPenaltyPeriod' => 'day',
         'loanPenaltyDailyAmount' => '5000.00',
+        'loanPenaltyEnabled' => 1,
+        'contributionPenaltyEnabled' => 1,
         'contributionPenaltyDailyAmount' => '5000.00',
         'guarantorsRequired' => 0,
         'requireArrearsClearedBeforeLoan' => 0,

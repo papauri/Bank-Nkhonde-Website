@@ -33,6 +33,8 @@ function bn_auth_ctx(stdClass $c): stdClass
         'loanRulesMaxActiveLoansByMember' => 1,
         'loanPenaltyType' => 'fixed',
         'loanPenaltyDailyAmount' => '5000.00',
+        'loanPenaltyEnabled' => 1,
+        'contributionPenaltyEnabled' => 1,
         'contributionPenaltyDailyAmount' => '5000.00',
     ]);
     $c->member = bn_fixture_member($c->groupId, 'member', 'Plain member');
