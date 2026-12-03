@@ -5,6 +5,27 @@
  * and no internal detail (exception text, SQL, PDO state) ever reaches the wire.
  */
 
+if (!class_exists('BnRefusal', false)) {
+    /**
+     * A business refusal from a shared core (no response sent yet). The handler
+     * maps it to json_error($e->publicMessage, $e->httpCode); a bulk caller
+     * reports it per row. Extends Exception, NOT RuntimeException: several
+     * handlers catch RuntimeException and keep going.
+     */
+    class BnRefusal extends Exception
+    {
+        public int $httpCode;
+        public string $publicMessage;
+
+        public function __construct(string $publicMessage, int $httpCode)
+        {
+            parent::__construct($publicMessage, $httpCode);
+            $this->publicMessage = $publicMessage;
+            $this->httpCode = $httpCode;
+        }
+    }
+}
+
 if (!function_exists('json_response')) {
     /**
      * Emit a JSON success/data envelope and stop.

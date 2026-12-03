@@ -82,6 +82,21 @@ if (!function_exists('payment_money_input_to_string')) {
     }
 }
 
+if (!function_exists('payment_money_input_to_string_or_refuse')) {
+    /**
+     * payment_money_input_to_string() for a shared core: the same conversion,
+     * but a non-scalar amount throws BnRefusal('Invalid amount.', 422) instead
+     * of emitting a response.
+     */
+    function payment_money_input_to_string_or_refuse($value): string
+    {
+        if (!is_int($value) && !is_float($value) && !is_string($value)) {
+            throw new BnRefusal('Invalid amount.', 422);
+        }
+        return payment_money_input_to_string($value);
+    }
+}
+
 if (!function_exists('payment_day')) {
     /**
      * Normalise a datetime string to midnight of its calendar day.
@@ -479,6 +494,30 @@ if (!function_exists('payment_penalty_or_501')) {
     }
 }
 
+if (!function_exists('payment_penalty_or_refuse')) {
+    /**
+     * payment_penalty_or_501() for a shared core: the engine's refusal becomes
+     * BnRefusal(<same message>, 501) instead of an emitted response.
+     */
+    function payment_penalty_or_refuse(
+        ?array $rules,
+        ?string $dueDate,
+        int $arrearsMinor,
+        int $obligationMinor,
+        ?string $paymentId = null
+    ): array {
+        try {
+            return compute_contribution_penalty($rules, $dueDate, $arrearsMinor, $obligationMinor, $paymentId);
+        } catch (PDOException $e) {
+            // PDOException extends RuntimeException. A database error is a 500,
+            // never a refusal, and its text must never reach the client.
+            throw $e;
+        } catch (RuntimeException $e) {
+            throw new BnRefusal($e->getMessage(), 501);
+        }
+    }
+}
+
 if (!function_exists('waive_contribution_penalty')) {
     /**
      * POST payments.waivePenalty — forgive the outstanding penalty on a
@@ -822,7 +861,8 @@ if (!function_exists('payment_settled_minor')) {
         string $uid,
         string $paymentType,
         ?int $year = null,
-        ?string $month = null
+        ?string $month = null,
+        bool $forUpdate = false
     ): int {
         $sql = 'SELECT amountPaid FROM payments '
             . 'WHERE groupId = :groupId AND uid = :uid AND paymentType = :paymentType '
@@ -840,6 +880,10 @@ if (!function_exists('payment_settled_minor')) {
         if ($month !== null) {
             $sql .= ' AND month = :month';
             $params[':month'] = $month;
+        }
+        // Locking read for a caller inside its own transaction (SHEETS_PLAN SC4).
+        if ($forUpdate) {
+            $sql .= ' FOR UPDATE';
         }
 
         $stmt = $pdo->prepare($sql);
@@ -867,7 +911,8 @@ if (!function_exists('payment_fetch_row')) {
         string $uid,
         string $paymentType,
         int $year,
-        ?string $month
+        ?string $month,
+        bool $forUpdate = false
     ): ?array {
         $base = 'SELECT * FROM payments '
             . 'WHERE groupId = :groupId AND uid = :uid AND paymentType = :paymentType AND year = :year ';
@@ -877,11 +922,13 @@ if (!function_exists('payment_fetch_row')) {
             ':paymentType' => $paymentType,
             ':year' => $year,
         ];
+        // Locking read for a caller inside its own transaction (SHEETS_PLAN SC4).
+        $lock = $forUpdate ? ' FOR UPDATE' : '';
 
         if ($month === null) {
-            $stmt = $pdo->prepare($base . 'AND month IS NULL LIMIT 1');
+            $stmt = $pdo->prepare($base . 'AND month IS NULL LIMIT 1' . $lock);
         } else {
-            $stmt = $pdo->prepare($base . 'AND month = :month LIMIT 1');
+            $stmt = $pdo->prepare($base . 'AND month = :month LIMIT 1' . $lock);
             $params[':month'] = $month;
         }
 
@@ -2787,47 +2834,46 @@ if (!function_exists('member_group_stats')) {
     }
 }
 
-if (!function_exists('record_payment')) {
+if (!function_exists('payment_record_core_in_tx')) {
     /**
-     * POST payments.record — log an offline payment as a PENDING claim.
+     * The body of payment_record_core(). Runs ONLY inside an open transaction
+     * whose owner already holds the group's `groups` row FOR UPDATE; it never
+     * begins, commits or rolls back. The obligation row and the verified total
+     * are locking reads, so two writers cannot both pass the ceiling check.
      *
-     * Nothing about the member's standing moves here. The row carries the claim
-     * and the receipt; an admin decides whether it is true.
+     * @return array{payment: array|false, penalty: array, effect: array{verifiedBefore: string,
+     *     adding: string, newPendingTotal: string, due: string}}
+     * @throws BnRefusal
      */
-    function record_payment(): void
+    function payment_record_core_in_tx(PDO $pdo, array $caller, string $groupId, array $input): array
     {
-        $body = read_json_body();
-
-        $groupId = (string) ($body['groupId'] ?? '');
         if ($groupId === '') {
-            json_error('groupId is required.', 422);
+            throw new BnRefusal('groupId is required.', 422);
         }
 
-        $paymentType = (string) ($body['paymentType'] ?? '');
+        $paymentType = (string) ($input['paymentType'] ?? '');
         if (!in_array($paymentType, PAYMENT_TYPES, true)) {
-            json_error('paymentType must be one of: seed_money, monthly_contribution, service_fee.', 422);
+            throw new BnRefusal('paymentType must be one of: seed_money, monthly_contribution, service_fee.', 422);
         }
 
-        $method = (string) ($body['paymentMethod'] ?? '');
+        $method = (string) ($input['paymentMethod'] ?? '');
         if (!in_array($method, PAYMENT_METHODS, true)) {
-            json_error('paymentMethod must be one of: cash, bank_transfer, mobile_money.', 422);
+            throw new BnRefusal('paymentMethod must be one of: cash, bank_transfer, mobile_money.', 422);
         }
 
         // month is set ONLY for a monthly contribution, and must be a real month.
         $month = null;
         if ($paymentType === 'monthly_contribution') {
-            $month = (string) ($body['month'] ?? '');
+            $month = (string) ($input['month'] ?? '');
             if (!in_array($month, PAYMENT_MONTHS, true)) {
-                json_error('month is required for a monthly contribution and must be a calendar month.', 422);
+                throw new BnRefusal('month is required for a monthly contribution and must be a calendar month.', 422);
             }
         }
 
-        $year = isset($body['year']) && $body['year'] !== '' ? (int) $body['year'] : (int) date('Y');
+        $year = isset($input['year']) && $input['year'] !== '' ? (int) $input['year'] : (int) date('Y');
         if ($year < 2000 || $year > 2100) {
-            json_error('year is not a valid year.', 422);
+            throw new BnRefusal('year is not a valid year.', 422);
         }
-
-        $caller = require_role($groupId, PAYMENT_ANY_MEMBER_ROLES);
 
         // WHO IS THIS PAYMENT FOR? A member may only ever pay for themselves. An
         // admin or treasurer may record one on behalf of a member who handed over
@@ -2835,33 +2881,31 @@ if (!function_exists('record_payment')) {
         $targetUid = (string) $caller['uid'];
         $onBehalf = false;
 
-        $requested = $body['targetUid'] ?? null;
+        $requested = $input['targetUid'] ?? null;
         if (is_string($requested) && trim($requested) !== '' && trim($requested) !== (string) $caller['uid']) {
             if (!in_array((string) $caller['role'], PAYMENT_ADMIN_ROLES, true)) {
-                json_error('You do not have permission to record a payment for another member.', 403);
+                throw new BnRefusal('You do not have permission to record a payment for another member.', 403);
             }
             $targetUid = trim($requested);
             $onBehalf = true;
         }
 
-        $pdo = getDbConnection();
-
         $member = payment_fetch_member($pdo, $groupId, $targetUid);
         if ($member === null) {
-            json_error('That member is not in this group.', 404);
+            throw new BnRefusal('That member is not in this group.', 404);
         }
         if ((string) $member['status'] !== 'active') {
-            json_error('That member is not active in this group.', 409);
+            throw new BnRefusal('That member is not active in this group.', 409);
         }
 
         try {
-            $amountMinor = money_to_minor(payment_money_input_to_string($body['amount'] ?? ''));
+            $amountMinor = money_to_minor(payment_money_input_to_string_or_refuse($input['amount'] ?? ''));
         } catch (InvalidArgumentException $e) {
-            json_error('amount must be an amount with at most 2 decimals.', 422);
+            throw new BnRefusal('amount must be an amount with at most 2 decimals.', 422);
         }
 
         if ($amountMinor <= 0) {
-            json_error('amount must be greater than zero.', 422);
+            throw new BnRefusal('amount must be greater than zero.', 422);
         }
 
         // WHAT IS OWED COMES FROM THE GROUP'S RULES. A client-supplied "what I owe"
@@ -2869,18 +2913,18 @@ if (!function_exists('record_payment')) {
         $rules = payment_fetch_rules($pdo, $groupId);
         $totalMinor = payment_rule_amount_minor($rules, $paymentType);
         if ($totalMinor === null || $totalMinor <= 0) {
-            json_error('This group has not configured an amount for this payment type.', 409);
+            throw new BnRefusal('This group has not configured an amount for this payment type.', 409);
         }
 
         $dueDate = payment_due_date($rules, $paymentType, $month, $year);
 
-        $existing = payment_fetch_row($pdo, $groupId, $targetUid, $paymentType, $year, $month);
+        $existing = payment_fetch_row($pdo, $groupId, $targetUid, $paymentType, $year, $month, true);
 
         // ONE un-adjudicated claim at a time per obligation. A second pending claim
         // would aggregate into the same amountPaid as the first, and neither could
         // then be rejected without guessing which money to take back out.
         if ($existing !== null && (string) $existing['approvalStatus'] === 'pending') {
-            json_error(
+            throw new BnRefusal(
                 'A payment for this obligation is already awaiting approval; '
                 . 'it must be approved or rejected first.',
                 409
@@ -2901,7 +2945,8 @@ if (!function_exists('record_payment')) {
                 $targetUid,
                 $paymentType,
                 $year,
-                $month
+                $month,
+                true
             );
         }
 
@@ -2918,7 +2963,7 @@ if (!function_exists('record_payment')) {
         // "advance payment" let any amount at all be recorded against an obligation
         // that was already fully settled. The ceiling now applies to every payment;
         // the flag only records that the money arrived early.
-        $isAdvance = !empty($body['isAdvancedPayment']) && $paymentType === 'monthly_contribution';
+        $isAdvance = !empty($input['isAdvancedPayment']) && $paymentType === 'monthly_contribution';
 
         // A payment cannot be simultaneously OVERDUE and "in advance". Advance is
         // only true when the period has a known due date that is strictly in the
@@ -2929,10 +2974,10 @@ if (!function_exists('record_payment')) {
         }
 
         if ($priorPaidMinor >= $totalMinor) {
-            json_error('This obligation is already fully paid.', 409);
+            throw new BnRefusal('This obligation is already fully paid.', 409);
         }
         if ($newPaidMinor > $totalMinor) {
-            json_error(
+            throw new BnRefusal(
                 'Payment exceeds the amount due. Outstanding on this obligation: '
                 . money_from_minor($totalMinor - $priorPaidMinor) . '.',
                 422
@@ -2955,14 +3000,14 @@ if (!function_exists('record_payment')) {
         // penalty payment is an assertion until an admin approves it. The
         // penalty_settlements row is written by approve_payment().
         $penaltyClaimMinor = 0;
-        if (isset($body['penaltyAmount']) && $body['penaltyAmount'] !== '' && $body['penaltyAmount'] !== null) {
+        if (isset($input['penaltyAmount']) && $input['penaltyAmount'] !== '' && $input['penaltyAmount'] !== null) {
             try {
-                $penaltyClaimMinor = money_to_minor(payment_money_input_to_string($body['penaltyAmount']));
+                $penaltyClaimMinor = money_to_minor(payment_money_input_to_string_or_refuse($input['penaltyAmount']));
             } catch (InvalidArgumentException $e) {
-                json_error('penaltyAmount must be an amount with at most 2 decimals.', 422);
+                throw new BnRefusal('penaltyAmount must be an amount with at most 2 decimals.', 422);
             }
             if ($penaltyClaimMinor < 0) {
-                json_error('penaltyAmount cannot be negative.', 422);
+                throw new BnRefusal('penaltyAmount cannot be negative.', 422);
             }
         }
 
@@ -2973,7 +3018,7 @@ if (!function_exists('record_payment')) {
             // and net of anything already paid or waived.
             $priorArrearsMinor = max(0, $totalMinor - $priorPaidMinor);
             $existingPaymentId = $existing === null ? null : (string) $existing['paymentId'];
-            $livePenalty = payment_penalty_or_501(
+            $livePenalty = payment_penalty_or_refuse(
                 $rules,
                 // payment_penalty_due_date, NOT the plain $dueDate above: a month
                 // outside the cycle was never owed and so cannot be late. Same
@@ -2987,10 +3032,10 @@ if (!function_exists('record_payment')) {
             $penaltyOutstandingMinor = money_to_minor($livePenalty['amountOutstanding']);
 
             if ($penaltyOutstandingMinor <= 0) {
-                json_error('There is no outstanding penalty on this obligation to collect.', 409);
+                throw new BnRefusal('There is no outstanding penalty on this obligation to collect.', 409);
             }
             if ($penaltyClaimMinor > $penaltyOutstandingMinor) {
-                json_error(
+                throw new BnRefusal(
                     'The penalty payment exceeds the outstanding penalty of '
                     . money_from_minor($penaltyOutstandingMinor) . '.',
                     422
@@ -2998,14 +3043,14 @@ if (!function_exists('record_payment')) {
             }
         }
 
-        $proofUrl = $body['proofOfPaymentImageUrl'] ?? null;
+        $proofUrl = $input['proofOfPaymentImageUrl'] ?? null;
         $proofUrl = is_string($proofUrl) && trim($proofUrl) !== '' ? trim($proofUrl) : null;
-        $proofName = $body['proofOfPaymentFileName'] ?? null;
+        $proofName = $input['proofOfPaymentFileName'] ?? null;
         $proofName = is_string($proofName) && trim($proofName) !== '' ? trim($proofName) : null;
-        $proofSize = isset($body['proofOfPaymentFileSize']) && is_numeric($body['proofOfPaymentFileSize'])
-            ? (int) $body['proofOfPaymentFileSize']
+        $proofSize = isset($input['proofOfPaymentFileSize']) && is_numeric($input['proofOfPaymentFileSize'])
+            ? (int) $input['proofOfPaymentFileSize']
             : null;
-        $notes = $body['notes'] ?? null;
+        $notes = $input['notes'] ?? null;
         $notes = is_string($notes) && trim($notes) !== '' ? trim($notes) : null;
 
         $now = payment_day('now');
@@ -3018,99 +3063,156 @@ if (!function_exists('record_payment')) {
         $rowDueDate = $dueDate ?? $now->format('Y-m-d H:i:s');
 
         // Resolve paymentId and derive the penalty response BEFORE the write.
-        // payment_penalty_or_501() calls json_error()->exit on a bad group
-        // penalty config; if that happened after commit(), a real DB write
+        // payment_penalty_or_refuse() refuses (501) on a bad group penalty
+        // config; if that happened after commit(), a real DB write
         // would have already landed with no successful response reaching the
         // client — the client can't tell "nothing happened" from "it worked
         // but the receipt failed", risking a double-submit retry. Doing it
         // here means a 501 now means nothing was written, which is honest.
         $paymentId = $existing === null ? bin2hex(random_bytes(16)) : (string) $existing['paymentId'];
-        $responsePenalty = payment_penalty_or_501($rules, $rowDueDate, $arrearsMinor, $totalMinor, $paymentId);
+        $responsePenalty = payment_penalty_or_refuse($rules, $rowDueDate, $arrearsMinor, $totalMinor, $paymentId);
+
+        if ($existing === null) {
+            $insert = $pdo->prepare(
+                'INSERT INTO payments '
+                . '(paymentId, groupId, uid, year, paymentType, month, totalAmount, amountPaid, '
+                . 'arrears, penaltyAmountClaimed, approvalStatus, paymentStatus, proofOfPaymentImageUrl, '
+                . 'proofOfPaymentFileName, proofOfPaymentFileSize, proofOfPaymentUploadedBy, '
+                . 'proofOfPaymentUploadedAt, dueDate, paidAt, createdAt, updatedAt, paymentMethod, '
+                . 'notes, recordedManually, isAdvancedPayment) '
+                . 'VALUES (:paymentId, :groupId, :uid, :year, :paymentType, :month, :totalAmount, '
+                . ":amountPaid, :arrears, :penaltyClaim, 'pending', 'Pending', :proofUrl, :proofName, :proofSize, "
+                . ':proofBy, :proofAt, :dueDate, NOW(), NOW(), NOW(), :paymentMethod, :notes, '
+                . ':recordedManually, :isAdvance)'
+            );
+            $insert->execute([
+                ':paymentId' => $paymentId,
+                ':groupId' => $groupId,
+                ':uid' => $targetUid,
+                ':year' => $year,
+                ':paymentType' => $paymentType,
+                ':month' => $month,
+                ':totalAmount' => money_from_minor($totalMinor),
+                ':amountPaid' => money_from_minor($newPaidMinor),
+                ':arrears' => money_from_minor($arrearsMinor),
+                ':penaltyClaim' => money_from_minor($penaltyClaimMinor),
+                ':proofUrl' => $proofUrl,
+                ':proofName' => $proofName,
+                ':proofSize' => $proofSize,
+                ':proofBy' => $proofUrl === null ? null : $caller['uid'],
+                ':proofAt' => $proofUploadedAt,
+                ':dueDate' => $rowDueDate,
+                ':paymentMethod' => $method,
+                ':notes' => $notes,
+                ':recordedManually' => $onBehalf ? 1 : 0,
+                ':isAdvance' => $isAdvance ? 1 : 0,
+            ]);
+        } else {
+            // A top-up on a VERIFIED row turns the whole row pending. The
+            // verified amount it held is kept in priorVerifiedAmount so that
+            // reject_payment() can restore exactly it — without it a refused
+            // top-up would wipe money an admin already approved.
+            $existingStatus = (string) $existing['approvalStatus'];
+            $priorVerified = in_array($existingStatus, ['approved', 'completed'], true)
+                ? money_from_minor($priorPaidMinor)
+                : null;
+
+            // totalAmount is re-read from the rules every time. If the group
+            // changed the contribution amount, the obligation changes with it.
+            $update = $pdo->prepare(
+                'UPDATE payments SET totalAmount = :totalAmount, amountPaid = :amountPaid, '
+                . 'priorVerifiedAmount = :priorVerified, '
+                . 'arrears = :arrears, penaltyAmountClaimed = :penaltyClaim, '
+                . "approvalStatus = 'pending', paymentStatus = 'Pending', "
+                . 'proofOfPaymentImageUrl = COALESCE(:proofUrl, proofOfPaymentImageUrl), '
+                . 'proofOfPaymentFileName = COALESCE(:proofName, proofOfPaymentFileName), '
+                . 'proofOfPaymentFileSize = COALESCE(:proofSize, proofOfPaymentFileSize), '
+                . 'proofOfPaymentUploadedBy = COALESCE(:proofBy, proofOfPaymentUploadedBy), '
+                . 'proofOfPaymentUploadedAt = COALESCE(:proofAt, proofOfPaymentUploadedAt), '
+                . 'dueDate = :dueDate, paidAt = NOW(), updatedAt = NOW(), '
+                . 'paymentMethod = :paymentMethod, notes = :notes, '
+                . 'recordedManually = :recordedManually, isAdvancedPayment = :isAdvance, '
+                . 'rejectionReason = NULL, rejectedBy = NULL, rejectedAt = NULL '
+                . 'WHERE paymentId = :paymentId'
+            );
+            $update->execute([
+                ':totalAmount' => money_from_minor($totalMinor),
+                ':amountPaid' => money_from_minor($newPaidMinor),
+                ':priorVerified' => $priorVerified,
+                ':arrears' => money_from_minor($arrearsMinor),
+                ':penaltyClaim' => money_from_minor($penaltyClaimMinor),
+                ':proofUrl' => $proofUrl,
+                ':proofName' => $proofName,
+                ':proofSize' => $proofSize,
+                ':proofBy' => $proofUrl === null ? null : $caller['uid'],
+                ':proofAt' => $proofUploadedAt,
+                ':dueDate' => $rowDueDate,
+                ':paymentMethod' => $method,
+                ':notes' => $notes,
+                ':recordedManually' => $onBehalf ? 1 : 0,
+                ':isAdvance' => $isAdvance ? 1 : 0,
+                ':paymentId' => $paymentId,
+            ]);
+        }
+
+        $stmt = $pdo->prepare('SELECT * FROM payments WHERE paymentId = :paymentId LIMIT 1');
+        $stmt->execute([':paymentId' => $paymentId]);
+        $payment = $stmt->fetch();
+
+        return [
+            'payment' => $payment,
+            // BL-6(b): obligation basis = $totalMinor, the same full-obligation
+            // value (from payment_rule_amount_minor) that produced $arrearsMinor
+            // above (max(0, $totalMinor - $newPaidMinor)).
+            'penalty' => $responsePenalty,
+            // For the sheet's review: verified X + adding Y = Z of due D.
+            // $priorPaidMinor is the verified position (a pending row is refused
+            // above; a rejected one was re-based on its verified total).
+            'effect' => [
+                'verifiedBefore' => money_from_minor($priorPaidMinor),
+                'adding' => money_from_minor($amountMinor),
+                'newPendingTotal' => money_from_minor($newPaidMinor),
+                'due' => money_from_minor($totalMinor),
+            ],
+        ];
+    }
+}
+
+if (!function_exists('payment_record_core')) {
+    /**
+     * The one money path behind payments.record (and the bulk sheet save): log
+     * an offline payment as a PENDING claim.
+     *
+     * Every refusal is a BnRefusal carrying the exact public message and HTTP
+     * code the handler has always sent; nothing here emits a response. The shape
+     * checks repeat the handler's, because a bulk caller does not pass through
+     * it. require_role stays with the caller: $caller is its result.
+     *
+     * Transactions:
+     * - Inside a caller's transaction (the bulk save) the caller already holds
+     *   the `groups` row FOR UPDATE; this runs in it and never commits or rolls
+     *   back (the caller decides).
+     * - Otherwise (a single hand entry) it owns the transaction and locks the
+     *   `groups` row FIRST (the same order as cycle.php), so hand entries and
+     *   bulk saves on one group serialise. Any refusal or error rolls back, so
+     *   a refusal (501 included) means nothing was written.
+     *
+     * @return array{payment: array|false, penalty: array, effect: array{verifiedBefore: string,
+     *     adding: string, newPendingTotal: string, due: string}}
+     * @throws BnRefusal
+     */
+    function payment_record_core(PDO $pdo, array $caller, string $groupId, array $input): array
+    {
+        if ($pdo->inTransaction()) {
+            return payment_record_core_in_tx($pdo, $caller, $groupId, $input);
+        }
 
         $pdo->beginTransaction();
         try {
-            if ($existing === null) {
-                $insert = $pdo->prepare(
-                    'INSERT INTO payments '
-                    . '(paymentId, groupId, uid, year, paymentType, month, totalAmount, amountPaid, '
-                    . 'arrears, penaltyAmountClaimed, approvalStatus, paymentStatus, proofOfPaymentImageUrl, '
-                    . 'proofOfPaymentFileName, proofOfPaymentFileSize, proofOfPaymentUploadedBy, '
-                    . 'proofOfPaymentUploadedAt, dueDate, paidAt, createdAt, updatedAt, paymentMethod, '
-                    . 'notes, recordedManually, isAdvancedPayment) '
-                    . 'VALUES (:paymentId, :groupId, :uid, :year, :paymentType, :month, :totalAmount, '
-                    . ":amountPaid, :arrears, :penaltyClaim, 'pending', 'Pending', :proofUrl, :proofName, :proofSize, "
-                    . ':proofBy, :proofAt, :dueDate, NOW(), NOW(), NOW(), :paymentMethod, :notes, '
-                    . ':recordedManually, :isAdvance)'
-                );
-                $insert->execute([
-                    ':paymentId' => $paymentId,
-                    ':groupId' => $groupId,
-                    ':uid' => $targetUid,
-                    ':year' => $year,
-                    ':paymentType' => $paymentType,
-                    ':month' => $month,
-                    ':totalAmount' => money_from_minor($totalMinor),
-                    ':amountPaid' => money_from_minor($newPaidMinor),
-                    ':arrears' => money_from_minor($arrearsMinor),
-                    ':penaltyClaim' => money_from_minor($penaltyClaimMinor),
-                    ':proofUrl' => $proofUrl,
-                    ':proofName' => $proofName,
-                    ':proofSize' => $proofSize,
-                    ':proofBy' => $proofUrl === null ? null : $caller['uid'],
-                    ':proofAt' => $proofUploadedAt,
-                    ':dueDate' => $rowDueDate,
-                    ':paymentMethod' => $method,
-                    ':notes' => $notes,
-                    ':recordedManually' => $onBehalf ? 1 : 0,
-                    ':isAdvance' => $isAdvance ? 1 : 0,
-                ]);
-            } else {
-                // A top-up on a VERIFIED row turns the whole row pending. The
-                // verified amount it held is kept in priorVerifiedAmount so that
-                // reject_payment() can restore exactly it — without it a refused
-                // top-up would wipe money an admin already approved.
-                $existingStatus = (string) $existing['approvalStatus'];
-                $priorVerified = in_array($existingStatus, ['approved', 'completed'], true)
-                    ? money_from_minor($priorPaidMinor)
-                    : null;
+            $lockStmt = $pdo->prepare('SELECT groupId FROM `groups` WHERE groupId = :groupId FOR UPDATE');
+            $lockStmt->execute([':groupId' => $groupId]);
 
-                // totalAmount is re-read from the rules every time. If the group
-                // changed the contribution amount, the obligation changes with it.
-                $update = $pdo->prepare(
-                    'UPDATE payments SET totalAmount = :totalAmount, amountPaid = :amountPaid, '
-                    . 'priorVerifiedAmount = :priorVerified, '
-                    . 'arrears = :arrears, penaltyAmountClaimed = :penaltyClaim, '
-                    . "approvalStatus = 'pending', paymentStatus = 'Pending', "
-                    . 'proofOfPaymentImageUrl = COALESCE(:proofUrl, proofOfPaymentImageUrl), '
-                    . 'proofOfPaymentFileName = COALESCE(:proofName, proofOfPaymentFileName), '
-                    . 'proofOfPaymentFileSize = COALESCE(:proofSize, proofOfPaymentFileSize), '
-                    . 'proofOfPaymentUploadedBy = COALESCE(:proofBy, proofOfPaymentUploadedBy), '
-                    . 'proofOfPaymentUploadedAt = COALESCE(:proofAt, proofOfPaymentUploadedAt), '
-                    . 'dueDate = :dueDate, paidAt = NOW(), updatedAt = NOW(), '
-                    . 'paymentMethod = :paymentMethod, notes = :notes, '
-                    . 'recordedManually = :recordedManually, isAdvancedPayment = :isAdvance, '
-                    . 'rejectionReason = NULL, rejectedBy = NULL, rejectedAt = NULL '
-                    . 'WHERE paymentId = :paymentId'
-                );
-                $update->execute([
-                    ':totalAmount' => money_from_minor($totalMinor),
-                    ':amountPaid' => money_from_minor($newPaidMinor),
-                    ':priorVerified' => $priorVerified,
-                    ':arrears' => money_from_minor($arrearsMinor),
-                    ':penaltyClaim' => money_from_minor($penaltyClaimMinor),
-                    ':proofUrl' => $proofUrl,
-                    ':proofName' => $proofName,
-                    ':proofSize' => $proofSize,
-                    ':proofBy' => $proofUrl === null ? null : $caller['uid'],
-                    ':proofAt' => $proofUploadedAt,
-                    ':dueDate' => $rowDueDate,
-                    ':paymentMethod' => $method,
-                    ':notes' => $notes,
-                    ':recordedManually' => $onBehalf ? 1 : 0,
-                    ':isAdvance' => $isAdvance ? 1 : 0,
-                    ':paymentId' => $paymentId,
-                ]);
-            }
+            $result = payment_record_core_in_tx($pdo, $caller, $groupId, $input);
 
             $pdo->commit();
         } catch (Throwable $e) {
@@ -3120,18 +3222,66 @@ if (!function_exists('record_payment')) {
             throw $e;
         }
 
-        $stmt = $pdo->prepare('SELECT * FROM payments WHERE paymentId = :paymentId LIMIT 1');
-        $stmt->execute([':paymentId' => $paymentId]);
-        $payment = $stmt->fetch();
+        return $result;
+    }
+}
+
+if (!function_exists('record_payment')) {
+    /**
+     * POST payments.record — log an offline payment as a PENDING claim.
+     *
+     * Nothing about the member's standing moves here. The row carries the claim
+     * and the receipt; an admin decides whether it is true. The money logic is
+     * payment_record_core(); this handler keeps the request shape checks (before
+     * require_role, so a malformed request is a 422 before any 403) and the gate.
+     */
+    function record_payment(): void
+    {
+        $body = read_json_body();
+
+        $groupId = (string) ($body['groupId'] ?? '');
+        if ($groupId === '') {
+            json_error('groupId is required.', 422);
+        }
+
+        $paymentType = (string) ($body['paymentType'] ?? '');
+        if (!in_array($paymentType, PAYMENT_TYPES, true)) {
+            json_error('paymentType must be one of: seed_money, monthly_contribution, service_fee.', 422);
+        }
+
+        $method = (string) ($body['paymentMethod'] ?? '');
+        if (!in_array($method, PAYMENT_METHODS, true)) {
+            json_error('paymentMethod must be one of: cash, bank_transfer, mobile_money.', 422);
+        }
+
+        // month is set ONLY for a monthly contribution, and must be a real month.
+        if ($paymentType === 'monthly_contribution') {
+            $month = (string) ($body['month'] ?? '');
+            if (!in_array($month, PAYMENT_MONTHS, true)) {
+                json_error('month is required for a monthly contribution and must be a calendar month.', 422);
+            }
+        }
+
+        $year = isset($body['year']) && $body['year'] !== '' ? (int) $body['year'] : (int) date('Y');
+        if ($year < 2000 || $year > 2100) {
+            json_error('year is not a valid year.', 422);
+        }
+
+        $caller = require_role($groupId, PAYMENT_ANY_MEMBER_ROLES);
+
+        $pdo = getDbConnection();
+
+        try {
+            $result = payment_record_core($pdo, $caller, $groupId, $body);
+        } catch (BnRefusal $e) {
+            json_error($e->publicMessage, $e->httpCode);
+        }
 
         json_response([
-            'payment' => $payment,
+            'payment' => $result['payment'],
             // The claim is NOT yet money. Say so plainly.
             'awaitingApproval' => true,
-            // BL-6(b): obligation basis = $totalMinor, the same full-obligation
-            // value (from payment_rule_amount_minor) that produced $arrearsMinor
-            // above (line ~1749: max(0, $totalMinor - $newPaidMinor)).
-            'penalty' => $responsePenalty,
+            'penalty' => $result['penalty'],
         ], 201);
     }
 }
