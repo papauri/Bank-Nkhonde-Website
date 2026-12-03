@@ -1,38 +1,22 @@
 /**
- * approve_registrations_sql.js — SQL port of approve_registrations.js.
- * Traces to C5.
+ * approve_registrations_sql.js - the "Invite Members" page (file name kept for
+ * the router and nav). Traces to C5, reworked for EMAIL_PLAN T15.
  *
- * MODEL CHANGE (recorded, not hidden): the Firebase original approved/rejected
- * self-service `invitationCodes` documents that anyone could create client-side
- * and that a human then had to manually mark `approved: true` before the code
- * would validate — a "pending registration" gate with no server-side identity
- * behind it at all. The SQL backend has NO equivalent state: `register`
- * (api/handlers/auth.php, out of scope here) creates an ACTIVE user account
- * immediately, and joining a group happens only via `invitations.*` (an admin
- * invites a known email) or `codes.*` (an admin-generated join code, active the
- * moment it's created — see invitation_code_sql.js). There is no table row
- * anywhere that represents "someone signed up and is awaiting an admin's
- * approval to exist or to join."
- *
- * DEFERRED, NOT INVENTED: a real self-registration-approval flow needs a new
- * pending-registrations resource (e.g. a `status` column on `users`, defaulting
- * to `pending_review` for self-signups, plus `registrations.list` /
- * `registrations.approve` / `registrations.reject` endpoints and a role check
- * on each). No such endpoint exists today, so it is not called here — the
- * "Approve" / "Reject" self-registration actions from the original page are
- * toast-deferred (see approveSelfRegistration/rejectSelfRegistration below).
- *
- * WHAT THIS PAGE DOES INSTEAD, using only endpoints that exist:
+ * The SQL backend has no "pending registration awaiting approval" state: a person
+ * joins through an invitation, never by being approved. So this page does only
+ * what exists:
  *   - Group selector filtered to admin/senior_admin/treasurer (groups.mine).
- *   - Lists the group's INVITATIONS (invitations.list) — who was invited by
- *     email, and whether they accepted, rejected, or are still pending. This is
- *     the closest existing analogue to "who is awaiting a decision."
- *   - An "Invite by email" form (invitations.create) so an admin can actually
- *     originate an invitation from this page, since the original page had no
- *     input for creating the request it approved — self-registration created
- *     it. That path is gone, so inviting is the SQL-native replacement.
+ *   - A group link card: codes.create, shown as a LINK only (never the code),
+ *     with Copy link. Made when the admin presses the button, once per group
+ *     per page view.
+ *   - An invite-by-email form: invitations.create, one address at a time.
+ *     "Invitation emailed", or, when the server says mailSent is false, "Email
+ *     is not set up: share the group link instead."
+ *   - The group's invitations (invitations.list), filtered Pending / Accepted /
+ *     Declined (the data-filter values stay the database values: pending,
+ *     accepted, rejected), paginated 10 / 25 / 50 / All, every column with a "?".
  *
- * No data-bearing innerHTML — every email, group name, status and date is
+ * No data-bearing innerHTML - every email, group name, status and date is
  * inserted via textContent / createElement.
  */
 
@@ -44,7 +28,8 @@ import {
   ApiError,
   redirectToLogin,
 } from "./api.js";
-import { makeStatClickable, scrollToId } from "./ui.js";
+import {makeStatClickable, statusPill} from "./ui.js";
+import {pageStatInfo} from "./card_info.js";
 
 // ── Global state ────────────────────────────────────────────────────────────
 let currentUser = null;
@@ -52,13 +37,18 @@ let selectedGroupId = null;
 let adminGroups = [];
 let allInvitations = [];
 let currentFilter = "all";
+let page = 1;
+let pageSize = 10; // 0 means All
+let groupLink = ""; // the link made for selectedGroupId, "" until made
+let helpOwner = null;
+
+const $ = (id) => document.getElementById(id);
 
 // ── Init ────────────────────────────────────────────────────────────────────
 /**
- * Router-compatible entry point. Body is identical to the former
- * DOMContentLoaded handler; the SPA router (scripts/spa-router.js) calls this
- * directly after every content swap, and the guarded bootstrap below covers
- * a normal hard page load.
+ * Router-compatible entry point. The SPA router (scripts/spa-router.js) calls
+ * this directly after every content swap, and the guarded bootstrap below
+ * covers a normal hard page load.
  * @return {Promise<void>}
  */
 export async function init() {
@@ -68,8 +58,8 @@ export async function init() {
     handleApiError(error, "Could not verify your session.");
     return;
   }
-  buildInviteForm();
   setupEventListeners();
+  setupHelpers();
   await loadAdminGroups();
 }
 
@@ -80,16 +70,28 @@ if (!window.__bnSpa) {
 }
 
 // ── Event listeners ─────────────────────────────────────────────────────────
-function setupEventListeners() {
-  // Headline tiles now take you to the detail they summarise.
-  makeStatClickable("pendingCount", {onClick: scrollToId("pendingList"), label: "Show pending registrations"});
-  makeStatClickable("approvedCount", {onClick: scrollToId("pendingList"), label: "Show the registrations list"});
-  makeStatClickable("rejectedCount", {onClick: scrollToId("pendingList"), label: "Show the registrations list"});
+function setFilter(filter) {
+  currentFilter = filter;
+  page = 1;
+  document.querySelectorAll(".filter-tab").forEach((tab) => {
+    tab.classList.toggle("active", tab.dataset.filter === filter);
+  });
+  filterAndDisplay();
+  $("invitationsSection")?.scrollIntoView({behavior: "smooth", block: "start"});
+}
 
-  const groupSelect = document.getElementById("groupSelector") || document.getElementById("groupSelect");
+function setupEventListeners() {
+  // Headline tiles take you to the rows they count.
+  makeStatClickable("pendingCount", {onClick: () => setFilter("pending"), label: "Show pending invitations"});
+  makeStatClickable("approvedCount", {onClick: () => setFilter("accepted"), label: "Show accepted invitations"});
+  makeStatClickable("rejectedCount", {onClick: () => setFilter("rejected"), label: "Show declined invitations"});
+
+  const groupSelect = $("groupSelector") || $("groupSelect");
   if (groupSelect) {
     groupSelect.addEventListener("change", (e) => {
       selectedGroupId = e.target.value;
+      groupLink = "";
+      resetLinkCard();
       if (selectedGroupId) {
         sessionStorage.setItem("selectedGroupId", selectedGroupId);
         loadInvitations();
@@ -98,84 +100,230 @@ function setupEventListeners() {
   }
 
   document.querySelectorAll(".filter-tab").forEach((tab) => {
-    tab.addEventListener("click", () => {
-      document.querySelectorAll(".filter-tab").forEach((t) => t.classList.remove("active"));
-      tab.classList.add("active");
-      currentFilter = tab.dataset.filter;
+    tab.addEventListener("click", () => setFilter(tab.dataset.filter));
+  });
+
+  $("getLinkBtn")?.addEventListener("click", handleGetLink);
+  $("copyLinkBtn")?.addEventListener("click", handleCopyLink);
+  $("inviteByEmailForm")?.addEventListener("submit", handleInviteByEmail);
+
+  $("pageSize")?.addEventListener("change", (event) => {
+    pageSize = event.target.value === "all" ? 0 : Number(event.target.value);
+    page = 1;
+    filterAndDisplay();
+  });
+  $("prevPage")?.addEventListener("click", () => {
+    if (page > 1) {
+      page -= 1;
       filterAndDisplay();
-      document.getElementById("pendingList")?.scrollIntoView({ behavior: "smooth", block: "start" });
-    });
+    }
+  });
+  $("nextPage")?.addEventListener("click", () => {
+    page += 1;
+    filterAndDisplay();
   });
 }
 
-/**
- * The original page's HTML has no input for originating a request — self
- * registration created it. That flow doesn't exist in SQL, so the SQL-native
- * replacement (invite by email) is built here and inserted above the list,
- * rather than left unreachable.
- */
-function buildInviteForm() {
-  const host = document.getElementById("pendingList")?.parentElement || document.getElementById("mainContent");
-  if (!host || document.getElementById("inviteByEmailForm")) return;
+// ── "?" helpers ─────────────────────────────────────────────────────────────
+function closeHelp() {
+  helpOwner = null;
+  const pop = $("helpPop");
+  if (pop) pop.hidden = true;
+}
 
-  const section = el("section", "content-section");
-  const header = el("div", "content-section-header");
-  const title = el("h2", "content-section-title");
-  title.textContent = "Invite by Email";
-  header.appendChild(title);
+function toggleHelp(button, text) {
+  if (helpOwner === button) {
+    closeHelp();
+    return;
+  }
+  // Created on first use and re-created if the router removed it from <body>.
+  let pop = $("helpPop");
+  if (!pop || !pop.isConnected) {
+    pop = document.createElement("div");
+    pop.id = "helpPop";
+    pop.className = "inv-help-pop";
+    pop.setAttribute("role", "tooltip");
+    document.body.appendChild(pop);
+  }
+  helpOwner = button;
+  pop.textContent = text;
+  pop.hidden = false;
+  const rect = button.getBoundingClientRect();
+  const width = pop.offsetWidth;
+  const height = pop.offsetHeight;
+  const left = Math.max(16, Math.min(rect.left, window.innerWidth - width - 16));
+  let top = rect.bottom + 6;
+  if (top + height > window.innerHeight - 8) top = Math.max(8, rect.top - height - 6);
+  pop.style.left = `${left}px`;
+  pop.style.top = `${top}px`;
+}
 
-  const form = document.createElement("form");
-  form.id = "inviteByEmailForm";
-  form.className = "invite-form";
+function makeHelpButton(text, label) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "inv-help";
+  button.textContent = "?";
+  button.setAttribute("aria-label", label);
+  button.addEventListener("click", (event) => {
+    event.stopPropagation();
+    toggleHelp(button, text);
+  });
+  return button;
+}
 
-  const input = document.createElement("input");
-  input.type = "email";
-  input.id = "inviteEmailInput";
-  input.className = "form-input";
-  input.placeholder = "member@example.com";
-  input.required = true;
+function setupHelpers() {
+  // Static "?" buttons on the two cards.
+  document.querySelectorAll("button.inv-help[data-help]").forEach((button) => {
+    const text = button.dataset.help;
+    button.addEventListener("click", (event) => {
+      event.stopPropagation();
+      toggleHelp(button, text);
+    });
+  });
 
-  const submit = document.createElement("button");
-  submit.type = "submit";
-  submit.className = "btn btn-primary btn-sm";
-  submit.textContent = "Send Invite";
+  // Column headers: wrap the label and add a "?".
+  document.querySelectorAll("#invitationsSection th[data-help]").forEach((th) => {
+    if (th.querySelector(".inv-th-inner")) return;
+    const label = th.textContent.trim();
+    const inner = document.createElement("span");
+    inner.className = "inv-th-inner";
+    const text = document.createElement("span");
+    text.textContent = label;
+    inner.append(text, makeHelpButton(th.dataset.help, `What does ${label} show?`));
+    th.replaceChildren(inner);
+  });
 
-  form.append(input, submit);
-  form.addEventListener("submit", handleInviteByEmail);
+  // Figure cards.
+  const stats = [
+    ["pendingCount", "Pending", "Invitations you sent by email that nobody has answered yet. Counted from this group's invitation list."],
+    ["approvedCount", "Accepted", "Invitations where the person accepted and joined the group. Counted from this group's invitation list."],
+    ["rejectedCount", "Declined", "Invitations where the person said no. Counted from this group's invitation list."],
+  ];
+  stats.forEach(([id, title, description]) => {
+    const card = $(id)?.closest(".page-stat");
+    if (card) pageStatInfo(card, {title, description});
+  });
 
-  section.append(header, form);
-
-  const pendingSection = document.getElementById("pendingList")?.closest(".content-section");
-  if (pendingSection) {
-    host.insertBefore(section, pendingSection);
-  } else {
-    host.appendChild(section);
+  if (!document.body.dataset.invHelpClose) {
+    document.body.dataset.invHelpClose = "1";
+    document.addEventListener("click", (event) => {
+      if (helpOwner && !event.target.closest(".inv-help-pop")) closeHelp();
+    });
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && helpOwner) closeHelp();
+    });
   }
 }
 
+// ── Group link ──────────────────────────────────────────────────────────────
+function showStatus(id, kind, message) {
+  const box = $(id);
+  if (!box) return;
+  box.classList.remove("alert-success", "alert-warning", "alert-danger");
+  if (message) box.classList.add(kind);
+  box.textContent = message;
+  box.hidden = message === "";
+}
+
+function resetLinkCard() {
+  const body = $("linkBody");
+  if (body) body.hidden = true;
+  const button = $("getLinkBtn");
+  if (button) button.hidden = false;
+  showStatus("linkStatus", "", "");
+}
+
+async function handleGetLink() {
+  if (!selectedGroupId) {
+    showStatus("linkStatus", "alert-danger", "Select a group first.");
+    return;
+  }
+  const button = $("getLinkBtn");
+  button.disabled = true;
+  showStatus("linkStatus", "", "");
+  try {
+    const row = await apiPost("codes.create", {groupId: selectedGroupId});
+    const code = String((row && row.code) || "");
+    if (!code) throw new Error("No link came back.");
+    // The accept page reads ?code=; relative to this page so it works wherever
+    // the site is hosted. Only the link is shown, never the code.
+    groupLink = new URL(`accept_invitation.html?code=${encodeURIComponent(code)}`, window.location.href).href;
+    $("groupLink").textContent = groupLink;
+    $("linkBody").hidden = false;
+    button.hidden = true;
+  } catch (error) {
+    showStatus("linkStatus", "alert-danger", error instanceof ApiError && error.message ?
+      error.message :
+      "Could not make the group link. Please try again.");
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function handleCopyLink() {
+  if (!groupLink) return;
+  try {
+    await navigator.clipboard.writeText(groupLink);
+    showStatus("linkStatus", "alert-success", "Link copied.");
+  } catch (clipError) {
+    // No clipboard access (older browser or plain http): select-and-copy fallback.
+    const area = document.createElement("textarea");
+    area.value = groupLink;
+    area.setAttribute("readonly", "");
+    area.style.position = "fixed";
+    area.style.opacity = "0";
+    document.body.appendChild(area);
+    area.select();
+    let copied = false;
+    try {
+      copied = document.execCommand("copy");
+    } catch (execError) {
+      copied = false;
+    }
+    area.remove();
+    showStatus("linkStatus", copied ? "alert-success" : "alert-warning",
+      copied ? "Link copied." : "Could not copy. Select the link above and copy it by hand.");
+  }
+}
+
+// ── Invite by email ─────────────────────────────────────────────────────────
 async function handleInviteByEmail(e) {
   e.preventDefault();
   if (!selectedGroupId) {
-    showToast("Please select a group first", "error");
+    showStatus("inviteStatus", "alert-danger", "Select a group first.");
     return;
   }
-  const input = document.getElementById("inviteEmailInput");
+  const input = $("inviteEmailInput");
   const invitedEmail = (input?.value || "").trim();
-  if (!invitedEmail) {
-    showToast("Enter an email address to invite", "error");
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(invitedEmail)) {
+    showStatus("inviteStatus", "alert-danger", "Enter a valid email address.");
     return;
   }
 
-  showLoading(true);
+  const button = $("sendInviteBtn");
+  button.disabled = true;
+  showStatus("inviteStatus", "", "");
   try {
-    await apiPost("invitations.create", {groupId: selectedGroupId, invitedEmail});
+    const row = await apiPost("invitations.create", {groupId: selectedGroupId, invitedEmail});
     if (input) input.value = "";
-    showToast(`Invitation sent to ${invitedEmail}`, "success");
+    if (row && row.mailSent === false) {
+      showStatus("inviteStatus", "alert-warning", "Email is not set up: share the group link instead.");
+    } else {
+      showStatus("inviteStatus", "alert-success", "Invitation emailed");
+    }
     await loadInvitations();
   } catch (error) {
-    handleApiError(error, "Failed to send invitation");
+    if (error instanceof ApiError && error.status === 401) {
+      redirectToLogin();
+      return;
+    }
+    showStatus("inviteStatus", "alert-danger", error instanceof ApiError && error.status === 402 ?
+      "This group is read-only: its trial or subscription has ended, so nobody can be invited right now." :
+      error instanceof ApiError && error.message ?
+        error.message :
+        "Could not send the invitation. Please try again.");
   } finally {
-    showLoading(false);
+    button.disabled = false;
   }
 }
 
@@ -190,6 +338,7 @@ async function loadAdminGroups() {
     if (adminGroups.length === 0) {
       showToast("You are not an admin of any groups", "warning");
       renderGroupOptions();
+      displayInvitations([]);
       return;
     }
 
@@ -201,7 +350,7 @@ async function loadAdminGroups() {
     selectedGroupId = chosen.groupId || chosen.id;
     sessionStorage.setItem("selectedGroupId", selectedGroupId);
 
-    const groupSelect = document.getElementById("groupSelector") || document.getElementById("groupSelect");
+    const groupSelect = $("groupSelector") || $("groupSelect");
     if (groupSelect) groupSelect.value = selectedGroupId;
 
     await loadInvitations();
@@ -213,7 +362,7 @@ async function loadAdminGroups() {
 }
 
 function renderGroupOptions() {
-  const groupSelect = document.getElementById("groupSelector") || document.getElementById("groupSelect");
+  const groupSelect = $("groupSelector") || $("groupSelect");
   if (!groupSelect) return;
   groupSelect.textContent = "";
 
@@ -241,77 +390,82 @@ async function loadInvitations() {
     filterAndDisplay();
   } catch (error) {
     handleApiError(error, "Failed to load invitations");
+    displayInvitations([], "Could not load the invitations. Reload the page to try again.");
   } finally {
     showLoading(false);
   }
 }
 
 function updateStats(invitations) {
-  const pending = invitations.filter((i) => i.status === "pending").length;
-  const approved = invitations.filter((i) => i.status === "accepted").length;
-  const rejected = invitations.filter((i) => i.status === "rejected").length;
-
-  setText("pendingCount", pending);
-  setText("approvedCount", approved);
-  setText("rejectedCount", rejected);
+  setText("pendingCount", invitations.filter((i) => i.status === "pending").length);
+  setText("approvedCount", invitations.filter((i) => i.status === "accepted").length);
+  setText("rejectedCount", invitations.filter((i) => i.status === "rejected").length);
 }
 
 function filterAndDisplay() {
   let filtered = allInvitations;
-  if (currentFilter === "pending") {
-    filtered = filtered.filter((i) => i.status === "pending");
-  } else if (currentFilter === "approved") {
-    filtered = filtered.filter((i) => i.status === "accepted");
-  } else if (currentFilter === "rejected") {
-    filtered = filtered.filter((i) => i.status === "rejected");
+  if (currentFilter !== "all") {
+    filtered = filtered.filter((i) => i.status === currentFilter);
   }
   displayInvitations(filtered);
 }
 
 // ── Render ──────────────────────────────────────────────────────────────────
-function displayInvitations(invitations) {
-  const list = document.getElementById("pendingList");
+const FILTER_WORDS = {pending: "pending", accepted: "accepted", rejected: "declined"};
+
+function displayInvitations(invitations, errorText) {
+  const list = $("pendingList");
   if (!list) return;
   list.textContent = "";
 
+  const pager = $("pager");
   if (invitations.length === 0) {
-    const message = selectedGroupId
-      ? `No ${currentFilter === "all" ? "" : currentFilter} invitations found.`
-      : "Select a group to see its invitations.";
+    const word = FILTER_WORDS[currentFilter] ? `${FILTER_WORDS[currentFilter]} ` : "";
+    const message = errorText || (selectedGroupId ?
+      `No ${word}invitations found.` :
+      "Select a group to see its invitations.");
     list.appendChild(emptyTableRow(message));
+    if (pager) pager.hidden = true;
     return;
   }
 
-  invitations.forEach((invitation) => list.appendChild(createInvitationRow(invitation)));
+  const size = pageSize === 0 ? invitations.length : pageSize;
+  const pages = Math.max(1, Math.ceil(invitations.length / size));
+  if (page > pages) page = pages;
+  const start = (page - 1) * size;
+  const slice = invitations.slice(start, start + size);
+
+  slice.forEach((invitation) => list.appendChild(createInvitationRow(invitation)));
+
+  if (pager) {
+    pager.hidden = false;
+    setText("pagerInfo", `Showing ${start + 1}-${start + slice.length} of ${invitations.length}`);
+    $("prevPage").disabled = page <= 1;
+    $("nextPage").disabled = page >= pages;
+  }
 }
 
 /**
- * Renders one invitation as a <tr> for the .table.table-responsive component
- * (pure-CSS desktop table / mobile card collapse — see design-system.css).
- * Carries every field createInvitationCard() used to show: invited email,
- * status badge, invited date, and the conditional responded date. This page
- * has no admin-actionable buttons per row (an admin cannot approve/reject on
- * the invitee's behalf) — the pending-only help text is folded into the Note
- * column instead of a separate Actions column.
+ * One invitation as a <tr> for the .table.table-responsive component (desktop
+ * table / mobile card collapse - see design-system.css).
  */
 function createInvitationRow(invitation) {
-  const statusClass = invitation.status === "accepted" ? "approved"
-    : invitation.status === "rejected" ? "rejected" : "pending";
+  const tone = invitation.status === "accepted" ? "success"
+    : invitation.status === "rejected" ? "danger" : "warning";
   const statusText = invitation.status === "accepted" ? "Accepted"
-    : invitation.status === "rejected" ? "Rejected" : "Pending";
+    : invitation.status === "rejected" ? "Declined" : "Pending";
 
   const row = el("tr");
 
   const emailCell = el("td");
   emailCell.dataset.label = "Email";
+  emailCell.style.overflowWrap = "anywhere";
   emailCell.textContent = invitation.invitedEmail || "Unknown";
   row.appendChild(emailCell);
 
   const statusCell = el("td");
   statusCell.dataset.label = "Status";
-  const statusBadge = el("span", `registration-status status-${statusClass}`);
-  statusBadge.textContent = statusText;
-  statusCell.appendChild(statusBadge);
+  statusCell.appendChild(statusPill(statusText, tone));
   row.appendChild(statusCell);
 
   const invitedCell = el("td");
@@ -328,7 +482,7 @@ function createInvitationRow(invitation) {
   if (invitation.status === "pending") {
     noteCell.dataset.label = "Note";
     noteCell.classList.add("help-text");
-    noteCell.textContent = "Awaiting the invitee's own response — an admin cannot approve or reject on their behalf.";
+    noteCell.textContent = "Waiting for the person to accept or decline.";
   } else {
     noteCell.dataset.label = "";
   }
@@ -348,21 +502,6 @@ function emptyTableRow(text) {
   return row;
 }
 
-// ── Self-registration approval — deferred, no endpoint exists (see header) ──
-function approveSelfRegistration() {
-  showToast(
-    "Approving a self-registered signup isn't available yet — it needs a pending-registrations endpoint and a status column on users. Use Invite by Email or a join code instead.",
-    "warning",
-  );
-}
-
-function rejectSelfRegistration() {
-  showToast(
-    "Rejecting a self-registered signup isn't available yet — it needs a pending-registrations endpoint and a status column on users.",
-    "warning",
-  );
-}
-
 // ── Helpers ─────────────────────────────────────────────────────────────────
 function el(tag, className) {
   const node = document.createElement(tag);
@@ -371,12 +510,12 @@ function el(tag, className) {
 }
 
 function setText(id, value) {
-  const node = document.getElementById(id);
+  const node = $(id);
   if (node) node.textContent = String(value);
 }
 
 function showLoading(show) {
-  const overlay = document.getElementById("spinner") || document.getElementById("loadingOverlay");
+  const overlay = $("spinner") || $("loadingOverlay");
   if (!overlay) return;
   overlay.classList.toggle("hidden", !show);
 }
@@ -400,9 +539,9 @@ function handleApiError(error, fallback) {
 }
 
 function showToast(message, type = "info") {
-  const container = document.getElementById("toastContainer");
+  const container = $("toastContainer");
   if (!container) {
-    // No alert() — keep to the app's toast contract; degrade silently to console.
+    // No alert() - keep to the app's toast contract; degrade silently to console.
     console.log(`[${type}] ${message}`);
     return;
   }
@@ -413,7 +552,7 @@ function showToast(message, type = "info") {
   span.textContent = message;
   const close = document.createElement("button");
   close.className = "toast-close";
-  close.innerHTML = "&times;"; // static entity only, no user data
+  close.textContent = "×";
   close.addEventListener("click", () => toast.remove());
 
   toast.append(span, close);

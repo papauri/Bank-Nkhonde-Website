@@ -9,6 +9,7 @@
 require_once __DIR__ . '/../lib/http.php';
 require_once __DIR__ . '/../lib/session.php';
 require_once __DIR__ . '/../lib/subscription.php';
+require_once __DIR__ . '/../lib/uploads.php';
 require_once __DIR__ . '/../lib/mailer.php';
 require_once __DIR__ . '/../lib/email_template.php';
 require_once __DIR__ . '/../../config/database.php';
@@ -54,6 +55,8 @@ if (!function_exists('get_group')) {
             . 'governanceRulesText, rulesDocumentUrl, rulesDocumentName, '
             // Group limits (migration 011)
             . 'maxMembers, customRoleTitles, '
+            // Group logo (EMAIL_PLAN T10): server-written path, or NULL.
+            . 'logoUrl, '
             // Subscription (LAUNCH_PLAN P3-4): returned as one nested block.
             . 'subscriptionStatus, trialEndsAt, paidUntil '
             . 'FROM `groups` WHERE groupId = :groupId LIMIT 1'
@@ -377,5 +380,60 @@ if (!function_exists('update_group')) {
         }
 
         json_response($group);
+    }
+}
+
+if (!function_exists('upload_group_logo')) {
+    /**
+     * POST action=groups.logo (multipart/form-data, EMAIL_PLAN T10).
+     * Fields: groupId, file (PNG/JPG, max 1 MB) or remove=1 to clear the logo.
+     * The server writes groups.logoUrl itself; a client never sends a URL.
+     * A replaced or removed file stays on disk (LATER: sweep orphans).
+     */
+    function upload_group_logo(): void
+    {
+        // Refuse an oversize body before any session or DB work (as files.upload),
+        // with a small multipart overhead allowance.
+        $declaredLength = isset($_SERVER['CONTENT_LENGTH']) ? (int) $_SERVER['CONTENT_LENGTH'] : 0;
+        if ($declaredLength > IMAGE_UPLOAD_MAX_BYTES + (64 * 1024)) {
+            json_error('The image is too large. Maximum size is 1 MB.', 413);
+        }
+
+        require_auth();
+
+        $groupId = isset($_POST['groupId']) ? trim((string) $_POST['groupId']) : '';
+        if ($groupId === '') {
+            json_error('A group is required.', 422);
+        }
+
+        // Same roles that may edit the group (update_group).
+        require_role($groupId, ['admin', 'senior_admin', 'treasurer']);
+
+        $pdo = getDbConnection();
+        $save = $pdo->prepare('UPDATE `groups` SET logoUrl = :logoUrl, updatedAt = NOW() WHERE groupId = :groupId');
+
+        if ((string) ($_POST['remove'] ?? '') === '1') {
+            $save->execute([':logoUrl' => null, ':groupId' => $groupId]);
+            json_response(['logoUrl' => null]);
+        }
+
+        if (!isset($_FILES['file']) || !is_array($_FILES['file'])) {
+            json_error('No file was provided.', 422);
+        }
+
+        try {
+            $stored = store_image_upload($_FILES['file'], 'logos', upload_logo_mimes(), IMAGE_UPLOAD_MAX_BYTES);
+        } catch (RuntimeException $e) {
+            json_error($e->getMessage(), 422);
+        }
+
+        try {
+            $save->execute([':logoUrl' => $stored['url'], ':groupId' => $groupId]);
+        } catch (Throwable $e) {
+            @unlink($stored['path']); // no row points at it: do not leave it behind
+            throw $e;
+        }
+
+        json_response(['logoUrl' => $stored['url']]);
     }
 }

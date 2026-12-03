@@ -62,6 +62,8 @@ const ROUTES = [
     'groups.get'    => ['GET', 'get_group'],
     'groups.create' => ['POST', 'create_group'],
     'groups.update' => ['POST', 'update_group'],
+    // Multipart; admin|senior_admin|treasurer; not write-gate exempt (EMAIL_PLAN T10).
+    'groups.logo'   => ['POST', 'upload_group_logo'],
 
     'members.list'   => ['GET', 'list_members'],
     'members.add'    => ['POST', 'add_member'],
@@ -111,6 +113,8 @@ const ROUTES = [
     'profile.get'      => ['GET', 'get_profile'],
     'profile.update'   => ['POST', 'update_profile'],
     'profile.password' => ['POST', 'change_password'],
+    // Multipart; the session user only, no group (EMAIL_PLAN T11).
+    'profile.avatar'   => ['POST', 'upload_profile_avatar'],
 
     'reminders.send' => ['POST', 'send_reminders'],
 

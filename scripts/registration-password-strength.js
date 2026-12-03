@@ -364,6 +364,16 @@ function validateStep(step) {
       const password = document.getElementById('password').value;
       const confirmPassword = document.getElementById('confirmPassword').value;
 
+      // Signed in already (set by registration_sql.js): the account exists, so
+      // there is no password to check here.
+      if (document.body.dataset.signedIn === '1') {
+        if (!name || !email || !phone) {
+          alert('Please fill in all required fields');
+          return false;
+        }
+        return true;
+      }
+
       if (!name || !email || !phone || !password) {
         alert('Please fill in all required fields');
         return false;

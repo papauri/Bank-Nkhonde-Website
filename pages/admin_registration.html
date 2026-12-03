@@ -582,10 +582,36 @@
        only defines it for the spinner overlay. */
     .post-create.hidden,
     .help-q-text.hidden,
+    #signedInNote.hidden,
     #inviteBody.hidden,
     #inviteError.hidden,
+    #verifyError.hidden,
+    #inviteMailStatus.hidden,
     #retryInviteBtn.hidden {
       display: none;
+    }
+
+    .invite-email-box {
+      margin-top: var(--bn-space-6);
+      padding-top: var(--bn-space-4);
+      border-top: 1px solid var(--bn-gray-lighter);
+    }
+
+    .invite-email-row {
+      display: flex;
+      gap: var(--bn-space-2);
+      align-items: stretch;
+    }
+
+    .invite-email-row .form-input {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .invite-email-box .alert,
+    #verifyPanel .alert {
+      margin-top: var(--bn-space-3);
+      overflow-wrap: anywhere;
     }
 
     /* Rule preset picker (step 3): plain solid cards, one accent */
@@ -739,7 +765,8 @@
       .post-create {
         padding: var(--bn-space-4);
       }
-      .copy-row {
+      .copy-row,
+      .invite-email-row {
         flex-direction: column;
         align-items: stretch;
       }
@@ -803,14 +830,15 @@
         <div class="form-step active" data-step="1">
           <h3 class="section-title">Primary Administrator</h3>
           <p class="section-subtitle">This will be the main admin account for your group.</p>
-          
-          <div class="form-group">
+          <div class="info-box hidden" id="signedInNote"><p id="signedInNoteText"></p></div>
+
+          <div class="form-group" id="nameGroup">
             <label class="form-label">Full Name *</label>
             <input type="text" id="fullName" class="form-input" placeholder="Enter your full name" required>
           </div>
 
           <div class="form-row">
-            <div class="form-group">
+            <div class="form-group" id="emailGroup">
               <label class="form-label">Email Address *</label>
               <input type="email" id="email" class="form-input" placeholder="admin@example.com" required>
             </div>
@@ -826,7 +854,7 @@
             <span class="help-text">For easier group communication via WhatsApp. Leave empty to use phone number.</span>
           </div>
 
-          <div class="form-row">
+          <div class="form-row" id="passwordRow">
             <div class="form-group">
               <label class="form-label">Password *</label>
               <div style="position: relative;">
@@ -1365,7 +1393,7 @@
           </div>
 
           <div class="info-box" style="margin-top: var(--bn-space-6);">
-            <p><strong>Note:</strong> All settings can be modified after group creation from the admin dashboard. After you create the group you will get a join code and link to share with members.</p>
+            <p><strong>Note:</strong> All settings can be modified after group creation from the admin dashboard. After you create the group you will get a link to share with members.</p>
           </div>
 
           <div id="errorMessage" class="alert alert-danger hidden" style="margin-top: var(--bn-space-4);"></div>
@@ -1394,22 +1422,41 @@
     </form>
 
     <!-- Shown after the group is created (filled in by registration_sql.js) -->
+    <!-- Shown when the new account must confirm its email before a group can be made -->
+    <div class="post-create hidden" id="verifyPanel">
+      <h3>Check your email</h3>
+      <p>We sent a link to confirm this address. Open it, then come back to this tab.</p>
+      <div class="copy-label">Email address</div>
+      <div class="copy-row">
+        <div class="copy-value" id="verifyAddress"></div>
+      </div>
+      <div id="verifyError" class="alert alert-danger hidden" role="alert"></div>
+      <p id="verifyStatus" role="status"></p>
+      <div style="display: flex; gap: var(--bn-space-3); flex-wrap: wrap;">
+        <button type="button" class="btn btn-accent" id="verifyConfirmedBtn">I have confirmed it</button>
+        <button type="button" class="btn btn-ghost" id="verifyResendBtn">Send the email again</button>
+      </div>
+    </div>
+
     <div class="post-create hidden" id="invitePanel">
       <h3>Invite members</h3>
-      <p>Your group is created. Share this code or link with the people you want to join. They need an account and must be signed in to use it.</p>
+      <p>Your group is created. Share this link (for example on WhatsApp). New members can create their account from it.</p>
       <div id="inviteError" class="alert alert-danger hidden" role="alert"></div>
       <div id="inviteBody" class="hidden">
-        <div class="copy-label">Join code</div>
-        <div class="copy-row">
-          <div class="copy-value" id="inviteCode"></div>
-          <button type="button" class="btn btn-ghost" id="copyCodeBtn">Copy code</button>
-        </div>
-        <div class="copy-label">Join link</div>
+        <div class="copy-label">Group link</div>
         <div class="copy-row">
           <div class="copy-value" id="inviteLink"></div>
           <button type="button" class="btn btn-ghost" id="copyLinkBtn">Copy link</button>
         </div>
         <p id="copyStatus" role="status"></p>
+        <div class="invite-email-box">
+          <label class="copy-label" for="inviteEmail">Invite by email</label>
+          <div class="invite-email-row">
+            <input type="email" id="inviteEmail" class="form-input" placeholder="name@example.com" autocomplete="off">
+            <button type="button" class="btn btn-ghost" id="sendInviteBtn">Send invitation</button>
+          </div>
+          <div id="inviteMailStatus" class="alert hidden" role="status"></div>
+        </div>
       </div>
       <div style="display: flex; gap: var(--bn-space-3); flex-wrap: wrap;">
         <button type="button" class="btn btn-ghost hidden" id="retryInviteBtn">Try again</button>
@@ -1470,8 +1517,8 @@
     </div>
   </div>
 
-  <script type="module" src="../scripts/registration-password-strength.js"></script>
-  
-  <script type="module" src="../scripts/registration_sql.js?v=20261203b"></script>
+  <script type="module" src="../scripts/registration-password-strength.js?v=20261203c"></script>
+
+  <script type="module" src="../scripts/registration_sql.js?v=20261203c"></script>
 </body>
 </html>

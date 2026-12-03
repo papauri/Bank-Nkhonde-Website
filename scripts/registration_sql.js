@@ -16,15 +16,22 @@
  *                                                    collected any of them)
  *
  * There is no approval-code wait step — group creation is immediate for the
- * creator, same as accept_invitation_sql.js's join flow. No emails are sent
- * (register() sends nothing) and no per-member payment schedule rows are
- * pre-created (that table/endpoint does not exist yet in the SQL layer).
+ * creator, same as accept_invitation_sql.js's join flow. No per-member payment
+ * schedule rows are pre-created (that table/endpoint does not exist yet in the
+ * SQL layer).
+ *
+ * EMAIL_PLAN T12: a person who is already signed in skips register/login. When
+ * the account's email is not confirmed (register or the session says
+ * emailVerificationRequired, or groups.create answers 403) a "Check your email"
+ * panel waits with the form still in memory; "I have confirmed it" re-reads the
+ * session (confirming ends the old one), signs in again if needed, then creates
+ * the group. The invite step offers the group LINK and an invite-by-email box.
  *
  * No data-bearing innerHTML — every message via textContent/createElement.
  * scripts/registration.js is left intact as the rollback path.
  */
 
-import {apiGet, apiPost, login, ApiError} from "./api.js";
+import {apiGet, apiPost, login, getSession, ApiError} from "./api.js";
 import {PRESETS, presetRulesPayload, applyPresetToForm} from "./rule_presets.js?v=20261203b";
 
 /*
@@ -531,20 +538,19 @@ document.addEventListener("DOMContentLoaded", () => {
     try {
       const row = await apiPost("codes.create", {groupId});
       const code = String((row && row.code) || "");
-      if (!code) throw new Error("No code came back.");
-      // Same page that reads ?code= (pages/accept_invitation.html); relative
-      // to this page so it works wherever the site is hosted.
+      if (!code) throw new Error("No link came back.");
+      // The link is the page that reads ?code= (pages/accept_invitation.html);
+      // relative to this page so it works wherever the site is hosted. The
+      // code itself is never shown: people only ever see the link.
       const link = new URL(`accept_invitation.html?code=${encodeURIComponent(code)}`, window.location.href).href;
-      setText(document.getElementById("inviteCode"), code);
       setText(document.getElementById("inviteLink"), link);
-      document.getElementById("copyCodeBtn").onclick = () => copyText(code, "Code copied.");
       document.getElementById("copyLinkBtn").onclick = () => copyText(link, "Link copied.");
       body.classList.remove("hidden");
     } catch (inviteErr) {
       // Shown as the server worded it (e.g. a read-only group answers 402).
       setText(errorBox, inviteErr instanceof ApiError && inviteErr.message ?
         inviteErr.message :
-        "Could not make a join code. You can make one later from Members.");
+        "Could not make the group link. You can make one later from Invite Members.");
       errorBox.classList.remove("hidden");
       retry.classList.remove("hidden");
       retry.onclick = () => loadInviteCode(groupId);
@@ -574,15 +580,173 @@ document.addEventListener("DOMContentLoaded", () => {
     }
   }
 
+  /** Invite by email: one address at a time (invitations.create). */
+  function wireEmailInvite(groupId) {
+    const input = document.getElementById("inviteEmail");
+    const button = document.getElementById("sendInviteBtn");
+    const status = document.getElementById("inviteMailStatus");
+    const show = (kind, message) => {
+      status.classList.remove("alert-success", "alert-warning", "alert-danger");
+      status.classList.add(kind);
+      setText(status, message);
+      status.classList.remove("hidden");
+    };
+    status.classList.add("hidden");
+    button.onclick = async () => {
+      const address = input.value.trim();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(address)) {
+        show("alert-danger", "Enter a valid email address.");
+        return;
+      }
+      button.disabled = true;
+      try {
+        const row = await apiPost("invitations.create", {groupId, invitedEmail: address});
+        if (row && row.mailSent === false) {
+          show("alert-warning", "Email is not set up: share the link instead.");
+        } else {
+          show("alert-success", "Invitation emailed");
+          input.value = "";
+        }
+      } catch (inviteError) {
+        show("alert-danger", inviteError instanceof ApiError && inviteError.message ?
+          inviteError.message :
+          "Could not send the invitation. Please try again.");
+      } finally {
+        button.disabled = false;
+      }
+    };
+  }
+
   async function showInviteStep(groupId) {
     hideWizard();
+    document.getElementById("verifyPanel").classList.add("hidden");
     document.getElementById("invitePanel").classList.remove("hidden");
     document.getElementById("inviteContinueBtn").onclick = () => showDonePanel(groupId);
+    wireEmailInvite(groupId);
     await loadInviteCode(groupId);
   }
 
+  // ── Signed in already, and the "Check your email" panel ───────────────────
+  // A person who already has a session (for example one who closed the tab
+  // after confirming) skips the account fields and the register/login calls.
+  let signedInUser = null;
+  const sessionReady = getSession().catch(() => null).then((user) => {
+    if (!user) return;
+    signedInUser = user;
+    document.body.dataset.signedIn = "1";
+    const nameInput = document.getElementById("fullName");
+    const emailInput = document.getElementById("email");
+    if (emailInput) emailInput.value = user.email || "";
+    if (nameInput) nameInput.value = user.fullName || "";
+    // Keep the name field when the account has none stored.
+    const nameGroup = document.getElementById("nameGroup");
+    if (nameGroup) nameGroup.hidden = !!user.fullName;
+    const emailGroup = document.getElementById("emailGroup");
+    if (emailGroup) emailGroup.hidden = true;
+    const passwordRow = document.getElementById("passwordRow");
+    if (passwordRow) passwordRow.hidden = true;
+    // Hidden fields must not block the browser's own form check.
+    ["email", "password", "confirmPassword"].forEach((id) => {
+      document.getElementById(id)?.removeAttribute("required");
+    });
+    setText(document.getElementById("signedInNoteText"),
+      `You are signed in as ${user.email || "your account"}. Your account is used for this group.`);
+    document.getElementById("signedInNote")?.classList.remove("hidden");
+  });
+
+  /** What the check-email panel resumes: set when the panel opens. */
+  let pendingGroup = null; // {email, password, finish}
+
+  function showVerifyError(message) {
+    const box = document.getElementById("verifyError");
+    setText(box, message);
+    box.classList.toggle("hidden", message === "");
+  }
+
+  function showVerifyPanel(email, password, finish) {
+    pendingGroup = {email, password, finish};
+    hideWizard();
+    const subtitle = document.querySelector(".registration-subtitle");
+    if (subtitle) subtitle.textContent = "Confirm your email";
+    document.getElementById("invitePanel").classList.add("hidden");
+    setText(document.getElementById("verifyAddress"), email);
+    setText(document.getElementById("verifyStatus"), "");
+    showVerifyError("");
+    document.getElementById("verifyPanel").classList.remove("hidden");
+  }
+
+  document.getElementById("verifyResendBtn")?.addEventListener("click", async () => {
+    const button = document.getElementById("verifyResendBtn");
+    const status = document.getElementById("verifyStatus");
+    showVerifyError("");
+    setText(status, "");
+    button.disabled = true;
+    try {
+      const result = await apiPost("email.verify.resend", {});
+      if (result && result.emailVerified) {
+        setText(status, "This address is already confirmed. Press \"I have confirmed it\".");
+      } else if (result && result.throttled) {
+        setText(status, "An email was sent a moment ago. Please wait two minutes before asking again.");
+      } else if (result && result.mailSent) {
+        setText(status, "We sent the email again.");
+      } else {
+        showVerifyError("We could not send the email.");
+      }
+    } catch (resendError) {
+      if (resendError instanceof ApiError && resendError.status === 401) {
+        showVerifyError("Your session has ended. Press \"I have confirmed it\" to sign in again.");
+      } else {
+        showVerifyError("We could not send the email.");
+      }
+    } finally {
+      button.disabled = false;
+    }
+  });
+
+  document.getElementById("verifyConfirmedBtn")?.addEventListener("click", async () => {
+    if (!pendingGroup) return;
+    const button = document.getElementById("verifyConfirmedBtn");
+    showVerifyError("");
+    setText(document.getElementById("verifyStatus"), "");
+    button.disabled = true;
+    toggleLoadingOverlay(true, "Checking...");
+    try {
+      // Confirming ends the old session on the server: re-read it first and
+      // sign in again with what the form still holds if it is gone.
+      let user = await getSession();
+      if (!user) {
+        if (!pendingGroup.password) {
+          toggleLoadingOverlay(false);
+          showVerifyError("Your session ended when you confirmed. Sign in again, then start the group again.");
+          return;
+        }
+        await login(pendingGroup.email, pendingGroup.password);
+        user = await getSession();
+      }
+      if (user && user.emailVerificationRequired) {
+        toggleLoadingOverlay(false);
+        showVerifyError("We cannot see your confirmation yet. Open the link in the email, then try again.");
+        return;
+      }
+      toggleLoadingOverlay(true, "Setting up your group...");
+      await pendingGroup.finish();
+    } catch (confirmError) {
+      toggleLoadingOverlay(false);
+      if (confirmError instanceof ApiError && confirmError.status === 401) {
+        showVerifyError("The sign-in did not work. Sign in on the sign-in page, then start the group again.");
+      } else {
+        showVerifyError(confirmError instanceof ApiError && confirmError.message ?
+          confirmError.message :
+          "Something went wrong. Check your connection and try again.");
+      }
+    } finally {
+      button.disabled = false;
+    }
+  });
+
   registrationForm.addEventListener("submit", async (e) => {
     e.preventDefault();
+    await sessionReady;
 
     const submitButton = document.getElementById("submitBtn") ||
       registrationForm.querySelector("button[type='submit']");
@@ -623,12 +787,15 @@ document.addEventListener("DOMContentLoaded", () => {
 
     // ── Validate ──────────────────────────────────────────────────────────
     const errors = [];
-    const nameError = validateName(name);
-    if (nameError) errors.push(nameError);
-    const emailError = validateEmail(email);
-    if (emailError) errors.push(emailError);
-    const passwordError = validatePassword(password);
-    if (passwordError) errors.push(passwordError);
+    // A signed-in person already has an account: no name, email or password to check.
+    if (!signedInUser) {
+      const nameError = validateName(name);
+      if (nameError) errors.push(nameError);
+      const emailError = validateEmail(email);
+      if (emailError) errors.push(emailError);
+      const passwordError = validatePassword(password);
+      if (passwordError) errors.push(passwordError);
+    }
     [
       validateField(phone, "Phone Number"),
       validateField(groupName, "Group Name"),
@@ -661,67 +828,35 @@ document.addEventListener("DOMContentLoaded", () => {
       return;
     }
 
-    try {
-      toggleLoadingOverlay(true, "Creating your account...");
-      toggleFormFields(false);
-
-      // 1. Register. Duplicate email is a distinct, explicit 409 branch — the
-      // API deliberately tells the caller this one email is taken (that is
-      // the whole point of a signup form); it does not leak anything beyond
-      // that on the LOGIN endpoint, which stays generic.
-      try {
-        await apiPost("register", {email, fullName: name, password});
-      } catch (error) {
-        if (error instanceof ApiError && error.status === 409) {
-          toggleLoadingOverlay(false);
-          showErrorDialog(
-              "Already Registered",
-              "An account with that email already exists. Please log in instead.",
-              "Go to Login",
-              () => {
-                window.location.href = "../login.html";
-              },
-          );
-          if (submitButton) submitButton.disabled = false;
-          toggleFormFields(true);
-          return;
-        }
-        if (error instanceof ApiError && error.status === 422) {
-          toggleLoadingOverlay(false);
-          showErrorDialog("Check Your Details", error.message, "OK", () => {
-            if (submitButton) submitButton.disabled = false;
-            toggleFormFields(true);
-          });
-          return;
-        }
-        throw error;
-      }
-
-      // 2. register() opens no session — log in explicitly.
-      toggleLoadingOverlay(true, "Logging you in...");
-      await login(email, password);
-
-      // 3. Best-effort profile phone (register doesn't accept it).
-      try {
-        await apiPost("profile.update", {phone});
-      } catch (profileError) {
-        // Non-fatal — the account and login already succeeded.
-        console.warn("Profile phone update failed (non-critical):", profileError?.message);
-      }
-
+    // Steps 4 and 5: create the group and save its rules. A function so the
+    // "Check your email" panel can run it later with the form still in memory.
+    const finishGroup = async () => {
       // 4. Create the group (also inserts the creator as senior_admin).
       toggleLoadingOverlay(true, "Setting up your group...");
       // Optional membership cap — omitted entirely when left blank, so a group
       // with no limit stores NULL rather than an invented ceiling.
       const maxMembersRaw = document.getElementById("maxMembers")?.value?.trim();
       const maxMembersNum = maxMembersRaw ? Number(maxMembersRaw) : null;
-      const group = await apiPost("groups.create", {
-        groupName,
-        description: groupDescription,
-        ...(Number.isFinite(maxMembersNum) && maxMembersNum > 0
-          ? { maxMembers: maxMembersNum }
-          : {}),
-      });
+      let group;
+      try {
+        group = await apiPost("groups.create", {
+          groupName,
+          description: groupDescription,
+          ...(Number.isFinite(maxMembersNum) && maxMembersNum > 0
+            ? { maxMembers: maxMembersNum }
+            : {}),
+        });
+      } catch (createError) {
+        // 403 = the email is not confirmed yet: show the "Check your email" panel.
+        if (createError instanceof ApiError && createError.status === 403) {
+          const retrying = pendingGroup !== null;
+          toggleLoadingOverlay(false);
+          showVerifyPanel(email, signedInUser ? "" : password, finishGroup);
+          if (retrying) showVerifyError("We cannot see your confirmation yet. Open the link in the email, then try again.");
+          return;
+        }
+        throw createError;
+      }
       const groupId = group?.groupId;
 
       // 5. Send whitelisted money rules, only if this form collected any.
@@ -836,8 +971,77 @@ document.addEventListener("DOMContentLoaded", () => {
         return;
       }
 
-      // Group and rules are saved: offer a join code, then the trial date.
+      // Group and rules are saved: offer the group link, then the trial date.
       await showInviteStep(groupId);
+    };
+
+    try {
+      toggleLoadingOverlay(true, "Creating your account...");
+      toggleFormFields(false);
+
+      let verifyRequired = false;
+      if (!signedInUser) {
+        // 1. Register. Duplicate email is a distinct, explicit 409 branch — the
+        // API deliberately tells the caller this one email is taken (that is
+        // the whole point of a signup form); it does not leak anything beyond
+        // that on the LOGIN endpoint, which stays generic.
+        try {
+          const registered = await apiPost("register", {email, fullName: name, password});
+          verifyRequired = !!(registered && registered.emailVerificationRequired);
+        } catch (error) {
+          if (error instanceof ApiError && error.status === 409) {
+            toggleLoadingOverlay(false);
+            showErrorDialog(
+                "Already Registered",
+                "An account with that email already exists. Please log in instead.",
+                "Go to Login",
+                () => {
+                  window.location.href = "../login.html";
+                },
+            );
+            if (submitButton) submitButton.disabled = false;
+            toggleFormFields(true);
+            return;
+          }
+          if (error instanceof ApiError && error.status === 422) {
+            toggleLoadingOverlay(false);
+            showErrorDialog("Check Your Details", error.message, "OK", () => {
+              if (submitButton) submitButton.disabled = false;
+              toggleFormFields(true);
+            });
+            return;
+          }
+          throw error;
+        }
+
+        // 2. register() opens no session — log in explicitly.
+        toggleLoadingOverlay(true, "Logging you in...");
+        await login(email, password);
+      }
+
+      // 3. Best-effort profile phone (register doesn't accept it).
+      try {
+        await apiPost("profile.update", {phone});
+      } catch (profileError) {
+        // Non-fatal — the account and login already succeeded.
+        console.warn("Profile phone update failed (non-critical):", profileError?.message);
+      }
+
+      // An unconfirmed address (register or the session says so): wait on the
+      // "Check your email" panel; the form stays in memory.
+      let current = null;
+      try {
+        current = await getSession();
+      } catch (sessionError) {
+        current = null;
+      }
+      if (verifyRequired || (current && current.emailVerificationRequired)) {
+        toggleLoadingOverlay(false);
+        showVerifyPanel(email, signedInUser ? "" : password, finishGroup);
+        return;
+      }
+
+      await finishGroup();
     } catch (error) {
       toggleLoadingOverlay(false);
       toggleFormFields(true);

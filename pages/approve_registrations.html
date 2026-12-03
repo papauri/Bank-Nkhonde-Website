@@ -3,9 +3,9 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="description" content="Approve Registrations - Bank Nkhonde">
+  <meta name="description" content="Invite Members - Bank Nkhonde">
   <meta name="theme-color" content="#0A1628">
-  <title>Approve Registrations - Bank Nkhonde</title>
+  <title>Invite Members - Bank Nkhonde</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
@@ -13,8 +13,159 @@
   <link rel="stylesheet" href="../styles/admin-layout.css">
   <link rel="stylesheet" href="../styles/pages.css">
   <link rel="icon" type="image/png" href="../assets/favicon.png">
+  <style>
+    .inv-intro {
+      font-size: var(--bn-text-sm);
+      color: var(--bn-gray-700);
+      margin: 0 0 var(--bn-space-4);
+    }
+
+    .inv-title-row {
+      display: inline-flex;
+      align-items: center;
+      gap: var(--bn-space-2);
+    }
+
+    .inv-help {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 22px;
+      height: 22px;
+      padding: 0;
+      border-radius: var(--bn-radius-full);
+      border: 1px solid var(--bn-gray-400);
+      background: var(--bn-white);
+      color: var(--bn-gray-700);
+      font-size: var(--bn-text-xs);
+      font-weight: 700;
+      line-height: 1;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    .inv-help:focus-visible,
+    .inv-btn:focus-visible {
+      outline: 2px solid var(--bn-accent);
+      outline-offset: 2px;
+    }
+
+    .inv-help-pop {
+      position: fixed;
+      z-index: 2000;
+      max-width: min(280px, calc(100vw - 32px));
+      padding: var(--bn-space-3);
+      background: var(--bn-dark);
+      color: var(--bn-white);
+      border-radius: var(--bn-radius-md);
+      font-size: var(--bn-text-xs);
+      font-weight: 500;
+      line-height: var(--bn-leading-normal);
+      text-transform: none;
+      letter-spacing: 0;
+    }
+
+    .inv-th-inner {
+      display: inline-flex;
+      align-items: center;
+      gap: var(--bn-space-1);
+    }
+
+    .inv-row {
+      display: flex;
+      gap: var(--bn-space-2);
+      align-items: stretch;
+    }
+
+    .inv-row .form-input,
+    .inv-row .inv-value {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .inv-value {
+      padding: var(--bn-space-3);
+      background: var(--bn-gray-100);
+      border-radius: var(--bn-radius-md);
+      font-size: var(--bn-text-sm);
+      font-weight: 600;
+      color: var(--bn-dark);
+      overflow-wrap: anywhere;
+    }
+
+    .inv-btn {
+      min-height: 44px;
+      padding: var(--bn-space-2) var(--bn-space-4);
+      border-radius: var(--bn-radius-md);
+      border: 1px solid var(--bn-gray-light);
+      background: var(--bn-white);
+      color: var(--bn-gray-900);
+      font-family: inherit;
+      font-size: var(--bn-text-sm);
+      font-weight: 600;
+      cursor: pointer;
+    }
+
+    .inv-btn:hover:not(:disabled) {
+      background: var(--bn-gray-100);
+    }
+
+    .inv-btn:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    .inv-btn.is-primary {
+      background: var(--bn-accent);
+      border-color: var(--bn-accent);
+      color: var(--bn-primary);
+    }
+
+    .inv-card {
+      padding: var(--bn-space-4);
+    }
+
+    .inv-card .alert {
+      margin-top: var(--bn-space-3);
+      overflow-wrap: anywhere;
+    }
+
+    .inv-pager {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--bn-space-3);
+      margin-top: var(--bn-space-4);
+      font-size: var(--bn-text-sm);
+      color: var(--bn-gray-700);
+    }
+
+    .inv-pager-controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: var(--bn-space-2);
+    }
+
+    .inv-pager select {
+      min-height: 44px;
+      padding: var(--bn-space-2) var(--bn-space-3);
+      border: 1px solid var(--bn-gray-light);
+      border-radius: var(--bn-radius-md);
+      font-family: inherit;
+      font-size: var(--bn-text-sm);
+      background: var(--bn-white);
+    }
+
+    @media (max-width: 480px) {
+      .inv-row {
+        flex-direction: column;
+      }
+    }
+  </style>
 </head>
-<body data-nav-variant="admin" data-nav-active-page="approvals" data-nav-page-title="Approvals">
+<body data-nav-variant="admin" data-nav-active-page="approvals" data-nav-page-title="Invite Members">
   <!-- Sidebar, topbar, and mobile nav injected by nav_sql.js -->
   <main class="main-content" id="mainContent">
     <div class="dashboard-content">
@@ -32,6 +183,43 @@
         </select>
       </div>
 
+      <!-- Group link: one link for everyone; new members can create their account from it -->
+      <section class="content-section inv-card" id="linkSection">
+        <div class="content-section-header">
+          <h2 class="content-section-title inv-title-row">
+            <span>Group link</span>
+            <button type="button" class="inv-help" data-help="One link for your whole group. Anyone who opens it can create an account and join. It is made when you press Get group link, for the group selected above." aria-label="What is the group link?">?</button>
+          </h2>
+        </div>
+        <p class="inv-intro">Share this link (for example on WhatsApp). New members can create their account from it.</p>
+        <button type="button" class="inv-btn is-primary" id="getLinkBtn">Get group link</button>
+        <div id="linkBody" hidden>
+          <div class="inv-row">
+            <div class="inv-value" id="groupLink"></div>
+            <button type="button" class="inv-btn" id="copyLinkBtn">Copy link</button>
+          </div>
+        </div>
+        <div id="linkStatus" class="alert" role="status" hidden></div>
+      </section>
+
+      <!-- Invite by email: one address at a time -->
+      <section class="content-section inv-card" id="emailSection">
+        <div class="content-section-header">
+          <h2 class="content-section-title inv-title-row">
+            <span>Invite by email</span>
+            <button type="button" class="inv-help" data-help="Sends one email with a personal invitation link to the address you type. The link works for 14 days. Each invitation appears in the list below." aria-label="What does Invite by email do?">?</button>
+          </h2>
+        </div>
+        <form id="inviteByEmailForm" novalidate>
+          <label class="form-label" for="inviteEmailInput">Email address</label>
+          <div class="inv-row">
+            <input type="email" id="inviteEmailInput" class="form-input" placeholder="member@example.com" autocomplete="off" required>
+            <button type="submit" class="inv-btn is-primary" id="sendInviteBtn">Send invitation</button>
+          </div>
+        </form>
+        <div id="inviteStatus" class="alert" role="status" hidden></div>
+      </section>
+
       <div class="page-stats">
         <div class="page-stat">
           <div class="page-stat-value warning" id="pendingCount">0</div>
@@ -39,51 +227,63 @@
         </div>
         <div class="page-stat">
           <div class="page-stat-value success" id="approvedCount">0</div>
-          <div class="page-stat-label">Approved</div>
+          <div class="page-stat-label">Accepted</div>
         </div>
         <div class="page-stat">
           <div class="page-stat-value danger" id="rejectedCount">0</div>
-          <div class="page-stat-label">Rejected</div>
+          <div class="page-stat-label">Declined</div>
         </div>
       </div>
 
       <div class="filter-tabs">
-        <button class="filter-tab active" data-filter="all">All</button>
-        <button class="filter-tab" data-filter="pending">Pending</button>
-        <button class="filter-tab" data-filter="approved">Approved</button>
-        <button class="filter-tab" data-filter="rejected">Rejected</button>
+        <button type="button" class="filter-tab active" data-filter="all">All</button>
+        <button type="button" class="filter-tab" data-filter="pending">Pending</button>
+        <button type="button" class="filter-tab" data-filter="accepted">Accepted</button>
+        <button type="button" class="filter-tab" data-filter="rejected">Declined</button>
       </div>
 
-    <!-- Pending Registrations -->
-    <section class="content-section">
+    <!-- Invitations sent by email -->
+    <section class="content-section" id="invitationsSection">
       <div class="content-section-header">
-        <h2 class="content-section-title">Pending Registrations</h2>
+        <h2 class="content-section-title">Invitations</h2>
       </div>
       <div class="table-container">
         <table class="table table-responsive">
           <thead>
             <tr>
-              <th>Email</th>
-              <th>Status</th>
-              <th>Invited</th>
-              <th>Responded</th>
-              <th>Note</th>
+              <th data-help="The email address the invitation was sent to.">Email</th>
+              <th data-help="Pending: not answered yet. Accepted: the person joined the group. Declined: the person said no. Counted from this group's invitations.">Status</th>
+              <th data-help="When the invitation was first created, in your local time.">Invited</th>
+              <th data-help="When the person accepted or declined, in your local time. Empty while the invitation is pending.">Responded</th>
+              <th data-help="What is waiting on this invitation. Only pending invitations have a note.">Note</th>
             </tr>
           </thead>
           <tbody id="pendingList">
             <tr>
-              <td colspan="5" style="text-align: center; padding: var(--bn-space-4); color: var(--bn-gray);">No pending registrations</td>
+              <td colspan="5" style="text-align: center; padding: var(--bn-space-4); color: var(--bn-gray);">No invitations yet</td>
             </tr>
           </tbody>
         </table>
+      </div>
+      <div class="inv-pager" id="pager" hidden>
+        <span id="pagerInfo"></span>
+        <div class="inv-pager-controls">
+          <label for="pageSize">Rows per page</label>
+          <select id="pageSize">
+            <option value="10" selected>10</option>
+            <option value="25">25</option>
+            <option value="50">50</option>
+            <option value="all">All</option>
+          </select>
+          <button type="button" class="inv-btn" id="prevPage">Previous</button>
+          <button type="button" class="inv-btn" id="nextPage">Next</button>
+        </div>
       </div>
     </section>
     </div>
   </main>
 
-
-
   <script type="module" src="../scripts/page-bootstrap.js?v=20261203"></script>
-  <script type="module" src="../scripts/approve_registrations_sql.js?v=20261203"></script>
+  <script type="module" src="../scripts/approve_registrations_sql.js?v=20261203b"></script>
 </body>
 </html>

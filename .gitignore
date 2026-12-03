@@ -46,6 +46,13 @@ functions/*.log
 uploads/proofs/*
 !uploads/proofs/.htaccess
 !uploads/proofs/index.html
+# Group logos and user avatars (EMAIL_PLAN T10/T11): same rule.
+uploads/logos/*
+!uploads/logos/.htaccess
+!uploads/logos/index.html
+uploads/avatars/*
+!uploads/avatars/.htaccess
+!uploads/avatars/index.html
 # Playwright MCP browser-test artifacts (page snapshots .yml, console logs,
 # and saved .md snapshots) — throwaway verification output, never commit.
 .playwright-mcp/

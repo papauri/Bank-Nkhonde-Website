@@ -3,9 +3,10 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <meta name="description" content="Accept Invitation - Bank Nkhonde">
+  <meta name="description" content="Join a savings group - Bank Nkhonde">
   <meta name="theme-color" content="#0A1628">
-  <title>Accept Invitation - Bank Nkhonde</title>
+  <meta name="referrer" content="no-referrer">
+  <title>Join a savings group - Bank Nkhonde</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
@@ -17,8 +18,8 @@
       display: flex;
       align-items: center;
       justify-content: center;
-      background: var(--bn-gradient-primary);
-      padding: var(--bn-space-6);
+      background: var(--bn-gray-100);
+      padding: var(--bn-space-4);
     }
 
     .invitation-container {
@@ -28,24 +29,12 @@
       border-radius: var(--bn-radius-2xl);
       box-shadow: var(--bn-shadow-xl);
       overflow: hidden;
-      text-align: center;
     }
 
     .invitation-header {
       background: var(--bn-dark);
-      padding: var(--bn-space-10);
-    }
-
-    .invitation-icon {
-      width: 80px;
-      height: 80px;
-      background: var(--bn-gradient-accent);
-      border-radius: var(--bn-radius-full);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      margin: 0 auto var(--bn-space-6);
-      font-size: 2.5rem;
+      padding: var(--bn-space-8) var(--bn-space-6);
+      text-align: center;
     }
 
     .invitation-header h1 {
@@ -62,42 +51,38 @@
     }
 
     .invitation-body {
-      padding: var(--bn-space-8);
+      padding: var(--bn-space-6);
     }
 
     .group-info {
       background: var(--bn-gray-100);
       border-radius: var(--bn-radius-xl);
-      padding: var(--bn-space-6);
-      margin-bottom: var(--bn-space-6);
+      padding: var(--bn-space-5);
+      margin-bottom: var(--bn-space-5);
+      text-align: center;
+    }
+
+    .group-logo {
+      display: block;
+      max-width: 96px;
+      max-height: 96px;
+      margin: 0 auto var(--bn-space-3);
+      object-fit: contain;
     }
 
     .group-name {
       font-size: var(--bn-text-xl);
       font-weight: 800;
       color: var(--bn-dark);
-      margin-bottom: var(--bn-space-4);
+      margin: 0;
+      overflow-wrap: anywhere;
     }
 
-    .group-details {
-      display: flex;
-      justify-content: center;
-      gap: var(--bn-space-6);
-    }
-
-    .group-detail {
-      text-align: center;
-    }
-
-    .group-detail-value {
-      font-size: var(--bn-text-lg);
-      font-weight: 700;
+    .invitation-message {
+      font-size: var(--bn-text-base);
       color: var(--bn-dark);
-    }
-
-    .group-detail-label {
-      font-size: var(--bn-text-xs);
-      color: var(--bn-gray);
+      margin-bottom: var(--bn-space-5);
+      overflow-wrap: anywhere;
     }
 
     .invitation-actions {
@@ -105,39 +90,140 @@
       flex-direction: column;
       gap: var(--bn-space-3);
     }
+
+    .invitation-body .alert {
+      margin-bottom: var(--bn-space-4);
+      overflow-wrap: anywhere;
+    }
+
+    .form-input[readonly] {
+      background: var(--bn-gray-100);
+    }
+
+    .password-row {
+      display: flex;
+      gap: var(--bn-space-2);
+    }
+
+    .password-row .form-input {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .password-row .btn {
+      flex-shrink: 0;
+    }
+
+    .strength-bars {
+      display: flex;
+      gap: var(--bn-space-1);
+      margin-top: var(--bn-space-2);
+    }
+
+    .strength-bar {
+      flex: 1;
+      height: 4px;
+      border-radius: var(--bn-radius-full);
+      background: var(--bn-gray-lighter);
+    }
+
+    .strength-text {
+      font-size: var(--bn-text-xs);
+      font-weight: 600;
+      margin-top: var(--bn-space-1);
+    }
   </style>
 </head>
 <body>
-  <div class="invitation-container">
+  <main class="invitation-container">
     <div class="invitation-header">
-      <div class="invitation-icon">🎉</div>
-      <h1>You're Invited!</h1>
-      <p>You've been invited to join a savings group</p>
+      <h1>Join a savings group</h1>
+      <p id="pageSubtitle">You have been invited to join a group.</p>
     </div>
 
-    <div class="invitation-body">
-      <div class="group-info" id="groupInfo">
-        <h2 class="group-name" id="groupName">Loading...</h2>
-        <div class="group-details">
-          <div class="group-detail">
-            <div class="group-detail-value" id="memberCount">-</div>
-            <div class="group-detail-label">Members</div>
-          </div>
-          <div class="group-detail">
-            <div class="group-detail-value" id="contribution">-</div>
-            <div class="group-detail-label">Monthly</div>
-          </div>
+    <div class="invitation-body" aria-live="polite">
+      <!-- Group being joined (shown once the link is checked) -->
+      <div class="group-info" id="groupInfo" hidden>
+        <img class="group-logo" id="groupLogo" alt="" hidden>
+        <h2 class="group-name" id="groupName"></h2>
+      </div>
+
+      <div id="errorMessage" class="alert alert-danger" role="alert" hidden></div>
+
+      <!-- State: checking the link -->
+      <div id="loadingState">
+        <p class="invitation-message">Checking your invitation...</p>
+      </div>
+
+      <!-- State (d): bad, expired or missing link -->
+      <div id="invalidState" hidden>
+        <p class="invitation-message" id="invalidText">This invitation link is invalid or has expired. Ask your group admin to send a new one.</p>
+        <a href="../login.html" class="btn btn-secondary btn-lg btn-block">Go to sign in</a>
+      </div>
+
+      <!-- State (a): already signed in -->
+      <div id="signedInState" hidden>
+        <p class="invitation-message" id="signedInText"></p>
+        <div class="invitation-actions">
+          <button type="button" class="btn btn-accent btn-lg btn-block" id="acceptBtn">Accept invitation</button>
+          <button type="button" class="btn btn-ghost btn-block" id="signOutBtn">Sign in with a different account</button>
         </div>
       </div>
 
-      <div id="errorMessage" class="alert alert-danger hidden" style="margin-bottom: var(--bn-space-4);"></div>
+      <!-- State (b): this email already has an account -->
+      <form id="signinForm" novalidate hidden>
+        <p class="invitation-message">Sign in to accept this invitation.</p>
+        <div class="form-group">
+          <label class="form-label" for="signinEmail">Email</label>
+          <input type="email" id="signinEmail" class="form-input" autocomplete="username" required>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="signinPassword">Password</label>
+          <div class="password-row">
+            <input type="password" id="signinPassword" class="form-input" autocomplete="current-password" required>
+            <button type="button" class="btn btn-secondary" id="toggleSigninPassword" aria-label="Show password">Show</button>
+          </div>
+        </div>
+        <div class="invitation-actions">
+          <button type="submit" class="btn btn-accent btn-lg btn-block" id="signinBtn">Sign in and accept</button>
+          <button type="button" class="btn btn-ghost btn-block" id="toNewBtn" hidden>I do not have an account</button>
+        </div>
+      </form>
 
-      <div class="invitation-actions">
-        <button class="btn btn-accent btn-lg btn-block" id="acceptBtn">Accept Invitation</button>
-        <a href="../login.html" class="btn btn-ghost btn-block">Sign In Instead</a>
-      </div>
+      <!-- State (c): a new person -->
+      <form id="newForm" novalidate hidden>
+        <p class="invitation-message">Create your account to join.</p>
+        <div class="form-group">
+          <label class="form-label" for="newName">Full name</label>
+          <input type="text" id="newName" class="form-input" autocomplete="name" required>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="newEmail">Email</label>
+          <input type="email" id="newEmail" class="form-input" autocomplete="email" required>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="newPassword">Password</label>
+          <div class="password-row">
+            <input type="password" id="newPassword" class="form-input" autocomplete="new-password" minlength="8" required>
+            <button type="button" class="btn btn-secondary" id="toggleNewPassword" aria-label="Show password">Show</button>
+          </div>
+          <div id="strengthBars" class="strength-bars" hidden>
+            <div class="strength-bar"></div>
+            <div class="strength-bar"></div>
+            <div class="strength-bar"></div>
+            <div class="strength-bar"></div>
+            <div class="strength-bar"></div>
+          </div>
+          <div id="strengthText" class="strength-text" aria-live="polite"></div>
+          <div class="form-hint">At least 8 characters. Mix upper and lower case, numbers and symbols for a stronger password.</div>
+        </div>
+        <div class="invitation-actions">
+          <button type="submit" class="btn btn-accent btn-lg btn-block" id="newBtn">Create account and join</button>
+          <button type="button" class="btn btn-ghost btn-block" id="toSigninBtn" hidden>I already have an account</button>
+        </div>
+      </form>
     </div>
-  </div>
+  </main>
 
   <!-- Loading Overlay -->
   <div class="spinner-overlay hidden" id="spinner">
@@ -147,6 +233,6 @@
     </div>
   </div>
 
-  <script type="module" src="../scripts/accept_invitation_sql.js?v=20261203"></script>
+  <script type="module" src="../scripts/accept_invitation_sql.js?v=20261203b"></script>
 </body>
 </html>

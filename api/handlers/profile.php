@@ -15,6 +15,7 @@
 require_once __DIR__ . '/../lib/http.php';
 require_once __DIR__ . '/../lib/session.php';
 require_once __DIR__ . '/../lib/password.php';
+require_once __DIR__ . '/../lib/uploads.php';
 require_once __DIR__ . '/../../config/database.php';
 
 // Base columns that always exist (pre-KYC migration).
@@ -186,10 +187,11 @@ if (!function_exists('update_profile')) {
 
         if (array_key_exists('profileImageUrl', $body)) {
             $url = trim((string) $body['profileImageUrl']);
-            // Only a path this server minted (files.upload returns /uploads/...).
-            // An arbitrary absolute URL would let a profile image beacon out to,
-            // or be swapped by, a third-party host.
-            if ($url !== '' && strpos($url, upload_web_url()) !== 0) {
+            // Only a file name this server minted: an avatar (profile.avatar) or a
+            // legacy proofs upload (files.upload). An arbitrary absolute URL would
+            // let a profile image beacon out to, or be swapped by, a third-party
+            // host; the exact <hex>.<ext> match also refuses '..' and query strings.
+            if ($url !== '' && !upload_is_own_image_url($url, ['avatars', 'proofs'])) {
                 json_error('A profile image must be a file uploaded to this site.', 422);
             }
             $updates[] = 'profileImageUrl = :profileImageUrl';
@@ -246,6 +248,58 @@ if (!function_exists('update_profile')) {
         }
 
         json_response(profile_select_row($pdo, (string) $user['uid']));
+    }
+}
+
+if (!function_exists('upload_profile_avatar')) {
+    /**
+     * POST profile.avatar (multipart/form-data, EMAIL_PLAN T11) — the caller's own
+     * avatar. No group needed. Fields: file (PNG/JPG/WebP, max 1 MB) or remove=1.
+     * The server writes users.profileImageUrl and every members row of the caller
+     * (the same denormalised copy update_profile keeps). A replaced or removed
+     * file stays on disk (LATER: sweep orphans).
+     */
+    function upload_profile_avatar(): void
+    {
+        // Refuse an oversize body before any session or DB work.
+        $declaredLength = isset($_SERVER['CONTENT_LENGTH']) ? (int) $_SERVER['CONTENT_LENGTH'] : 0;
+        if ($declaredLength > IMAGE_UPLOAD_MAX_BYTES + (64 * 1024)) {
+            json_error('The image is too large. Maximum size is 1 MB.', 413);
+        }
+
+        $user = require_auth();
+        $uid = (string) $user['uid'];
+
+        $stored = null;
+        if ((string) ($_POST['remove'] ?? '') !== '1') {
+            if (!isset($_FILES['file']) || !is_array($_FILES['file'])) {
+                json_error('No file was provided.', 422);
+            }
+            try {
+                $stored = store_image_upload($_FILES['file'], 'avatars', upload_avatar_mimes(), IMAGE_UPLOAD_MAX_BYTES);
+            } catch (RuntimeException $e) {
+                json_error($e->getMessage(), 422);
+            }
+        }
+        $url = $stored === null ? null : $stored['url'];
+
+        $pdo = getDbConnection();
+        $pdo->beginTransaction();
+        try {
+            $pdo->prepare('UPDATE users SET profileImageUrl = :url, updatedAt = NOW() WHERE uid = :uid')
+                ->execute([':url' => $url, ':uid' => $uid]);
+            $pdo->prepare('UPDATE members SET profileImageUrl = :url WHERE uid = :uid')
+                ->execute([':url' => $url, ':uid' => $uid]);
+            $pdo->commit();
+        } catch (Throwable $e) {
+            $pdo->rollBack();
+            if ($stored !== null) {
+                @unlink($stored['path']); // no row points at it: do not leave it behind
+            }
+            throw $e;
+        }
+
+        json_response(['profileImageUrl' => $url]);
     }
 }
 

@@ -237,3 +237,9 @@ argument to NEW tests/send_sample_emails.php (CLI only, test DB guard, sample da
 Automated tests never send real mail.
 OPEN QUESTIONS FOR THE OWNER: none. Every decision above is a recorded assumption the owner may override.
 LATER: replaced logo/avatar files stay on disk; `scripts/invitation_code_sql.js` is dead.
+LATER (T3-T7 review):
+- invitations.respond needs no token and ignores tokenExpiresAt (admin-visible invitationId only).
+- accept does not lock the group row: two concurrent accepts can pass the member cap (same as respond and redeem).
+- A session started in the same second as a password change is accepted.
+- verify-confirm ends the registrant's own session; a squatter who knows the password can sign in again (only a reset removes them).
+- invitations.preview has no rate limit; platform.verifyUser has no audit row; the reset token stays in the page URL.

@@ -233,3 +233,234 @@ if (!function_exists('delete_proof_upload')) {
         }
     }
 }
+
+/*
+ * ------------------------------------------------------------------ images
+ * Group logos and user avatars (EMAIL_PLAN T10/T11). Same hostile-input rules as
+ * proofs above, but stricter: raster images only (never SVG or GIF), 1 MB max,
+ * and each kind lives in its own folder (uploads/logos/, uploads/avatars/) whose
+ * .htaccess serves only <32 hex>.<image ext> files. Logos are fetched by email
+ * clients, so these folders are publicly readable by design.
+ */
+
+if (!defined('IMAGE_UPLOAD_MAX_BYTES')) {
+    define('IMAGE_UPLOAD_MAX_BYTES', 1024 * 1024); // 1 MB
+}
+
+if (!function_exists('upload_image_types')) {
+    /**
+     * The ONLY image types that may ever be stored as a logo or avatar: detected
+     * mime => stored extension. A caller's allow-list is intersected with this, so
+     * passing image/gif or image/svg+xml can never make them acceptable.
+     */
+    function upload_image_types(): array
+    {
+        return [
+            'image/png' => 'png',
+            'image/jpeg' => 'jpg',
+            'image/webp' => 'webp',
+        ];
+    }
+}
+
+if (!function_exists('upload_logo_mimes')) {
+    /** Group logos: PNG or JPEG (they go into emails; WebP support there is patchy). */
+    function upload_logo_mimes(): array
+    {
+        return ['image/png', 'image/jpeg'];
+    }
+}
+
+if (!function_exists('upload_avatar_mimes')) {
+    /** User avatars: PNG, JPEG or WebP. */
+    function upload_avatar_mimes(): array
+    {
+        return ['image/png', 'image/jpeg', 'image/webp'];
+    }
+}
+
+if (!function_exists('upload_image_kind')) {
+    /** Strict whitelist of image folders. Anything else is a programming error. */
+    function upload_image_kind(string $kind): string
+    {
+        if (!in_array($kind, ['logos', 'avatars'], true)) {
+            throw new InvalidArgumentException('Unknown image upload kind.');
+        }
+        return $kind;
+    }
+}
+
+if (!function_exists('upload_image_dir')) {
+    /** Absolute path to uploads/<kind>/ (created 0755 if absent). */
+    function upload_image_dir(string $kind): string
+    {
+        $dir = dirname(__DIR__, 2) . DIRECTORY_SEPARATOR . 'uploads'
+            . DIRECTORY_SEPARATOR . upload_image_kind($kind);
+
+        if (!is_dir($dir)) {
+            if (!mkdir($dir, 0755, true) && !is_dir($dir)) {
+                throw new RuntimeException('Upload storage is unavailable.');
+            }
+        }
+
+        return $dir;
+    }
+}
+
+if (!function_exists('upload_image_web_url')) {
+    /** Public URL prefix for uploads/<kind>/, including APP_BASE_PATH (see upload_web_url). */
+    function upload_image_web_url(string $kind): string
+    {
+        $base = defined('APP_BASE_PATH') ? APP_BASE_PATH : '';
+        return $base . '/uploads/' . upload_image_kind($kind) . '/';
+    }
+}
+
+if (!function_exists('upload_validate_image')) {
+    /**
+     * Pure check of a file on disk. Returns the detected mime, or throws a
+     * RuntimeException with a client-safe message. The type comes ONLY from the
+     * bytes (finfo AND getimagesize must agree); the client name, extension and
+     * declared type are never consulted.
+     *
+     * @param string $tmpPath      The file to inspect.
+     * @param int    $size         The declared size ($_FILES['size']).
+     * @param array  $allowedMimes Caller's allow-list, intersected with upload_image_types().
+     * @param int    $maxBytes     Maximum size in bytes.
+     */
+    function upload_validate_image(string $tmpPath, int $size, array $allowedMimes, int $maxBytes): string
+    {
+        $maxMb = max(1, (int) floor($maxBytes / (1024 * 1024)));
+        $tooLarge = 'The image is too large. Maximum size is ' . $maxMb . ' MB.';
+
+        // 1. Size first: the declared size, then the real size on disk (a
+        //    spoofed declared size does not get past the second check).
+        if ($size <= 0) {
+            throw new RuntimeException('The file is empty.');
+        }
+        if ($size > $maxBytes) {
+            throw new RuntimeException($tooLarge);
+        }
+        $realSize = is_file($tmpPath) ? filesize($tmpPath) : false;
+        if ($realSize === false || $realSize <= 0) {
+            throw new RuntimeException('The file is empty.');
+        }
+        if ($realSize > $maxBytes) {
+            throw new RuntimeException($tooLarge);
+        }
+
+        // 2. Allowed = the caller's list intersected with the hard image whitelist.
+        $types = upload_image_types();
+        $allowed = [];
+        foreach ($allowedMimes as $m) {
+            if (is_string($m) && isset($types[$m])) {
+                $allowed[$m] = true;
+            }
+        }
+        $badType = 'Unsupported image type. Upload a '
+            . (isset($allowed['image/webp']) ? 'PNG, JPG or WebP' : 'PNG or JPG') . ' image.';
+
+        // 3. Sniff the real mime. Fail closed without fileinfo.
+        if (!function_exists('finfo_open')) {
+            throw new RuntimeException('File verification is unavailable on the server.');
+        }
+        $finfo = finfo_open(FILEINFO_MIME_TYPE);
+        if ($finfo === false) {
+            throw new RuntimeException('Could not verify the file.');
+        }
+        $mime = finfo_file($finfo, $tmpPath);
+        finfo_close($finfo);
+
+        if (!is_string($mime) || !isset($allowed[$mime])) {
+            throw new RuntimeException($badType);
+        }
+
+        // 4. The bytes must parse as that same image type, with real dimensions.
+        $info = @getimagesize($tmpPath);
+        if ($info === false || empty($info['mime']) || $info['mime'] !== $mime
+            || (int) ($info[0] ?? 0) <= 0 || (int) ($info[1] ?? 0) <= 0) {
+            throw new RuntimeException('The image could not be read.');
+        }
+
+        return $mime;
+    }
+}
+
+if (!function_exists('store_image_upload')) {
+    /**
+     * Validate and store one $_FILES entry as a logo or avatar. Returns
+     * ['url', 'path', 'fileSize', 'mime'] or throws a RuntimeException with a
+     * client-safe message.
+     *
+     * @param array  $file  One entry from $_FILES.
+     * @param string $kind  'logos' | 'avatars'.
+     * @param array  $mimes Allowed mimes (upload_logo_mimes() / upload_avatar_mimes()).
+     * @param int    $max   Maximum size in bytes.
+     */
+    function store_image_upload(array $file, string $kind, array $mimes, int $max): array
+    {
+        $kind = upload_image_kind($kind);
+
+        // 1. A genuine, error-free HTTP upload; is_uploaded_file() refuses any
+        //    server path smuggled in as tmp_name.
+        if (!isset($file['error']) || $file['error'] !== UPLOAD_ERR_OK) {
+            throw new RuntimeException('File upload failed. Please try again.');
+        }
+        if (empty($file['tmp_name']) || !is_string($file['tmp_name'])
+            || !is_uploaded_file($file['tmp_name'])) {
+            throw new RuntimeException('Invalid upload.');
+        }
+
+        // 2. Size, then type from the bytes only.
+        $size = isset($file['size']) ? (int) $file['size'] : 0;
+        $mime = upload_validate_image($file['tmp_name'], $size, $mimes, $max);
+
+        // 3. Server-made name: 128 random bits + the extension of the DETECTED type.
+        $storedName = bin2hex(random_bytes(16)) . '.' . upload_image_types()[$mime];
+
+        // 4. Move with move_uploaded_file() only.
+        $dir = upload_image_dir($kind);
+        $destination = $dir . DIRECTORY_SEPARATOR . $storedName;
+        if (!move_uploaded_file($file['tmp_name'], $destination)) {
+            throw new RuntimeException('Could not save the file. Please try again.');
+        }
+
+        // 5. The final realpath must be inside uploads/<kind>/.
+        $realDir = realpath($dir);
+        $realDest = realpath($destination);
+        if ($realDir === false || $realDest === false
+            || strpos($realDest, $realDir . DIRECTORY_SEPARATOR) !== 0) {
+            @unlink($destination);
+            throw new RuntimeException('Could not save the file. Please try again.');
+        }
+
+        return [
+            'url' => upload_image_web_url($kind) . $storedName,
+            'path' => $realDest,
+            'fileSize' => (int) filesize($realDest),
+            'mime' => $mime,
+        ];
+    }
+}
+
+if (!function_exists('upload_is_own_image_url')) {
+    /**
+     * True when $url is exactly a file name this server mints under one of the
+     * given folders: <APP_BASE_PATH>/uploads/<folder>/<32 hex>.<png|jpg|webp>.
+     * No query string, no '..', no other host.
+     *
+     * @param string[] $folders e.g. ['proofs', 'avatars']
+     */
+    function upload_is_own_image_url(string $url, array $folders): bool
+    {
+        $base = defined('APP_BASE_PATH') ? APP_BASE_PATH : '';
+        foreach ($folders as $folder) {
+            $prefix = $base . '/uploads/' . $folder . '/';
+            if (strncmp($url, $prefix, strlen($prefix)) === 0
+                && preg_match('/^[0-9a-f]{32}\.(png|jpg|webp)$/D', substr($url, strlen($prefix))) === 1) {
+                return true;
+            }
+        }
+        return false;
+    }
+}
