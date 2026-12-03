@@ -12,6 +12,7 @@ import { writeFileSync, mkdtempSync, rmSync, mkdirSync, readdirSync, readFileSyn
 import { tmpdir } from 'node:os';
 import { join, dirname, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { runSheetFlows } from './sheet_pass.mjs';
 
 const PROJECT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const PROJECT_ABS = PROJECT.replace(/\\/g, '/');
@@ -496,6 +497,13 @@ try {
     const n = await main.js(`(()=>{const e=document.querySelector('.pg-notice:not(.hidden)');return e?e.textContent.trim():null})()`);
     await main.shot('7_platform_gate');
     return { ok: !!n, detail: n };
+  });
+
+  // ---- sheet / download flows (tests/browser/sheet_pass.mjs), on the same server, Chrome and users ----
+  await runSheetFlows({
+    step, main, newTab, newContext, bsend, login, sleep, gid, here, project: PROJECT,
+    setPhase: (p) => { phase = p; },
+    chair: { email: CHAIR, pw: PW }, member: { email: MEMBER, pw: PW2 },
   });
 } catch (e) {
   if (!out.fatal) out.fatal = String(e.stack || e);
