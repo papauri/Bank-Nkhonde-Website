@@ -116,13 +116,19 @@ Plan detail and progress live in `.claude/LAUNCH_PLAN.md` (created by the planne
 - Penalty-config guard committed (95b3283): rules.update refuses an enabled penalty with no price; new groups
   start with penalties off; the wizard boxes start unticked. 176 passed, 0 failed, 0 skipped.
 - Plan for the owner's spreadsheet/export request committed: .claude/SHEETS_PLAN.md (139d7bf). NOT started.
-- **NEXT SESSION (start here):** build .claude/SHEETS_PLAN.md. Its W1 gate (the penalty work) is done.
-  1. spec-check tasks 1, 4, 6 (record_payment split into payment_record_core, the bulk save, the export scoping)
-  2. W1-W6 builds with reviewer-critical on each money/access task
-  3. browser pass (extend tests/browser/full_pass.mjs: grid keyboard/paste/review/save, the .xlsx download)
-  4. docs: STATUS, README, .claude/PROJECT.md (map-check lists new files), CLAUDE.md stale notes (no test
-     framework, _new twins), MSP/STATUS.md row
-  Working tree is clean at 95b3283.
+- **NEXT SESSION (start here):** SHEETS_PLAN build IN PROGRESS (ClaudeWorkOne, 2026-12-03).
+  - Spec-check done; corrections SC1-SC9 are in .claude/SHEETS_PLAN.md (binding). Baseline was 176.
+  - Shipped:
+    - task 9 grid engine 805263c
+    - task 2 xlsx writer 52e54ab
+    - task 1 payment_record_core 3aeb268 (reviewer-critical + final-review after 1 fix)
+    - Suite 197 passed.
+  - Building now: task 3 (exports xlsx/csv + filters) and task 5 (sheet.contributions grid), in parallel.
+  - Then: 4+... (workbook/preview), 6 (bulk save, then final-review), 7, 8, 11, 10.
+  - Browser proof goes into tests/browser/full_pass.mjs (it imports the sheet_pass.mjs flows).
+  - Sample xlsx opened in real Excel via COM: no repair, frozen bold header, filters, #,##0.00, dates OK.
+  - If agents stop for a usage limit: resume them with SendMessage. An uncommitted task in the tree = rebuild or
+    review it from the plan row.
 - How to test:
   - `php tests/run.php`: all suites; the test DB only (guarded); one DB run at a time (file lock)
   - `node tests/browser/full_pass.mjs`: 34 headless steps on the mail sink; self-cleans
