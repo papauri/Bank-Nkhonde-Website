@@ -41,6 +41,7 @@ final class BnTestResponse extends Error
 $GLOBALS['__bn_first'] = null;   // first emission of the current call: [code, payload]
 $GLOBALS['__bn_body'] = [];
 $GLOBALS['__bn_outbox'] = [];
+$GLOBALS['__bn_download'] = null;
 
 /**
  * Record the FIRST emission only, so a handler that catches the throw and
@@ -62,6 +63,16 @@ function json_response(array $data, int $code = 200): void
 function json_error(string $publicMessage, int $code): void
 {
     bn_emit($code, ['ok' => false, 'error' => $publicMessage]);
+}
+
+/**
+ * file_download double: keeps the bytes in $GLOBALS['__bn_download'] (the test
+ * clears it before each call) and records a 200 like the json_* doubles.
+ */
+function file_download(string $bytes, string $mime, string $filename): void
+{
+    $GLOBALS['__bn_download'] = ['bytes' => $bytes, 'mime' => $mime, 'filename' => $filename];
+    bn_emit(200, ['ok' => true, 'download' => ['mime' => $mime, 'filename' => $filename, 'size' => strlen($bytes)]]);
 }
 
 function read_json_body(): array

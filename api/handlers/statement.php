@@ -423,7 +423,7 @@ if (!function_exists('get_statement')) {
 if (!function_exists('export_statement')) {
     /**
      * GET exports.statement — the same statement_assemble() payload as
-     * statement.get, flattened into a single CSV covering all three
+     * statement.get, flattened into one sheet (xlsx, or csv with ?format=csv) covering all three
      * ledgers plus their totals. Member-scoped exactly like statement.get
      * (NOT admin-only like the other exports.* endpoints): a plain member
      * exports their own statement; an admin/senior_admin/treasurer may
@@ -434,59 +434,68 @@ if (!function_exists('export_statement')) {
      */
     function export_statement(): void
     {
+        // Format only (?format=xlsx|csv, default xlsx); uid/year stay
+        // statement_assemble()'s own params, exactly as statement.get.
+        $format = export_parse_format();
         $data = statement_assemble();
         $groupId = $data['groupId'];
 
-        export_csv_headers('statement', $groupId);
-
-        $out = fopen('php://output', 'w');
-        export_csv_row($out, ['Section', 'Date', 'Type/Event', 'Description', 'Amount', 'Running Balance']);
-
+        $rows = [];
         foreach ($data['contributions']['lines'] as $line) {
-            export_csv_row($out, [
+            $rows[] = [
                 'Contributions',
                 $line['date'],
                 $line['type'],
                 $line['description'],
-                $line['amount'],
-                $line['runningBalance'],
-            ]);
+                export_minor($line['amount']),
+                export_minor($line['runningBalance']),
+            ];
         }
-        export_csv_row($out, ['Contributions', '', '', 'Contributions Total', $data['contributions']['total'], '']);
+        $rows[] = ['Contributions', null, null, 'Contributions Total', export_minor($data['contributions']['total']), null];
 
         foreach ($data['loanAccount']['lines'] as $line) {
             $description = $line['loanNumber'];
             if ($line['event'] === 'repayment') {
                 $description .= ' (interest ' . $line['interest'] . ', penalty ' . $line['penalty'] . ')';
             }
-            export_csv_row($out, [
+            $rows[] = [
                 'Loan Account',
                 $line['date'],
                 $line['event'],
                 $description,
-                $line['amount'],
-                $line['runningOutstanding'],
-            ]);
+                export_minor($line['amount']),
+                export_minor($line['runningOutstanding']),
+            ];
         }
-        export_csv_row($out, [
-            'Loan Account', '', '', 'Loan Outstanding', '', $data['loanAccount']['outstanding'],
-        ]);
+        $rows[] = [
+            'Loan Account', null, null, 'Loan Outstanding', null, export_minor($data['loanAccount']['outstanding']),
+        ];
 
         foreach ($data['penalties']['lines'] as $line) {
-            export_csv_row($out, [
+            $rows[] = [
                 'Penalties',
                 $line['date'],
                 $line['event'],
                 (string) ($line['context'] ?? ''),
-                $line['amount'],
-                '',
-            ]);
+                export_minor($line['amount']),
+                null,
+            ];
         }
-        export_csv_row($out, ['Penalties', '', '', 'Penalties Charged Total', $data['penalties']['totalCharged'], '']);
-        export_csv_row($out, ['Penalties', '', '', 'Penalties Waived Total', $data['penalties']['totalWaived'], '']);
-        export_csv_row($out, ['Penalties', '', '', 'Penalties Net Total', $data['penalties']['net'], '']);
+        $rows[] = ['Penalties', null, null, 'Penalties Charged Total', export_minor($data['penalties']['totalCharged']), null];
+        $rows[] = ['Penalties', null, null, 'Penalties Waived Total', export_minor($data['penalties']['totalWaived']), null];
+        $rows[] = ['Penalties', null, null, 'Penalties Net Total', export_minor($data['penalties']['net']), null];
 
-        fclose($out);
-        exit;
+        export_emit('statement', $groupId, $format, [[
+            'name' => 'Statement',
+            'columns' => [
+                ['header' => 'Section', 'type' => 'text', 'width' => 14],
+                ['header' => 'Date', 'type' => 'datetime', 'width' => 18],
+                ['header' => 'Type/Event', 'type' => 'text', 'width' => 20],
+                ['header' => 'Description', 'type' => 'text', 'width' => 40],
+                ['header' => 'Amount', 'type' => 'money', 'width' => 14],
+                ['header' => 'Running Balance', 'type' => 'money', 'width' => 16],
+            ],
+            'rows' => $rows,
+        ]]);
     }
 }

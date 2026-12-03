@@ -57,6 +57,33 @@ if (!function_exists('json_error')) {
     }
 }
 
+if (!function_exists('file_download')) {
+    /**
+     * Send a file download (CSV / xlsx export) and stop. The filename is cut
+     * to [A-Za-z0-9._-] here as well, so no caller can inject a quote or a
+     * header line into Content-Disposition.
+     */
+    function file_download(string $bytes, string $mime, string $filename): void
+    {
+        $safe = preg_replace('/[^A-Za-z0-9._-]/', '', $filename);
+        if ($safe === null || $safe === '' || $safe[0] === '.') {
+            $safe = 'export' . ($safe ?? '');
+        }
+        $safe = substr($safe, 0, 150);
+        $mime = preg_replace('/[\r\n]/', '', $mime) ?? 'application/octet-stream';
+        if (!headers_sent()) {
+            http_response_code(200);
+            header('Content-Type: ' . $mime);
+            header('Content-Disposition: attachment; filename="' . $safe . '"');
+            header('Content-Length: ' . strlen($bytes));
+            header('X-Content-Type-Options: nosniff');
+            header('Cache-Control: private, no-store');
+        }
+        echo $bytes;
+        exit;
+    }
+}
+
 if (!function_exists('read_json_body')) {
     /**
      * Decode the request body as a JSON object. Returns an empty array when the
