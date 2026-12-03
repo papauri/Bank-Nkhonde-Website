@@ -95,16 +95,33 @@ Plan detail and progress live in `.claude/LAUNCH_PLAN.md` (created by the planne
 - **Owner 2026-12-03:** real test emails go to the owner's own address (CLI argument only, never committed). Automated
   tests never send (sink / test double).
 - **Owner 2026-12-03:** "continue to completion if the limit runs out". Session wake-ups are scheduled after each reset.
+- Committed 2026-12-03 (later):
+  - email confirm/invites/reset page (fb0f6a2)
+  - uploads + email screens (f592872)
+  - nav avatar/logo + upload UI (40032e6)
+  - launch kit: database/schema.sql + README (75f4216)
+  - email proof tools (930b0fa)
+  - tests/browser/full_pass.mjs (1faac65)
+- Proven:
+  - php tests/run.php: 170 passed, 0 failed, 0 skipped
+  - node tests/browser/full_pass.mjs: 34/34 PASS on the mail sink
+  - 6 real sample emails were sent to the owner (all OK)
+- **Owner 2026-12-03 (new):**
+  - "groups admins can export excel spreadsheets and can edit several updates through a table looking view ...
+    like a spreadsheet ... with guardrails"
+  - "Users can also download different filtered versions of the accounting"
+  - Plan: .claude/SHEETS_PLAN.md (planner running): .xlsx exports (dependency-free writer), filtered accounting
+    downloads (members only their own rows), and an admin Sheet view (contributions grid + member contacts) with
+    review-before-save, server validation per row, idempotency and an audit row.
 - RUNNING:
-  - T3-T7 email server (builder-critical)
-  - T17 reset_password page (ui-builder: forgot-password was broken, the page did not exist)
+  - penalty-config validation (the browser pass found a Money Masters wizard group whose dashboard returned 501:
+    contribution penalty on with no amount). Presets now set the contribution penalty off (uncommitted
+    rule_presets.js + registration_sql.js tag).
+  - SHEETS_PLAN planner.
 - QUEUE:
-  1. Review + commit T3-T7/T17.
-  2. T10/T11 logo + avatar server.
-  3. T8/T9/T12-T15 screens.
-  4. T16 render + screenshots, T16b real samples to the owner.
-  5. Launch kit: schema.sql after ALL DDL, .env.example.
-  6. Final full run + browser pass, then docs.
+  1. Commit the penalty validation.
+  2. Spec-check, then build SHEETS_PLAN.
+  3. Docs (STATUS, README, PROJECT.md map card, CLAUDE.md stale notes, MSP/STATUS.md row).
 - LATER list: bottom of `.claude/LAUNCH_PLAN.md`.
 
 ## Key files
