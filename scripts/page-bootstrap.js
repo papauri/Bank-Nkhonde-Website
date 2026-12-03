@@ -14,7 +14,7 @@
  *
  *   <body data-nav-variant="admin" data-nav-active-page="dashboard" data-nav-page-title="Dashboard">
  *     ...
- *     <script type="module" src="../scripts/page-bootstrap.js?v=20261203"></script>
+ *     <script type="module" src="../scripts/page-bootstrap.js?v=20261204"></script>
  *
  * Supported attributes (all read from document.body.dataset):
  *   data-nav-variant        -> initNav({ variant })            required
@@ -29,7 +29,7 @@
  * exactly matching the behaviour of the inline calls this replaces.
  */
 
-import { initNav } from './nav_sql.js?v=20261203';
+import { initNav } from './nav_sql.js?v=20261204';
 
 document.addEventListener('DOMContentLoaded', () => {
   const nav = document.body.dataset;

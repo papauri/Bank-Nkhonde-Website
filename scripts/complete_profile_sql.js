@@ -2,7 +2,7 @@
  * complete_profile_sql.js — SQL port of complete_profile.js (fill in your profile
  * after first login). Traces to C5.
  *
- * Loads via profile.get, saves via profile.update, photo via files.upload — all
+ * Loads via profile.get, saves via profile.update, photo via profile.avatar — all
  * operate on the SESSION user (no uid parameter exists).
  *
  * SCHEMA LIMITATION (recorded, not hidden): the Firebase form captured ~21 fields
@@ -19,9 +19,8 @@
  * No data-bearing innerHTML — the photo preview uses createElement.
  */
 
-import {apiGet, apiPost, requireSession, listMyGroups, ApiError, redirectToLogin, apiUrl} from "./api.js";
-
-const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+import {apiGet, apiPost, requireSession, ApiError, redirectToLogin} from "./api.js";
+import {imageProblem, postImageForm} from "./image_upload.js?v=20261204";
 
 // The subset the SQL profile actually persists.
 const SUPPORTED_FIELDS = [
@@ -85,12 +84,9 @@ function onPhotoSelected(e) {
   const file = e.target.files?.[0];
   if (!file) return;
 
-  if (!file.type.startsWith("image/")) {
-    showError("Please select an image file.");
-    return;
-  }
-  if (file.size > MAX_IMAGE_BYTES) {
-    showError("Image size must be less than 5MB.");
+  const problem = imageProblem(file);
+  if (problem) {
+    showError(problem);
     return;
   }
   hideError();
@@ -131,16 +127,25 @@ async function saveProfile() {
   showSpinner(true, "Saving your profile...");
 
   try {
-    // Photo first, so its url is part of the single profile.update.
-    let profileImageUrl;
+    // Photo first. profile.avatar saves the photo on its own, so a failed photo
+    // must not lose the rest of the profile: say why, then carry on without it.
+    let photoFailed = false;
     if (pendingPhoto) {
       showSpinner(true, "Uploading profile picture...");
       try {
-        const uploaded = await uploadFile(pendingPhoto);
-        profileImageUrl = uploaded.url;
+        await uploadAvatar(pendingPhoto);
+        pendingPhoto = null;
       } catch (uploadError) {
-        // A failed photo must not lose the rest of the profile — carry on without it.
+        if (uploadError instanceof ApiError && uploadError.status === 401) {
+          redirectToLogin();
+          return;
+        }
         console.error("Photo upload failed", uploadError);
+        photoFailed = true;
+        showToast(
+          `Your photo was not saved. ${(uploadError && uploadError.message) || ""} You can add it later in Settings.`.replace(/\s+/g, " "),
+          "warning",
+        );
       }
     }
 
@@ -154,7 +159,6 @@ async function saveProfile() {
     };
     const dob = getValue("dateOfBirth");
     if (dob) payload.dateOfBirth = dob;
-    if (profileImageUrl) payload.profileImageUrl = profileImageUrl;
 
     // Optional KYC fields (B20) — always included; blank means "leave/clear".
     KYC_FIELDS.forEach((field) => {
@@ -167,7 +171,7 @@ async function saveProfile() {
     showToast("Profile completed! Welcome to Bank Nkhonde.", "success");
     setTimeout(() => {
       window.location.href = "user_dashboard.html";
-    }, 1200);
+    }, photoFailed ? 4500 : 1200); // leave time to read why the photo was not saved
   } catch (error) {
     showSpinner(false);
     if (error instanceof ApiError && error.status === 401) {
@@ -179,46 +183,11 @@ async function saveProfile() {
   }
 }
 
-async function uploadFile(file) {
+/** Upload the chosen photo with profile.avatar (no group needed). */
+async function uploadAvatar(file) {
   const form = new FormData();
   form.append("file", file);
-  // files.upload gates on group membership; a just-registered user should belong
-  // to at least one group. Use the current selection, else their first group.
-  let groupId = sessionStorage.getItem("selectedGroupId") ||
-    localStorage.getItem("selectedGroupId") || "";
-  if (!groupId) {
-    try {
-      const groups = await listMyGroups();
-      if (groups.length > 0) groupId = groups[0].groupId || groups[0].id;
-    } catch (e) { /* leave empty — the upload will 422 with a clear message */ }
-  }
-  form.append("groupId", groupId);
-
-  let response;
-  try {
-    response = await fetch(apiUrl("files.upload"), {
-      method: "POST",
-      credentials: "same-origin",
-      body: form,
-    });
-  } catch (networkError) {
-    throw new ApiError("Unable to reach the server.", 0, null);
-  }
-
-  const raw = await response.text();
-  let body = null;
-  try {
-    body = raw ? JSON.parse(raw) : null;
-  } catch (parseError) {
-    throw new ApiError("Unexpected server response", response.status, null);
-  }
-  if (!response.ok) {
-    throw new ApiError((body && (body.message || body.error)) || "Upload failed.", response.status, body);
-  }
-  if (!body || !body.url) {
-    throw new ApiError("Upload did not return a file URL.", response.status, body);
-  }
-  return body;
+  return postImageForm("profile.avatar", form);
 }
 
 // ── Helpers ─────────────────────────────────────────────────────────────────

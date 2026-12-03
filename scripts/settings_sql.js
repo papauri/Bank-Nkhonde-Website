@@ -7,7 +7,8 @@
  *   profile.get      -> my profile
  *   profile.update   -> edit my profile (whitelisted columns only)
  *   profile.password -> change my password (CURRENT password required)
- *   files.upload     -> profile photo (real-MIME sniffed, random server filename)
+ *   profile.avatar   -> profile photo, upload or remove (the server checks the
+ *                       image and saves the URL itself)
  *   logout           -> destroys the server-side session
  *
  * Password change requires the current password — the Firebase original called
@@ -21,10 +22,9 @@
  * No data-bearing innerHTML — every value via textContent.
  */
 
-import {apiGet, apiPost, requireSession, logout, ApiError, redirectToLogin, apiUrl} from "./api.js";
+import {apiGet, apiPost, requireSession, logout, ApiError, redirectToLogin} from "./api.js";
 import { cardInfoEnabled, setCardInfoEnabled } from "./card_info.js";
-
-const MAX_IMAGE_BYTES = 5 * 1024 * 1024; // matches the server's cap
+import {imageProblem, postImageForm} from "./image_upload.js?v=20261204";
 
 let profile = null;
 
@@ -88,6 +88,8 @@ function setupEventListeners() {
   document.getElementById("profilePictureInput")?.addEventListener("change", (e) => {
     uploadProfileImage(e.target.files?.[0] || null);
   });
+
+  document.getElementById("removePhotoBtn")?.addEventListener("click", removeProfileImage);
 
   document.getElementById("logoutBtn")?.addEventListener("click", handleLogout);
   document.getElementById("signOutBtn")?.addEventListener("click", handleLogout);
@@ -158,6 +160,8 @@ function renderProfile() {
 function renderAvatar() {
   const img = document.getElementById("profileImage");
   const initials = document.getElementById("profileInitials");
+  const removeBtn = document.getElementById("removePhotoBtn");
+  if (removeBtn) removeBtn.style.display = profile.profileImageUrl ? "" : "none";
 
   const name = profile.fullName || "";
   const initialsText = name
@@ -280,27 +284,47 @@ function playTestSound() {
 async function uploadProfileImage(file) {
   if (!file) return;
 
-  if (!file.type.startsWith("image/")) {
-    showToast("Choose an image file (JPG, PNG or WebP).", "error");
-    return;
-  }
-  if (file.size > MAX_IMAGE_BYTES) {
-    showToast("That image is too large. Maximum size is 5 MB.", "error");
+  const problem = imageProblem(file);
+  if (problem) {
+    showToast(problem, "error");
+    const input = document.getElementById("profilePictureInput");
+    if (input) input.value = "";
     return;
   }
 
+  const form = new FormData();
+  form.append("file", file);
+  await saveAvatar(form, "Profile photo updated", "Failed to upload your photo");
+}
+
+async function removeProfileImage() {
+  const form = new FormData();
+  form.append("remove", "1");
+  await saveAvatar(form, "Profile photo removed", "Failed to remove your photo");
+}
+
+/**
+ * Send profile.avatar (upload or remove=1). The server validates the image,
+ * stores it and saves the URL for the signed-in user; no group is needed.
+ */
+async function saveAvatar(form, doneMessage, failMessage) {
+  const removeBtn = document.getElementById("removePhotoBtn");
+  if (removeBtn) removeBtn.disabled = true;
   showSpinner(true);
   try {
-    // The server sniffs the real MIME and stores it under a random name; the
-    // client filename never touches the disk path.
-    const uploaded = await uploadFile(file);
-    profile = await apiPost("profile.update", {profileImageUrl: uploaded.url});
-    renderProfile();
-    showToast("Profile photo updated", "success");
+    const data = await postImageForm("profile.avatar", form);
+    if (!profile) profile = {};
+    profile.profileImageUrl = data.profileImageUrl || null;
+    renderAvatar();
+    window.dispatchEvent(new CustomEvent("bn:avatar", {
+      detail: {url: profile.profileImageUrl || "", fullName: profile.fullName || ""},
+    }));
+    showToast(doneMessage, "success");
   } catch (error) {
-    handleApiError(error, "Failed to upload your photo");
+    handleApiError(error, failMessage);
   } finally {
     showSpinner(false);
+    if (removeBtn) removeBtn.disabled = false;
     const input = document.getElementById("profilePictureInput");
     if (input) input.value = "";
   }
@@ -360,48 +384,6 @@ async function handleLogout() {
     localStorage.removeItem("selectedGroupId");
     redirectToLogin();
   }
-}
-
-// ── Upload helper ───────────────────────────────────────────────────────────
-async function uploadFile(file) {
-  const form = new FormData();
-  form.append("file", file);
-  // files.upload requires a groupId (it gates on group membership). Use the
-  // group the user is currently working in.
-  const groupId = sessionStorage.getItem("selectedGroupId") ||
-    localStorage.getItem("selectedGroupId") || "";
-  form.append("groupId", groupId);
-
-  let response;
-  try {
-    response = await fetch(apiUrl("files.upload"), {
-      method: "POST",
-      credentials: "same-origin",
-      body: form, // no Content-Type — the browser sets the multipart boundary
-    });
-  } catch (networkError) {
-    throw new ApiError("Unable to reach the server. Check your connection.", 0, null);
-  }
-
-  const raw = await response.text();
-  let body = null;
-  try {
-    body = raw ? JSON.parse(raw) : null;
-  } catch (parseError) {
-    throw new ApiError("Unexpected server response", response.status, null);
-  }
-
-  if (!response.ok) {
-    throw new ApiError(
-      (body && (body.message || body.error)) || "Upload failed.",
-      response.status,
-      body,
-    );
-  }
-  if (!body || !body.url) {
-    throw new ApiError("Upload did not return a file URL.", response.status, body);
-  }
-  return body;
 }
 
 // ── Helpers ─────────────────────────────────────────────────────────────────

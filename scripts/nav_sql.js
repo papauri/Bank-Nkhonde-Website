@@ -27,11 +27,11 @@ import {
   listMyGroups,
   apiGet,
   apiPost,
-  apiUrl,
   ApiError,
   redirectToLogin,
 } from "./api.js";
-import {initSpaRouter} from "./spa-router.js?v=20261203";
+import {imageProblem, postImageForm, safeLocalPath} from "./image_upload.js?v=20261204";
+import {initSpaRouter} from "./spa-router.js?v=20261204";
 import {initializeNotifications, cleanupNotifications} from "./notifications-handler_sql.js";
 
 const LOGIN_URL = "../login.html";
@@ -84,7 +84,7 @@ const ADMIN_NAV_ITEMS = [
 
   {section: "Admin"},
   {nav: "members", label: "Members", href: "manage_members.html", icon: ICONS.members},
-  {nav: "approvals", label: "Approve Registrations", href: "approve_registrations.html", icon: ICONS.members},
+  {nav: "approvals", label: "Invite Members", href: "approve_registrations.html", icon: ICONS.members},
   {nav: "rules", label: "Manage Rules", href: "manage_rules.html", icon: ICONS.rules},
   {nav: "broadcast", label: "Broadcast", href: "broadcast_notifications.html", icon: ICONS.messages},
   {nav: "settings", label: "Settings", href: "settings.html", icon: ICONS.settings},
@@ -240,58 +240,43 @@ export function showToast(message, type = "success", duration = 4000) {
   }, duration);
 }
 
-/** Matches the server's upload cap (see settings_sql.js MAX_IMAGE_BYTES). */
-const MAX_AVATAR_BYTES = 5 * 1024 * 1024;
-
 /**
- * Upload a new profile photo via files.upload, then persist it via
- * profile.update — the same two-step sequence the settings page's picker
- * uses (settings_sql.js uploadFile/uploadProfileImage), duplicated here
- * because this module must not import from a page-specific script.
+ * Upload a new profile photo with profile.avatar. The server validates the
+ * image, stores it and saves the URL itself; no group is needed.
  * @param {File} file Image file to upload.
  * @return {Promise<string>} The saved image URL.
  */
-async function uploadAndSaveNavAvatar(file) {
-  const groupId = sessionStorage.getItem("selectedGroupId") ||
-    localStorage.getItem("selectedGroupId") || "";
-
+async function uploadNavAvatar(file) {
   const form = new FormData();
   form.append("file", file);
-  // files.upload requires a groupId (it gates on group membership).
-  form.append("groupId", groupId);
-
-  let response;
-  try {
-    response = await fetch(apiUrl("files.upload"), {
-      method: "POST",
-      credentials: "same-origin",
-      body: form, // no Content-Type — the browser sets the multipart boundary
-    });
-  } catch (networkError) {
-    throw new ApiError("Unable to reach the server. Check your connection.", 0, null);
+  const data = await postImageForm("profile.avatar", form);
+  if (!data.profileImageUrl) {
+    throw new ApiError("Upload did not return a file URL.", 200, data);
   }
+  return data.profileImageUrl;
+}
 
-  const raw = await response.text();
-  let body = null;
-  try {
-    body = raw ? JSON.parse(raw) : null;
-  } catch (parseError) {
-    throw new ApiError("Unexpected server response", response.status, null);
-  }
-
-  if (!response.ok) {
-    throw new ApiError(
-      (body && (body.message || body.error)) || "Upload failed.",
-      response.status,
-      body,
-    );
-  }
-  if (!body || !body.url) {
-    throw new ApiError("Upload did not return a file URL.", response.status, body);
-  }
-
-  await apiPost("profile.update", {profileImageUrl: body.url});
-  return body.url;
+/**
+ * Show a photo (or the initials when url is empty) in the menu avatar and the
+ * top-bar avatar once the nav is built (after an upload from the menu).
+ * @param {string} url Image URL, or "" for initials.
+ * @param {string} fullName Used for the alt text.
+ */
+function paintAvatars(url, fullName) {
+  ["sidebarUser", "topbarAvatar"].forEach((rootId) => {
+    const root = document.getElementById(rootId);
+    const holder = root && (rootId === "topbarAvatar" ? root : root.querySelector(".sidebar-user-avatar"));
+    if (!holder) return;
+    holder.querySelectorAll("img").forEach((node) => node.remove());
+    const initials = holder.querySelector("span");
+    if (initials) initials.style.display = url ? "none" : "";
+    if (url) {
+      const img = document.createElement("img");
+      img.src = url;
+      img.alt = fullName || "";
+      holder.insertBefore(img, holder.firstChild);
+    }
+  });
 }
 
 /* ============================================================
@@ -440,15 +425,15 @@ function renderSidebarNav(user, opts, config) {
   sidebarAvatar.tabIndex = 0;
   const sidebarInitials = document.createElement("span");
   sidebarInitials.id = "sidebarUserInitials";
+  sidebarInitials.textContent = initialsFrom(user && user.fullName);
   if (user && user.profileImageUrl) {
     const sidebarImg = document.createElement("img");
     sidebarImg.src = user.profileImageUrl;
     sidebarImg.alt = (user && user.fullName) || "";
+    sidebarInitials.style.display = "none";
     sidebarAvatar.appendChild(sidebarImg);
-  } else {
-    sidebarInitials.textContent = initialsFrom(user && user.fullName);
-    sidebarAvatar.appendChild(sidebarInitials);
   }
+  sidebarAvatar.appendChild(sidebarInitials);
 
   const sidebarAvatarInput = document.createElement("input");
   sidebarAvatarInput.type = "file";
@@ -471,25 +456,16 @@ function renderSidebarNav(user, opts, config) {
     const file = event.target.files && event.target.files[0];
     if (!file) return;
 
-    if (!file.type.startsWith("image/")) {
-      showToast("Choose an image file (JPG, PNG or WebP).", "danger");
-      sidebarAvatarInput.value = "";
-      return;
-    }
-    if (file.size > MAX_AVATAR_BYTES) {
-      showToast("That image is too large. Maximum size is 5 MB.", "danger");
+    const problem = imageProblem(file);
+    if (problem) {
+      showToast(problem, "danger");
       sidebarAvatarInput.value = "";
       return;
     }
 
     try {
-      const uploadedUrl = await uploadAndSaveNavAvatar(file);
-      sidebarAvatar.querySelectorAll("img").forEach((node) => node.remove());
-      if (sidebarInitials.isConnected) sidebarInitials.remove();
-      const newImg = document.createElement("img");
-      newImg.src = uploadedUrl;
-      newImg.alt = (user && user.fullName) || "";
-      sidebarAvatar.insertBefore(newImg, sidebarAvatarInput);
+      const uploadedUrl = await uploadNavAvatar(file);
+      paintAvatars(uploadedUrl, (user && user.fullName) || "");
       showToast("Profile photo updated", "success");
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
@@ -604,6 +580,13 @@ function renderSidebarNav(user, opts, config) {
   const topbarInitials = document.createElement("span");
   topbarInitials.id = "topbarUserInitials";
   topbarInitials.textContent = initialsFrom(user && user.fullName);
+  if (user && user.profileImageUrl) {
+    const topbarImg = document.createElement("img");
+    topbarImg.src = user.profileImageUrl;
+    topbarImg.alt = (user && user.fullName) || "";
+    topbarInitials.style.display = "none";
+    topbarAvatar.appendChild(topbarImg);
+  }
   topbarAvatar.appendChild(topbarInitials);
   topbarRight.appendChild(topbarAvatar);
 
@@ -813,6 +796,116 @@ function injectAdminViewSwitch() {
 }
 
 /* ============================================================
+   EMAIL CONFIRMATION BANNER
+   ============================================================ */
+
+const EMAIL_NOTICE_ID = "emailVerifyNotice";
+
+/**
+ * Show a plain banner asking an unverified user to confirm their email. Shown
+ * only when the session says verification is required and not yet done; the
+ * server decides both, this only displays them. Text via textContent.
+ * @param {?Object} user Session user ({email, emailVerified, emailVerificationRequired}).
+ */
+function renderEmailNotice(user) {
+  const existing = document.getElementById(EMAIL_NOTICE_ID);
+  if (existing) existing.remove();
+  if (!user || !user.emailVerificationRequired || user.emailVerified) return;
+
+  const notice = document.createElement("div");
+  notice.id = EMAIL_NOTICE_ID;
+  notice.setAttribute("role", "status");
+  notice.style.cssText =
+    "display: flex; flex-wrap: wrap; align-items: center; gap: var(--bn-space-2) var(--bn-space-3); " +
+    "padding: var(--bn-space-3) var(--bn-space-4); background: var(--bn-gray-100); " +
+    "color: var(--bn-dark); border-bottom: 1px solid var(--bn-gray-lighter); " +
+    "font-size: var(--bn-text-sm); line-height: var(--bn-leading-snug);";
+
+  const text = document.createElement("span");
+  text.style.cssText = "flex: 1 1 240px; min-width: 0; overflow-wrap: anywhere;";
+  text.textContent = user.email ?
+    `Please confirm your email address. We sent a link to ${user.email}.` :
+    "Please confirm your email address. We sent you a link.";
+
+  const button = document.createElement("button");
+  button.type = "button";
+  button.textContent = "Send it again";
+  button.style.cssText =
+    "min-height: 44px; padding: 0 var(--bn-space-4); border: 0; cursor: pointer; " +
+    "border-radius: var(--bn-radius-md); background: var(--bn-accent); color: var(--bn-dark); " +
+    "font: inherit; font-weight: 600;";
+
+  const status = document.createElement("span");
+  status.setAttribute("aria-live", "polite");
+  status.style.cssText = "font-weight: 600;";
+
+  button.addEventListener("click", async () => {
+    button.disabled = true;
+    status.textContent = "";
+    try {
+      const result = await apiPost("email.verify.resend", {});
+      if (result && result.emailVerified) {
+        notice.remove();
+        return;
+      }
+      if (result && result.throttled) {
+        status.textContent = "Please wait a minute";
+      } else if (result && result.mailSent) {
+        status.textContent = "Sent";
+      } else {
+        status.textContent = "We could not send the email";
+      }
+    } catch (error) {
+      status.textContent = "We could not send the email";
+    } finally {
+      button.disabled = false;
+    }
+  });
+
+  notice.append(text, button, status);
+
+  const topbar = document.querySelector(".topbar");
+  if (topbar) {
+    topbar.insertAdjacentElement("afterend", notice);
+  } else {
+    document.body.insertBefore(notice, document.body.firstChild);
+  }
+}
+
+/* ============================================================
+   GROUP LOGO (menu)
+   ============================================================ */
+
+/**
+ * Show the group's logo in the menu header in place of the stock icon, or put
+ * the icon back when there is no usable logo. Only a same-origin path that
+ * starts with a single "/" is accepted.
+ * @param {*} logoUrl groups.get logoUrl.
+ */
+function renderGroupLogo(logoUrl) {
+  const holder = document.querySelector(".sidebar-logo");
+  if (!holder) return;
+  holder.querySelectorAll(".sidebar-group-logo").forEach((node) => node.remove());
+  const icon = holder.querySelector(".sidebar-logo-icon");
+  const path = safeLocalPath(logoUrl);
+  if (icon) icon.style.display = path ? "none" : "";
+  if (!path) return;
+
+  const img = document.createElement("img");
+  img.className = "sidebar-group-logo";
+  img.alt = "Group logo";
+  img.style.cssText =
+    "width: 40px; height: 40px; flex-shrink: 0; object-fit: contain; " +
+    "background: var(--bn-white); border-radius: var(--bn-radius-md);";
+  img.addEventListener("error", () => {
+    img.remove();
+    if (icon) icon.style.display = "";
+  });
+  img.src = path;
+  holder.insertBefore(img, holder.firstChild);
+}
+
+/* ============================================================
    TRIAL / READ-ONLY NOTICE (LAUNCH_PLAN P3-8)
    ============================================================ */
 
@@ -878,11 +971,15 @@ export async function refreshSubscriptionNotice(groupIdOverride) {
   const token = ++noticeToken;
   // Drop the previous group's notice first, so it never outlives a switch.
   renderSubscriptionNotice(null);
+  renderGroupLogo("");
   if (!groupId) return;
   try {
     const group = await apiGet("groups.get", {groupId});
     // A newer switch happened while this was loading: ignore the late answer.
-    if (token === noticeToken) renderSubscriptionNotice(group && group.subscription);
+    if (token === noticeToken) {
+      renderSubscriptionNotice(group && group.subscription);
+      renderGroupLogo(group && group.logoUrl);
+    }
   } catch (error) {
     // No notice rather than a stale one; allow a retry on the next change.
     if (token === noticeToken) noticeGroupId = null;
@@ -912,6 +1009,19 @@ function watchGroupChange() {
   // Another tab changed the stored group.
   window.addEventListener("storage", (event) => {
     if (event.key === "selectedGroupId") refreshSubscriptionNotice();
+  });
+  // The group page just saved or removed the logo: show it without a reload.
+  window.addEventListener("bn:grouplogo", (event) => {
+    const detail = (event && event.detail) || {};
+    // Only paint the logo of the group this nav is showing (pages may differ on which
+    // stored group they read first).
+    if (!detail.groupId || String(detail.groupId) !== String(noticeGroupId)) return;
+    renderGroupLogo(detail.logoUrl);
+  });
+  // The settings page just saved or removed the user's photo.
+  window.addEventListener("bn:avatar", (event) => {
+    const detail = (event && event.detail) || {};
+    paintAvatars(detail.url || "", detail.fullName || "");
   });
 }
 
@@ -982,6 +1092,7 @@ export async function initNav(options = {}) {
   // nav renders; every selectedGroupId write fires "bn:groupchange".
   watchGroupChange();
   refreshSubscriptionNotice();
+  renderEmailNotice(user);
 
   return user;
 }

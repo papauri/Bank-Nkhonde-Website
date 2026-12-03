@@ -18,7 +18,8 @@
  */
 
 import {apiGet, apiPost, requireSession, listMyGroups, ApiError, redirectToLogin, apiUrl} from "./api.js";
-import {updateActiveNav} from "./nav_sql.js?v=20261203";
+import {updateActiveNav} from "./nav_sql.js?v=20261204";
+import {imageProblem, postImageForm, safeLocalPath} from "./image_upload.js?v=20261204";
 
 const MAX_PDF_BYTES = 5 * 1024 * 1024; // matches the server's UPLOAD_MAX_BYTES
 
@@ -72,6 +73,23 @@ function setupEventListeners() {
 
   // Governance tab
   document.getElementById("saveGovernanceBtn")?.addEventListener("click", saveGovernanceSettings);
+
+  // Group logo card
+  document.getElementById("groupLogoUploadBtn")?.addEventListener("click", () => {
+    document.getElementById("groupLogoInput")?.click();
+  });
+  document.getElementById("groupLogoInput")?.addEventListener("change", (e) => {
+    uploadLogo(e.target.files?.[0] || null);
+  });
+  document.getElementById("groupLogoRemoveBtn")?.addEventListener("click", removeLogo);
+  document.getElementById("groupLogoHelpBtn")?.addEventListener("click", (e) => {
+    const button = e.currentTarget;
+    const text = document.getElementById("groupLogoHelp");
+    if (!text) return;
+    const open = text.hasAttribute("hidden");
+    text.toggleAttribute("hidden", !open);
+    button.setAttribute("aria-expanded", open ? "true" : "false");
+  });
 
   // Penalty period/basis drive which amount or rate input is relevant.
   ["loanPenaltyPeriodInput", "loanPenaltyTypeInput",
@@ -131,6 +149,7 @@ async function loadGroup() {
     renderTextRules();
     renderPdf();
     renderGovernanceSettings();
+    renderLogo();
   } catch (error) {
     handleApiError(error, "Failed to load group rules");
   } finally {
@@ -607,6 +626,94 @@ async function uploadFile(file, groupId) {
     throw new ApiError("Upload did not return a file URL.", response.status, body);
   }
   return body;
+}
+
+// ── Group logo ──────────────────────────────────────────────────────────────
+function renderLogo() {
+  const preview = document.getElementById("groupLogoPreview");
+  if (!preview) return;
+  const path = safeLocalPath(group && group.logoUrl);
+
+  preview.textContent = "";
+  if (path) {
+    const img = document.createElement("img");
+    img.alt = "Group logo";
+    img.src = path;
+    preview.appendChild(img);
+  } else {
+    const empty = document.createElement("span");
+    empty.id = "groupLogoEmpty";
+    empty.textContent = "No logo";
+    preview.appendChild(empty);
+  }
+
+  const removeBtn = document.getElementById("groupLogoRemoveBtn");
+  if (removeBtn) removeBtn.hidden = !path;
+  const uploadBtn = document.getElementById("groupLogoUploadBtn");
+  if (uploadBtn) uploadBtn.textContent = path ? "Replace" : "Upload";
+}
+
+function setLogoStatus(message, isError) {
+  const status = document.getElementById("groupLogoStatus");
+  if (!status) return;
+  status.textContent = message || "";
+  status.classList.toggle("error", Boolean(isError));
+}
+
+async function uploadLogo(file) {
+  const input = document.getElementById("groupLogoInput");
+  if (!file || !selectedGroupId) return;
+
+  const problem = imageProblem(file);
+  if (problem) {
+    setLogoStatus(problem, true);
+    if (input) input.value = "";
+    return;
+  }
+
+  const form = new FormData();
+  form.append("file", file);
+  form.append("groupId", selectedGroupId);
+  await saveLogo(form, "Logo saved", "Failed to save the logo");
+}
+
+async function removeLogo() {
+  if (!selectedGroupId) return;
+  const form = new FormData();
+  form.append("groupId", selectedGroupId);
+  form.append("remove", "1");
+  await saveLogo(form, "Logo removed", "Failed to remove the logo");
+}
+
+/** Send groups.logo (upload or remove=1); the server checks the role and the image. */
+async function saveLogo(form, doneMessage, failMessage) {
+  const uploadBtn = document.getElementById("groupLogoUploadBtn");
+  const removeBtn = document.getElementById("groupLogoRemoveBtn");
+  if (uploadBtn) uploadBtn.disabled = true;
+  if (removeBtn) removeBtn.disabled = true;
+  setLogoStatus("Saving...", false);
+  try {
+    const data = await postImageForm("groups.logo", form);
+    group = group || {};
+    group.logoUrl = data.logoUrl || null;
+    renderLogo();
+    window.dispatchEvent(new CustomEvent("bn:grouplogo", {detail: {groupId: selectedGroupId, logoUrl: group.logoUrl || ""}}));
+    setLogoStatus(doneMessage, false);
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 401) {
+      redirectToLogin();
+      return;
+    }
+    const message = error instanceof ApiError && error.status === 403 ?
+      "Only an admin can change the group logo." :
+      (error instanceof ApiError && error.message) || failMessage;
+    setLogoStatus(message, true);
+  } finally {
+    if (uploadBtn) uploadBtn.disabled = false;
+    if (removeBtn) removeBtn.disabled = false;
+    const input = document.getElementById("groupLogoInput");
+    if (input) input.value = "";
+  }
 }
 
 // ── Helpers ─────────────────────────────────────────────────────────────────

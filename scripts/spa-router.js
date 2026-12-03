@@ -641,7 +641,7 @@ async function navigateTo(href, opts = {}) {
     window.history.pushState({bnSpa: true}, "", url.href);
   }
 
-  const {updateActiveNav} = await import("./nav_sql.js?v=20261203");
+  const {updateActiveNav} = await import("./nav_sql.js?v=20261204");
   updateActiveNav(config.nav, config.title);
 
   let mod;
