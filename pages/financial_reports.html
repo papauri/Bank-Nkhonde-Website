@@ -4,41 +4,27 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="description" content="Financial Reports - Bank Nkhonde">
-  <meta name="theme-color" content="#0A1628">
+  <meta name="theme-color" content="#0E5E6F">
   <title>Financial Reports - Bank Nkhonde</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="../styles/design-system.css">
   <link rel="stylesheet" href="../styles/admin-layout.css">
   <link rel="stylesheet" href="../styles/pages.css">
   <link rel="icon" type="image/png" href="../assets/favicon.png">
   <style>
-    /* #exportBtn is text+icon and used only here; scoped locally rather than
-       raising .btn-sm globally, since .btn-sm is shared across 10 pages. */
-    #exportBtn {
-      min-height: 44px;
-    }
-
-    /* .tab (shared, styles/pages.css) lacks a focus-visible ring and a
-       44px touch target. Same gap patched locally on analytics.html;
-       pages.css is out of scope for a single-page dispatch. */
-    .content-section-header .tabs .tab {
-      min-height: 44px;
-    }
-
-    .tab:focus-visible {
-      outline: 2px solid var(--bn-accent);
-      outline-offset: 2px;
-    }
-
-    .tab:disabled {
-      opacity: 0.45;
-      cursor: not-allowed;
-    }
-      .quick-action-icon svg,
+    /* Shared classes (design-system.css) carry the header, figure cards and sections. */
+    .bn-section { overflow: hidden; margin-bottom: var(--bn-space-4); scroll-margin-top: 80px; }
+    .bn-section:target { border-color: var(--bn-accent); }
+    .bn-stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    @media (min-width: 1500px) { .bn-stat-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+    @media (max-width: 560px) { .bn-stat-grid { grid-template-columns: minmax(0, 1fr); } }
+    .bn-stat-value { white-space: nowrap; }
+    .page-group-select { min-width: 220px; }
+    .stmt-member { min-width: 220px; }
+    @media (max-width: 480px) { .page-group-select, .stmt-member { width: 100%; min-width: 0; } }
     .empty-state-icon svg { display: block; margin: 0 auto; }
-    .quick-action-icon { color: var(--bn-gray); filter: none; }
   </style>
 </head>
 <body data-nav-variant="admin" data-nav-active-page="reports" data-nav-page-title="Financial Reports">
@@ -53,70 +39,48 @@
         </div>
       </div>
 
-      <div class="page-group-selector">
-        <select id="groupSelector">
-          <option value="">Select a group...</option>
-        </select>
-      </div>
+      <header class="bn-page-head">
+        <div class="bn-page-head-text">
+          <h1 class="bn-page-title">Financial reports</h1>
+          <p class="bn-page-context">Group summary, accounting and member statements.</p>
+        </div>
+        <div class="bn-page-actions">
+          <select id="groupSelector" class="form-select page-group-select" aria-label="Group">
+            <option value="">Select a group...</option>
+          </select>
+        </div>
+      </header>
 
-    <!-- Report Summary -->
-    <section class="content-section">
-      <div class="content-section-header">
-        <h2 class="content-section-title">Summary</h2>
-        <div class="tabs">
-          <button class="tab active">Monthly</button>
-          <button class="tab" disabled title="Quarterly view is not available yet">Quarterly</button>
-          <button class="tab" disabled title="Annual view is not available yet">Annual</button>
-        </div>
+      <!-- Headline figures: each opens the rows behind it (group id is added by the script). -->
+      <div class="bn-stat-grid">
+        <a class="bn-stat-link" href="contributions_overview.html" data-group-link>
+          <span class="bn-stat-label" data-info-label>Total income</span>
+          <span class="bn-stat-value" id="totalIncome">MWK 0</span>
+          <span class="bn-stat-sub">Settled contributions</span>
+        </a>
+        <a class="bn-stat-link" href="manage_loans.html?tab=all" data-group-link>
+          <span class="bn-stat-label" data-info-label>Total disbursements</span>
+          <span class="bn-stat-value" id="totalDisbursements">MWK 0</span>
+          <span class="bn-stat-sub">Loans &amp; payouts</span>
+        </a>
+        <a class="bn-stat-link" href="#accountingSummary">
+          <span class="bn-stat-label" data-info-label>Net position</span>
+          <span class="bn-stat-value" id="netPosition">MWK 0</span>
+          <span class="bn-stat-sub">Cash position</span>
+        </a>
+        <a class="bn-stat-link" href="manage_loans.html?tab=active" data-group-link>
+          <span class="bn-stat-label" data-info-label>Outstanding loans</span>
+          <span class="bn-stat-value" id="outstandingLoans">MWK 0</span>
+          <span class="bn-stat-sub">Pending recovery</span>
+        </a>
       </div>
-      <div class="content-section-body">
-        <div class="card-grid">
-          <div class="info-card">
-            <div class="info-card-header">
-              <span class="info-card-title">Total income</span>
-            </div>
-            <div class="info-card-value" id="totalIncome">MWK 0</div>
-            <div class="info-card-footer">
-              <span class="info-card-meta">Settled contributions</span>
-            </div>
-          </div>
-          <div class="info-card">
-            <div class="info-card-header">
-              <span class="info-card-title">Total disbursements</span>
-            </div>
-            <div class="info-card-value" id="totalDisbursements">MWK 0</div>
-            <div class="info-card-footer">
-              <span class="info-card-meta">Loans & payouts</span>
-            </div>
-          </div>
-          <div class="info-card">
-            <div class="info-card-header">
-              <span class="info-card-title">Net position</span>
-            </div>
-            <div class="info-card-value" id="netPosition">MWK 0</div>
-            <div class="info-card-footer">
-              <span class="info-card-meta">Cash position</span>
-            </div>
-          </div>
-          <div class="info-card">
-            <div class="info-card-header">
-              <span class="info-card-title">Outstanding loans</span>
-            </div>
-            <div class="info-card-value" id="outstandingLoans">MWK 0</div>
-            <div class="info-card-footer">
-              <span class="info-card-meta">Pending recovery</span>
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
 
     <!-- Group Accounting (server-accurate, no client-side money math) -->
-    <section class="content-section">
-      <div class="content-section-header">
-        <h2 class="content-section-title">Group accounting</h2>
+    <section class="bn-section" id="accountingSummary">
+      <div class="bn-section-head">
+        <h2 class="bn-section-title" data-info-label>Group accounting</h2>
       </div>
-      <div class="content-section-body">
+      <div class="bn-section-body is-flush">
         <div class="table-container">
           <table class="table table-responsive" id="accountingSummaryTable">
             <thead>
@@ -143,19 +107,19 @@
     </section>
 
     <!-- Detailed Report -->
-    <section class="content-section">
-      <div class="content-section-header">
-        <h2 class="content-section-title">Detailed report</h2>
-        <button class="btn btn-secondary btn-sm" id="exportBtn">
+    <section class="bn-section">
+      <div class="bn-section-head">
+        <h2 class="bn-section-title" data-info-label>Detailed report</h2>
+        <div class="bn-section-actions"><button class="btn btn-secondary btn-sm" id="exportBtn">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
             <polyline points="7 10 12 15 17 10"/>
             <line x1="12" y1="15" x2="12" y2="3"/>
           </svg>
           Export to Excel
-        </button>
+        </button></div>
       </div>
-      <div class="content-section-body" id="detailedReport">
+      <div class="bn-section-body" id="detailedReport">
         <div class="empty-state">
           <div class="empty-state-icon" aria-hidden="true"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="16" y2="17"/></svg></div>
           <p class="empty-state-text">Select a group to generate reports</p>
@@ -164,11 +128,11 @@
     </section>
 
     <!-- Accounting download (scripts/accounting_download.js) -->
-    <section class="content-section" id="accountingDownload">
-      <div class="content-section-header">
-        <h2 class="content-section-title">Accounting download</h2>
+    <section class="bn-section" id="accountingDownload">
+      <div class="bn-section-head">
+        <h2 class="bn-section-title" data-info-label>Accounting download</h2>
       </div>
-      <div class="content-section-body" id="accountingDownloadBody">
+      <div class="bn-section-body" id="accountingDownloadBody">
         <div class="empty-state">
           <div class="empty-state-icon" aria-hidden="true"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="16" y2="17"/></svg></div>
           <p class="empty-state-text">Select a group to download its accounting workbook</p>
@@ -177,14 +141,13 @@
     </section>
 
     <!-- Account Statement (admin: any member) -->
-    <section class="content-section">
-      <div class="content-section-header">
-        <h2 class="content-section-title">Account statement</h2>
-        <div class="page-group-selector">
-          <select id="statementMemberSelect">
+    <section class="bn-section">
+      <div class="bn-section-head">
+        <h2 class="bn-section-title" data-info-label>Account statement</h2>
+        <div class="bn-section-actions">
+          <select id="statementMemberSelect" class="form-select stmt-member" aria-label="Member">
             <option value="">Select a member…</option>
           </select>
-        </div>
         <button class="btn btn-secondary btn-sm" id="statementExportBtn">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
@@ -193,8 +156,9 @@
           </svg>
           Export to Excel
         </button>
+        </div>
       </div>
-      <div class="content-section-body">
+      <div class="bn-section-body">
         <div id="statementContributions">
           <div class="empty-state">
             <div class="empty-state-icon" aria-hidden="true"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="16" y2="17"/></svg></div>

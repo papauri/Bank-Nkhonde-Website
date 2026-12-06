@@ -8,7 +8,7 @@
   <title>Invite Members - Bank Nkhonde</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="../styles/design-system.css">
   <link rel="stylesheet" href="../styles/admin-layout.css">
   <link rel="stylesheet" href="../styles/pages.css">
@@ -118,7 +118,7 @@
     .inv-btn.is-primary {
       background: var(--bn-accent);
       border-color: var(--bn-accent);
-      color: var(--bn-primary);
+      color: var(--bn-white);
     }
 
     .inv-card {
@@ -220,26 +220,26 @@
         <div id="inviteStatus" class="alert" role="status" hidden></div>
       </section>
 
-      <div class="page-stats">
-        <div class="page-stat">
-          <div class="page-stat-value warning" id="pendingCount">0</div>
-          <div class="page-stat-label">Pending</div>
-        </div>
-        <div class="page-stat">
-          <div class="page-stat-value success" id="approvedCount">0</div>
-          <div class="page-stat-label">Accepted</div>
-        </div>
-        <div class="page-stat">
-          <div class="page-stat-value danger" id="rejectedCount">0</div>
-          <div class="page-stat-label">Declined</div>
-        </div>
+      <div class="bn-stat-grid">
+        <a class="bn-stat-link" href="?tab=pending#invitationsSection" data-inv-tab="pending">
+          <span class="bn-stat-label" data-info-label>Pending</span>
+          <span class="bn-stat-value is-warning" id="pendingCount">0</span>
+        </a>
+        <a class="bn-stat-link" href="?tab=accepted#invitationsSection" data-inv-tab="accepted">
+          <span class="bn-stat-label" data-info-label>Accepted</span>
+          <span class="bn-stat-value is-success" id="approvedCount">0</span>
+        </a>
+        <a class="bn-stat-link" href="?tab=rejected#invitationsSection" data-inv-tab="rejected">
+          <span class="bn-stat-label" data-info-label>Declined</span>
+          <span class="bn-stat-value is-danger" id="rejectedCount">0</span>
+        </a>
       </div>
 
-      <div class="filter-tabs">
-        <button type="button" class="filter-tab active" data-filter="all">All</button>
-        <button type="button" class="filter-tab" data-filter="pending">Pending</button>
-        <button type="button" class="filter-tab" data-filter="accepted">Accepted</button>
-        <button type="button" class="filter-tab" data-filter="rejected">Declined</button>
+      <div class="bn-tabs" role="tablist">
+        <button type="button" role="tab" aria-selected="true" class="filter-tab bn-tab active is-selected" data-filter="all"><span>All</span></button>
+        <button type="button" role="tab" aria-selected="false" class="filter-tab bn-tab" data-filter="pending"><span>Pending</span></button>
+        <button type="button" role="tab" aria-selected="false" class="filter-tab bn-tab" data-filter="accepted"><span>Accepted</span></button>
+        <button type="button" role="tab" aria-selected="false" class="filter-tab bn-tab" data-filter="rejected"><span>Declined</span></button>
       </div>
 
     <!-- Invitations sent by email -->
@@ -284,6 +284,6 @@
   </main>
 
   <script type="module" src="../scripts/page-bootstrap.js?v=20261204"></script>
-  <script type="module" src="../scripts/approve_registrations_sql.js?v=20261203b"></script>
+  <script type="module" src="../scripts/approve_registrations_sql.js?v=20261208"></script>
 </body>
 </html>

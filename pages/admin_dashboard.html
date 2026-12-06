@@ -4,11 +4,11 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="description" content="Bank Nkhonde Admin Dashboard - Enterprise ROSCA Management">
-  <meta name="theme-color" content="#0A1628">
+  <meta name="theme-color" content="#0E5E6F">
   <title>Admin Dashboard - Bank Nkhonde</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="../styles/design-system.css">
   <link rel="stylesheet" href="../styles/admin-layout.css">
   <link rel="icon" type="image/png" href="../assets/favicon.png">
@@ -117,201 +117,23 @@
       max-width: 62ch;
     }
 
-    /* Summary band: four figures in one bordered box, 1px dividers between them (the
-       grid gap shows the container colour). Two columns by default, four on wide screens,
-       four rows on a phone. */
-    .stats-grid {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 1px;
-      background: var(--bn-gray-lighter);
-      border: 1px solid var(--bn-gray-lighter);
-      border-radius: var(--bn-radius-lg);
-      overflow: hidden;
-      margin-bottom: var(--bn-space-4);
+    /* Sections clip their rows so a hovered row never pokes past the rounded corners. */
+    .bn-section { overflow: hidden; }
+
+    /* Money figures are long (MWK 1,790,000.00): two cards across until the page is wide
+       enough for four, so a figure never wraps onto two lines. */
+    .bn-stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    @media (min-width: 1500px) {
+      .bn-stat-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    }
+    .bn-stat-value { white-space: nowrap; }
+    @media (max-width: 560px) {
+      /* One figure per row on a phone so a 7-digit amount never overflows. */
+      .bn-stat-grid { grid-template-columns: minmax(0, 1fr); }
     }
 
-    .stat-card-wrap {
-      position: relative;
-      min-width: 0;
-      background: var(--bn-white);
-      display: flex;
-    }
-
-    .stat-card-wrap .stat-card {
-      width: 100%;
-    }
-
-    .stat-card {
-      display: flex;
-      flex-direction: column;
-      align-items: flex-start;
-      gap: 2px;
-      position: relative;
-      appearance: none;
-      background: transparent;
-      border: 0;
-      border-radius: 0;
-      box-shadow: none;
-      padding: var(--bn-space-4) var(--bn-space-5) var(--bn-space-4);
-      text-align: left;
-      color: inherit;
-      cursor: default;
-      font-family: inherit;
-      min-width: 0;
-      transition: background var(--bn-transition-fast);
-    }
-
-    .stat-card.clickable {
-      cursor: pointer;
-    }
-
-    .stat-card.clickable:hover,
-    .stat-card[aria-expanded="true"] {
-      background: var(--bn-gray-50);
-      transform: none;
-      box-shadow: none;
-    }
-
-    .stat-card:focus-visible {
-      outline: 2px solid var(--bn-accent);
-      outline-offset: -2px;
-    }
-
-    /* Label first, figure second, whatever order the markup has: scripts find the label
-       as the figure's next sibling, so the markup order stays and CSS does the ordering. */
-    .stat-label {
-      order: -1;
-      display: block;
-      font-size: var(--bn-text-sm);
-      font-weight: 600;
-      color: var(--bn-gray-700);
-      text-transform: none;
-      letter-spacing: 0;
-      overflow-wrap: break-word;
-    }
-
-    .stat-value {
-      font-size: 1.75rem;
-      font-weight: 700;
-      line-height: 1.2;
-      color: var(--bn-dark);
-      font-feature-settings: 'tnum' 1;
-      white-space: nowrap;
-    }
-
-    /* Detail/popover sources. The panel itself renders on <body> via card_info.js. */
-    .stat-card-info-toggle {
-      display: none;
-    }
-
-    .stat-card-popover-line {
-      margin: 0;
-      padding: var(--bn-space-2) 0;
-      font-size: var(--bn-text-sm);
-      color: var(--bn-gray-700);
-      line-height: 1.5;
-      overflow-wrap: break-word;
-    }
-    .stat-card-popover-line:not(:last-child) {
-      border-bottom: 1px solid var(--bn-gray-100);
-    }
-    .stat-card-popover-link {
-      display: inline-block;
-      margin-top: var(--bn-space-2);
-      padding: var(--bn-space-1) 0;
-      font-size: var(--bn-text-sm);
-      font-weight: 600;
-      color: var(--bn-primary);
-      text-decoration: underline;
-    }
-    .stat-card-popover-link:focus-visible {
-      outline: 2px solid var(--bn-accent);
-      outline-offset: 2px;
-      border-radius: var(--bn-radius-sm);
-    }
-
-    /* Collection Trends range select sits inline in a card header, sized to its content. */
-    .content-card-header-select {
-      width: auto;
-      padding: var(--bn-space-2) var(--bn-space-4);
-      font-size: var(--bn-text-sm);
-    }
-
-    /* Content Grid */
-    .content-grid {
-      display: grid;
-      /* minmax(0, …) not plain fr: an fr track has an implicit auto minimum, so a wide
-         child (the trend chart) could push the track wider than the grid. */
-      grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
-      gap: var(--bn-space-4);
-      margin-bottom: var(--bn-space-6);
-    }
-
-    .content-grid > * {
-      min-width: 0;
-    }
-
-    /* Card: 1px border + the smallest shadow. Every section on the page is one of these. */
-    .content-card {
-      background: var(--bn-white);
-      border-radius: var(--bn-radius-lg);
-      box-shadow: var(--bn-shadow-xs);
-      border: 1px solid var(--bn-gray-lighter);
-      overflow: hidden;
-      margin-bottom: var(--bn-space-4);
-    }
-
-    .content-grid > .content-card {
-      margin-bottom: 0;
-    }
-
-    .content-card-header {
-      padding: var(--bn-space-3) var(--bn-space-4);
-      border-bottom: 1px solid var(--bn-gray-lighter);
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: var(--bn-space-3);
-      min-height: 52px;
-    }
-
-    .content-card-header > a,
-    .content-card-header > select,
-    .content-card-header > button {
-      flex-shrink: 0;
-    }
-
-    .content-card-title {
-      font-size: var(--bn-text-base);
-      font-weight: 700;
-      color: var(--bn-dark);
-      display: flex;
-      align-items: center;
-      gap: var(--bn-space-2);
-      min-width: 0;
-      margin: 0;
-      overflow-wrap: break-word;
-      word-break: break-word;
-    }
-
-    .content-card-body {
-      padding: var(--bn-space-4);
-    }
-
-    /* Lists that run edge to edge inside a card (rows carry their own padding). */
-    .content-card-body-flush {
-      padding: 0;
-    }
-
-    /* Chart Container - Pie Charts Grid */
-    .chart-container {
-      min-height: 300px;
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-      gap: var(--bn-space-6);
-      padding: var(--bn-space-4) 0;
-    }
+    /* Range select inside a section header, sized to its content. */
+    .bn-section-actions .form-select { width: auto; min-height: 36px; padding-top: 0; padding-bottom: 0; font-size: var(--bn-text-sm); }
 
     /* Monthly Collection Trends — grouped bar chart comparing contributions
        collected vs loans disbursed per month. Replaces the former pie grid. */
@@ -518,173 +340,6 @@
       color: var(--bn-gray-600);
       line-height: 1.45;
       max-width: 62ch;
-    }
-
-    /* The one fact that makes the figure above it actionable — who owes it, how
-       much is still out, how long the oldest claim has waited. */
-    .stat-card-detail {
-      margin-top: 2px;
-      font-size: var(--bn-text-xs);
-      color: var(--bn-gray-700);
-      font-weight: 400;
-      line-height: 1.4;
-      overflow-wrap: anywhere;
-    }
-
-    /* "This opens something." A CHEVRON now, not an arrow: the cards expand a
-       panel below rather than navigating away, and it flips with the card's own
-       aria-expanded so the cue can never disagree with what is open. */
-    .stat-card-cue {
-      position: absolute;
-      right: 12px;
-      bottom: 10px;
-      font-size: 13px;
-      line-height: 1;
-      color: var(--bn-gray);
-      opacity: 1;
-      pointer-events: none;
-      transition: transform var(--bn-transition-fast), opacity var(--bn-transition-fast);
-    }
-
-    .stat-card[aria-expanded="true"] .stat-card-cue {
-      transform: rotate(180deg);
-      opacity: 1;
-    }
-
-    /* ── Stat drill-down panel ─────────────────────────────────────────── */
-    .stat-drilldown {
-      margin: calc(-1 * var(--bn-space-3)) 0 var(--bn-space-6);
-      background: var(--bn-white);
-      border: 1px solid var(--bn-gray-lighter);
-      border-radius: var(--bn-radius-lg);
-      box-shadow: var(--bn-shadow-xs);
-      overflow: hidden;
-      min-width: 0;
-    }
-
-    .stat-drilldown[hidden] { display: none; }
-
-    .stat-drilldown-head {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: var(--bn-space-3);
-      padding: var(--bn-space-3) var(--bn-space-4);
-      border-bottom: 1px solid var(--bn-gray-lighter);
-      background: var(--bn-gray-50);
-      min-width: 0;
-    }
-
-    .stat-drilldown-title {
-      margin: 0;
-      font-size: var(--bn-text-base);
-      font-weight: 700;
-      color: var(--bn-dark);
-      min-width: 0;
-      overflow-wrap: anywhere;
-    }
-
-    .stat-drilldown-close {
-      flex-shrink: 0;
-      width: 44px;
-      height: 44px;
-      margin: -10px -10px -10px 0;
-      border: none;
-      background: transparent;
-      color: var(--bn-gray-600);
-      font-size: 16px;
-      line-height: 1;
-      cursor: pointer;
-      border-radius: var(--bn-radius-md);
-    }
-
-    .stat-drilldown-close:hover { background: var(--bn-gray-100); color: var(--bn-dark); }
-
-    .stat-drilldown-body { padding: var(--bn-space-2) var(--bn-space-4) var(--bn-space-4); }
-
-    .sd-row {
-      display: flex;
-      align-items: flex-start;
-      justify-content: space-between;
-      gap: var(--bn-space-3);
-      padding: var(--bn-space-3) 0;
-      border-bottom: 1px solid var(--bn-gray-100);
-      min-width: 0;
-    }
-
-    .sd-row:last-of-type { border-bottom: none; }
-
-    .sd-what { display: flex; flex-direction: column; gap: 3px; min-width: 0; flex: 1 1 auto; }
-
-    .sd-name {
-      font-weight: 600;
-      color: var(--bn-dark);
-      font-size: var(--bn-text-sm);
-      overflow-wrap: anywhere;
-    }
-
-    .sd-sub {
-      font-size: var(--bn-text-xs);
-      color: var(--bn-gray-600);
-      overflow-wrap: anywhere;
-    }
-
-    /* Lateness is stated in the words of this element; colour reinforces it. */
-    .sd-sub.is-late { color: var(--bn-danger-dark); font-weight: 600; }
-    .sd-sub.is-ok { color: var(--bn-success-dark); font-weight: 600; }
-
-    .sd-amt {
-      font-weight: 700;
-      font-feature-settings: 'tnum' 1;
-      white-space: nowrap;
-      flex-shrink: 0;
-      font-size: var(--bn-text-sm);
-      text-align: right;
-    }
-
-    .sd-amt.is-owed { color: var(--bn-danger-dark); }
-
-    .sd-total {
-      display: flex;
-      justify-content: space-between;
-      gap: var(--bn-space-3);
-      margin-top: var(--bn-space-3);
-      padding-top: var(--bn-space-3);
-      border-top: 1px solid var(--bn-gray-light);
-      font-weight: 700;
-      min-width: 0;
-    }
-
-    .sd-total-value { font-feature-settings: 'tnum' 1; white-space: nowrap; }
-
-    .sd-empty {
-      padding: var(--bn-space-4) 0;
-      text-align: center;
-      color: var(--bn-gray-600);
-      font-size: var(--bn-text-sm);
-    }
-
-    .sd-actions {
-      display: flex;
-      flex-wrap: wrap;
-      gap: var(--bn-space-2);
-      margin-top: var(--bn-space-4);
-    }
-
-    .sd-actions .btn { min-height: 44px; }
-
-    .sd-note {
-      margin-top: var(--bn-space-3);
-      font-size: var(--bn-text-xs);
-      color: var(--bn-gray-600);
-      line-height: 1.5;
-    }
-
-    @media (max-width: 480px) {
-      /* The amount takes its own line rather than squeezing a long name. */
-      .sd-row { flex-wrap: wrap; }
-      .sd-amt { width: 100%; text-align: left; }
-      .sd-actions .btn { flex: 1 1 100%; }
     }
 
 
@@ -897,155 +552,6 @@
       white-space: nowrap;
     }
 
-    /* ── Who owes what ────────────────────────────────────────────────────── */
-    .health-debtors {
-      display: flex;
-      flex-direction: column;
-      gap: var(--bn-space-2);
-    }
-
-    .health-debtor {
-      border: 1px solid var(--bn-gray-lighter);
-      border-radius: var(--bn-radius-lg);
-      background: var(--bn-white);
-      overflow: hidden;
-    }
-
-    .health-debtor-summary {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: var(--bn-space-3);
-      padding: var(--bn-space-3) var(--bn-space-4);
-      cursor: pointer;
-      min-height: 44px;
-      list-style: none;
-      min-width: 0;
-    }
-
-    .health-debtor-summary::-webkit-details-marker {
-      display: none;
-    }
-
-    .health-debtor-summary::after {
-      content: "▾";
-      color: var(--bn-gray);
-      font-size: var(--bn-text-xs);
-      flex-shrink: 0;
-      transition: transform var(--bn-transition-fast);
-    }
-
-    .health-debtor[open] .health-debtor-summary::after {
-      transform: rotate(180deg);
-    }
-
-    .health-debtor-summary:hover {
-      background: var(--bn-gray-50);
-    }
-
-    .health-debtor-who {
-      display: flex;
-      flex-direction: column;
-      gap: 2px;
-      min-width: 0;
-      flex: 1 1 auto;
-    }
-
-    .health-debtor-name {
-      font-weight: 700;
-      color: var(--bn-gray-900);
-      overflow-wrap: anywhere;
-    }
-
-    .health-debtor-meta {
-      font-size: var(--bn-text-xs);
-      color: var(--bn-gray);
-      overflow-wrap: anywhere;
-    }
-
-    .health-debtor-amt {
-      display: flex;
-      flex-direction: column;
-      align-items: flex-end;
-      gap: 4px;
-      flex-shrink: 0;
-    }
-
-    .health-debtor-amt strong {
-      font-feature-settings: 'tnum' 1;
-      white-space: nowrap;
-    }
-
-    .health-pill {
-      font-size: var(--bn-text-xs);
-      font-weight: 600;
-      padding: 2px 8px;
-      border-radius: 999px;
-      white-space: nowrap;
-    }
-
-    .health-pill-late {
-      background: var(--bn-danger-light);
-      color: var(--bn-danger-dark);
-    }
-
-    .health-debtor-body {
-      border-top: 1px solid var(--bn-gray-lighter);
-      padding: var(--bn-space-2) var(--bn-space-4) var(--bn-space-3);
-    }
-
-    .health-debt-item {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: var(--bn-space-3);
-      padding: var(--bn-space-2) 0;
-      border-bottom: 1px solid var(--bn-gray-50);
-      min-width: 0;
-    }
-
-    .health-debt-item:last-child {
-      border-bottom: none;
-    }
-
-    .health-debt-what {
-      display: flex;
-      flex-direction: column;
-      gap: 2px;
-      min-width: 0;
-      font-size: var(--bn-text-sm);
-    }
-
-    .health-debt-when {
-      font-size: var(--bn-text-xs);
-      color: var(--bn-gray);
-    }
-
-    /* Lateness is stated in words in this same element; the colour is a
-       reinforcement, never the only carrier of the status. */
-    .health-debt-when.is-late {
-      color: var(--bn-danger-dark);
-      font-weight: 600;
-    }
-
-    .health-debt-right {
-      display: flex;
-      align-items: center;
-      gap: var(--bn-space-2);
-      flex-shrink: 0;
-    }
-
-    .health-debt-amt {
-      font-weight: 700;
-      font-feature-settings: 'tnum' 1;
-      white-space: nowrap;
-      font-size: var(--bn-text-sm);
-    }
-
-    .health-debt-pay {
-      min-height: 36px;
-    }
-
     .health-figure-row {
       display: flex;
       justify-content: space-between;
@@ -1068,282 +574,46 @@
       white-space: nowrap;
     }
 
-    @media (max-width: 480px) {
-      /* At phone width the amount stacks under the name rather than fighting
-         it for the same row — a long name and a 6-figure sum will not both
-         fit, and truncating either one loses information the admin needs. */
-      .health-debt-item {
-        flex-wrap: wrap;
-      }
-
-      .health-debt-right {
-        width: 100%;
-        justify-content: space-between;
-      }
-    }
-
-    /* Secondary breakdown pies, shown below the monthly trend. */
-    .trend-breakdown-heading {
-      font-size: var(--bn-text-base);
-      font-weight: 700;
-      color: var(--bn-dark);
-      margin: var(--bn-space-6) 0 var(--bn-space-3);
-    }
-
-    .pie-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-      gap: var(--bn-space-5);
-    }
-
-    .pie-chart-container {
-      background: var(--bn-white);
-      border-radius: var(--bn-radius-lg);
-      padding: var(--bn-space-4);
-      border: 1px solid var(--bn-gray-lighter);
-      min-width: 0;
-    }
-
-    .pie-chart-title {
-      font-size: var(--bn-text-sm);
-      font-weight: 600;
-      color: var(--bn-gray-700);
-      text-align: left;
-      margin-bottom: var(--bn-space-3);
-    }
-
-    .pie-chart-wrapper {
-      position: relative;
-      width: 100%;
-      max-width: 200px;
-      margin: 0 auto;
-      aspect-ratio: 1;
-    }
-
-    .pie-chart-svg {
-      width: 100%;
-      height: 100%;
-    }
-
-    .pie-chart-segment {
-      fill: none;
-      stroke-width: 32;
-    }
-
-    .pie-chart-center {
-      position: absolute;
-      top: 50%;
-      left: 50%;
-      transform: translate(-50%, -50%);
-      text-align: center;
-    }
-
-    .pie-chart-center-value {
-      font-size: var(--bn-text-2xl);
-      font-weight: 700;
-      color: var(--bn-dark);
-      line-height: 1.2;
-    }
-
-    .pie-chart-center-label {
-      font-size: var(--bn-text-xs);
-      color: var(--bn-gray);
-      margin-top: var(--bn-space-1);
-    }
-
-    .pie-chart-legend {
-      display: flex;
-      flex-direction: column;
-      gap: var(--bn-space-2);
-      margin-top: var(--bn-space-4);
-      padding-top: var(--bn-space-4);
-      border-top: 1px solid var(--bn-gray-lighter);
-      min-width: 0;
-      overflow-wrap: anywhere;
-    }
-
-    .legend-item {
-      display: flex;
-      align-items: center;
-      gap: var(--bn-space-2);
-      font-size: var(--bn-text-sm);
-      min-width: 0;
-      overflow-wrap: anywhere;
-    }
-
-    .legend-dot {
-      width: 12px;
-      height: 12px;
-      border-radius: 50%;
-      flex-shrink: 0;
-    }
-
-    /* Pending approvals: plain rows with a hairline between them. */
-    .approval-list {
-      max-height: 360px;
-      overflow-y: auto;
-    }
-
-    .approval-item {
+    /* Needs attention: one link row per kind of waiting work. */
+    .attn-row {
       display: flex;
       align-items: center;
       gap: var(--bn-space-3);
       padding: var(--bn-space-3) var(--bn-space-4);
       border-bottom: 1px solid var(--bn-gray-lighter);
-      transition: background var(--bn-transition-fast);
-      cursor: pointer;
-    }
-
-    .approval-item:hover {
-      background: var(--bn-gray-50);
-    }
-
-    .approval-avatar {
-      width: 32px;
-      height: 32px;
-      border-radius: var(--bn-radius-full);
-      background: var(--bn-gray-100);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-weight: 600;
-      font-size: var(--bn-text-sm);
-      color: var(--bn-gray-700);
-      flex-shrink: 0;
-    }
-
-    .approval-info {
-      flex: 1;
-      min-width: 0;
-    }
-
-    .approval-name {
-      font-size: var(--bn-text-sm);
-      font-weight: 600;
-      color: var(--bn-dark);
-      overflow-wrap: anywhere;
-    }
-
-    .approval-detail {
-      font-size: var(--bn-text-xs);
-      color: var(--bn-gray-700);
-    }
-
-    .approval-amount {
-      font-size: var(--bn-text-sm);
-      font-weight: 700;
-      color: var(--bn-dark);
-      text-align: right;
-      white-space: nowrap;
-      font-feature-settings: 'tnum' 1;
-    }
-
-    .approval-type {
-      font-size: var(--bn-text-xs);
-      color: var(--bn-gray-700);
-      text-align: right;
-    }
-
-    .approval-actions {
-      display: flex;
-      gap: var(--bn-space-2);
-    }
-
-    .approval-btn {
-      width: 40px;
-      height: 40px;
-      border-radius: var(--bn-radius-md);
-      border: 1px solid transparent;
-      font-family: inherit;
-      font-size: var(--bn-text-base);
-      cursor: pointer;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      transition: background var(--bn-transition-fast), color var(--bn-transition-fast);
-    }
-
-    .approval-btn:focus-visible {
-      outline: 2px solid var(--bn-accent);
-      outline-offset: 2px;
-    }
-
-    .approval-btn-approve {
-      background: var(--bn-success-light);
-      color: var(--bn-success-dark);
-    }
-
-    .approval-btn-approve:hover {
-      background: var(--bn-success);
-      color: var(--bn-white);
-    }
-
-    .approval-btn-reject {
-      background: var(--bn-danger-light);
-      color: var(--bn-danger-dark);
-    }
-
-    .approval-btn-reject:hover {
-      background: var(--bn-danger);
-      color: var(--bn-white);
-    }
-
-    /* "Showing 5 of 7" under the list. */
-    .approval-more {
-      margin: 0;
-      padding: var(--bn-space-3) var(--bn-space-4);
-      font-size: var(--bn-text-xs);
-      color: var(--bn-gray-700);
-    }
-
-    /* Quick actions: a plain row of outline buttons that wraps; no tiles. */
-    .actions-grid {
-      display: flex;
-      flex-wrap: wrap;
-      gap: var(--bn-space-2);
-    }
-
-    .action-card {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      min-height: 40px;
-      padding: var(--bn-space-2) var(--bn-space-4);
-      background: var(--bn-white);
-      border: 1px solid var(--bn-gray-light);
-      border-radius: var(--bn-radius-md);
+      color: inherit;
       text-decoration: none;
-      transition: background var(--bn-transition-fast), border-color var(--bn-transition-fast);
+      transition: background var(--bn-transition-fast);
     }
-
-    .action-card:hover {
-      background: var(--bn-gray-50);
-      border-color: var(--bn-gray);
-    }
-
-    .action-card:focus-visible {
-      outline: 2px solid var(--bn-accent);
-      outline-offset: 2px;
-    }
-
-    .action-label {
+    .attn-row:last-child { border-bottom: 0; }
+    .attn-row:hover { background: var(--bn-gray-50); }
+    .attn-row:focus-visible { outline: 2px solid var(--bn-accent); outline-offset: -2px; }
+    .attn-count {
+      flex-shrink: 0;
+      min-width: 32px;
+      padding: 2px 10px;
+      border-radius: var(--bn-radius-full);
       font-size: var(--bn-text-sm);
       font-weight: 600;
-      color: var(--bn-dark);
-      white-space: nowrap;
+      text-align: center;
+      font-variant-numeric: tabular-nums;
     }
-
-    @media (max-width: 768px) {
-      .action-card {
-        min-height: 44px;
-        flex: 1 1 calc(50% - var(--bn-space-2));
-      }
-
-      .action-label {
-        white-space: normal;
-        text-align: center;
-      }
+    .attn-count.is-pending { background: var(--bn-warning-light); color: var(--bn-warning-dark); }
+    .attn-count.is-late { background: var(--bn-danger-light); color: var(--bn-danger-dark); }
+    .attn-text { flex: 1; min-width: 0; }
+    .attn-title { font-size: var(--bn-text-sm); font-weight: 600; color: var(--bn-dark); overflow-wrap: anywhere; }
+    .attn-sub { font-size: var(--bn-text-xs); color: var(--bn-gray-700); line-height: 1.4; overflow-wrap: anywhere; }
+    .attn-row::after {
+      content: "";
+      flex-shrink: 0;
+      width: 8px;
+      height: 8px;
+      border-top: 2px solid var(--bn-gray-400);
+      border-right: 2px solid var(--bn-gray-400);
+      transform: rotate(45deg);
     }
+    .attn-row:hover::after { border-color: var(--bn-accent); }
+
 
     /* Empty state styling (.empty-state / .empty-state-icon / .empty-state-text)
        is inherited from design-system.css for consistency with other pages. */
@@ -1372,6 +642,10 @@
       font-family: inherit;
       text-align: left;
       position: relative;
+      color: inherit;
+      text-decoration: none;
+      cursor: pointer;
+      transition: background var(--bn-transition-fast);
     }
 
     .due-payment-card:last-child {
@@ -1485,71 +759,11 @@
     /* ============================================
        RESPONSIVE (sidebar, top bar and drawer rules are owned by admin-layout.css)
        ============================================ */
-    @media (min-width: 1500px) {
-      .stats-grid {
-        grid-template-columns: repeat(4, minmax(0, 1fr));
-      }
-
-      .stat-value {
-        font-size: 1.5rem;
-      }
-    }
-
-    @media (max-width: 1280px) {
-      .content-grid {
-        grid-template-columns: minmax(0, 1fr);
-      }
-
-    }
 
     @media (max-width: 768px) {
-      .content-grid {
-        gap: var(--bn-space-4);
-      }
-
-      .content-card-body {
-        padding: var(--bn-space-4);
-      }
-
-      .content-card-body-flush {
-        padding: 0;
-      }
-
-      .content-card-header {
-        padding: var(--bn-space-3) var(--bn-space-4);
-      }
-
       .dashboard-month-filter select {
         min-height: 44px;
       }
-    }
-
-    /* Phone: the four figures become four rows (label and detail left, figure right) so a
-       long amount never has to share a half-width cell. */
-    @media (max-width: 560px) {
-      .stats-grid {
-        grid-template-columns: minmax(0, 1fr);
-      }
-
-      .stat-card {
-        display: grid;
-        grid-template-columns: minmax(0, 1fr) auto;
-        grid-template-areas:
-          "label value"
-          "detail value";
-        column-gap: var(--bn-space-3);
-        align-items: center;
-        padding: var(--bn-space-3) var(--bn-space-4);
-        padding-right: var(--bn-space-8);
-      }
-
-      .stat-card .stat-label { grid-area: label; }
-      .stat-card .stat-card-detail { grid-area: detail; margin-top: 0; }
-      .stat-card .stat-value { grid-area: value; text-align: right; font-size: 1.25rem; }
-      .stat-card .stat-card-cue { top: 50%; bottom: auto; right: var(--bn-space-3); transform: translateY(-50%); }
-      .stat-card[aria-expanded="true"] .stat-card-cue { transform: translateY(-50%) rotate(180deg); }
-      .stat-card.clickable:hover .stat-card-cue { transform: translateY(-50%); }
-      .stat-card[aria-expanded="true"].clickable:hover .stat-card-cue { transform: translateY(-50%) rotate(180deg); }
     }
 
     /* ============================================
@@ -1559,7 +773,7 @@
     .stat-modal-overlay {
       position: fixed;
       inset: 0;
-      background: rgba(10, 22, 40, 0.55);
+      background: rgba(28, 25, 23, 0.55);
       z-index: 10000;
       display: flex;
       align-items: center;
@@ -1729,7 +943,7 @@
 
     .stat-modal-action-btn-primary {
       background: var(--bn-accent);
-      color: var(--bn-dark);
+      color: var(--bn-white);
     }
 
     .stat-modal-action-btn-primary:hover {
@@ -1799,17 +1013,6 @@
         justify-content: flex-end;
       }
     }
-
-    /* Grid tracks live here, not inline, so breakpoints can override them. */
-    #chartContainer {
-      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-    }
-
-    @media (max-width: 768px) {
-      #chartContainer {
-        grid-template-columns: 1fr;
-      }
-    }
   </style>
 </head>
 <body data-nav-variant="admin" data-nav-active-page="dashboard" data-nav-page-title="Dashboard">
@@ -1833,11 +1036,19 @@
         <!-- Alerts will be dynamically inserted here -->
       </div>
 
-      <!-- Month Filter — re-scopes the Collections stat tile only (client-side
-           re-aggregation of the already-cached payments list; no new fetch). -->
+      <!-- Needs attention: work waiting on an admin. Each row is a link to the rows behind it.
+           Filled by loadPendingApprovals(); hidden when nothing is waiting. -->
+      <section class="bn-section" id="needsAttentionCard" hidden>
+        <div class="bn-section-head">
+          <h2 class="bn-section-title" data-info-label>Needs attention</h2>
+        </div>
+        <div class="bn-section-body is-flush" id="needsAttentionList"></div>
+      </section>
+
+      <!-- Month filter: re-scopes Collections (and the month bars in Group health). -->
       <div class="dashboard-month-filter">
-        <label for="dashboardMonthFilter" class="dashboard-month-filter-label">Filter summary by month</label>
-        <select class="form-select" id="dashboardMonthFilter" aria-label="Filter summary by month">
+        <label for="dashboardMonthFilter" class="dashboard-month-filter-label">Collections month</label>
+        <select class="form-select" id="dashboardMonthFilter" aria-label="Collections month">
           <option value="all">Whole year</option>
           <option value="January">January</option>
           <option value="February">February</option>
@@ -1854,98 +1065,41 @@
         </select>
       </div>
 
-      <!-- Stats Grid - Compact single row -->
-      <div class="stats-grid">
-        <div class="stat-card-wrap">
-          <button class="stat-card clickable" onclick="navigateToStatPage('collections')" aria-describedby="totalCollectionsPopover">
-            <div class="stat-value" id="totalCollections">MWK 0</div>
-            <div class="stat-label">Collections</div>
-          </button>
-          <button type="button" class="stat-card-info-toggle" aria-expanded="false" aria-controls="totalCollectionsPopover" aria-label="Collections breakdown">i</button>
-          <div class="stat-card-popover" id="totalCollectionsPopover" role="status"></div>
-        </div>
-        <div class="stat-card-wrap">
-          <button class="stat-card clickable" onclick="navigateToStatPage('loans')" aria-describedby="activeLoansPopover">
-            <div class="stat-value" id="activeLoans">0</div>
-            <div class="stat-label">Active loans</div>
-          </button>
-          <button type="button" class="stat-card-info-toggle" aria-expanded="false" aria-controls="activeLoansPopover" aria-label="Active loans breakdown">i</button>
-          <div class="stat-card-popover" id="activeLoansPopover" role="status"></div>
-        </div>
-        <div class="stat-card-wrap">
-          <button class="stat-card clickable" onclick="navigateToStatPage('pending')" aria-describedby="pendingApprovalsPopover">
-            <div class="stat-value" id="pendingApprovals">0</div>
-            <div class="stat-label">Pending</div>
-          </button>
-          <button type="button" class="stat-card-info-toggle" aria-expanded="false" aria-controls="pendingApprovalsPopover" aria-label="Pending approvals breakdown">i</button>
-          <div class="stat-card-popover" id="pendingApprovalsPopover" role="status"></div>
-        </div>
-        <div class="stat-card-wrap">
-          <button class="stat-card clickable" onclick="navigateToStatPage('arrears')" aria-describedby="totalArrearsPopover">
-            <div class="stat-value" id="totalArrears">MWK 0</div>
-            <div class="stat-label">Contributions overdue</div>
-          </button>
-          <button type="button" class="stat-card-info-toggle" aria-expanded="false" aria-controls="totalArrearsPopover" aria-label="Arrears breakdown">i</button>
-          <div class="stat-card-popover" id="totalArrearsPopover" role="status"></div>
-        </div>
+      <!-- Figure cards: every one is a link to the rows behind it. Hrefs are completed with
+           the group id by patchViewAllLinks(). Label text sits in its own span so the "?"
+           (card_info.js) can be appended to the label without scripts rewriting it. -->
+      <div class="bn-stat-grid">
+        <a class="bn-stat-link" id="statCollections" href="manage_payments.html?tab=recent">
+          <span class="bn-stat-label" data-info-label><span id="totalCollectionsLabel">Collections</span></span>
+          <span class="bn-stat-value" id="totalCollections">MWK 0</span>
+          <span class="bn-stat-sub" id="totalCollectionsSub"></span>
+        </a>
+        <a class="bn-stat-link" id="statLoans" href="manage_loans.html?tab=active">
+          <span class="bn-stat-label" data-info-label><span>Active loans</span></span>
+          <span class="bn-stat-value" id="activeLoans">0</span>
+          <span class="bn-stat-sub" id="activeLoansSub"></span>
+        </a>
+        <a class="bn-stat-link" id="statPending" href="manage_payments.html?tab=pending">
+          <span class="bn-stat-label" data-info-label><span>Pending</span></span>
+          <span class="bn-stat-value" id="pendingApprovals">0</span>
+          <span class="bn-stat-sub" id="pendingApprovalsSub"></span>
+        </a>
+        <a class="bn-stat-link" id="statArrears" href="manage_payments.html?tab=arrears">
+          <span class="bn-stat-label" data-info-label><span>Contributions overdue</span></span>
+          <span class="bn-stat-value" id="totalArrears">MWK 0</span>
+          <span class="bn-stat-sub" id="totalArrearsSub"></span>
+        </a>
       </div>
 
-      <!-- STAT DRILL-DOWN. One shared panel for all four cards, below the grid
-           at full width — the same pattern as the member dashboard. Tapping a
-           card used to navigate away to manage_payments/manage_loans, which
-           cost the admin their place for a question ("who owes it?", "which
-           loan?") the dashboard already had the data to answer. The full page
-           is still one tap away, as a button inside the panel. -->
-      <section class="stat-drilldown" id="statDrilldown" hidden aria-live="polite">
-        <div class="stat-drilldown-head">
-          <h2 class="stat-drilldown-title" id="statDrilldownTitle"></h2>
-          <button type="button" class="stat-drilldown-close" id="statDrilldownClose" aria-label="Close details">✕</button>
-        </div>
-        <div class="stat-drilldown-body" id="statDrilldownBody"></div>
-      </section>
-
-      <!-- Quick Actions -->
-      <div class="content-card">
-        <div class="content-card-header">
-          <h2 class="content-card-title">Quick actions</h2>
-        </div>
-        <div class="content-card-body">
-          <div class="actions-grid">
-            <a href="manage_loans.html" class="action-card">
-              <span class="action-label">Loans</span>
-            </a>
-            <a href="manage_payments.html" class="action-card">
-              <span class="action-label">Payments</span>
-            </a>
-            <a href="manage_payments.html?tab=pending" class="action-card">
-              <span class="action-label">Pending Payments</span>
-            </a>
-            <a href="manage_payments.html?tab=arrears" class="action-card">
-              <span class="action-label">Arrears</span>
-            </a>
-            <a href="manage_members.html" class="action-card">
-              <span class="action-label">Members</span>
-            </a>
-            <a href="contributions_overview.html" class="action-card">
-              <span class="action-label">Contributions</span>
-            </a>
-            <a href="seed_money_overview.html" class="action-card">
-              <span class="action-label">Seed Money</span>
-            </a>
-            <a href="broadcast_notifications.html" class="action-card">
-              <span class="action-label">Broadcast</span>
-            </a>
+      <!-- Members who owe: each row opens that member's overdue items. -->
+      <section class="bn-section" id="duePaymentsCard">
+        <div class="bn-section-head">
+          <h2 class="bn-section-title" data-info-label>Members who owe</h2>
+          <div class="bn-section-actions">
+            <a href="manage_payments.html?tab=arrears" class="btn btn-ghost btn-sm">View all</a>
           </div>
         </div>
-      </div>
-
-      <!-- Due Payments This Month -->
-      <div class="content-card" id="duePaymentsCard">
-        <div class="content-card-header">
-          <h2 class="content-card-title" data-info-label>Members who owe</h2>
-          <a href="manage_payments.html" class="btn btn-ghost btn-sm">View all</a>
-        </div>
-        <div class="content-card-body content-card-body-flush">
+        <div class="bn-section-body is-flush">
           <div id="duePaymentsCards" class="due-list">
             <div class="empty-state">
               <div class="empty-state-icon" aria-hidden="true"></div>
@@ -1953,62 +1107,42 @@
             </div>
           </div>
         </div>
-      </div>
+      </section>
 
-      <!-- Group Health at a Glance (J13).
-           The one-screen answer to "how is this group doing". Every figure is a
-           server figure (payments.compliance, loans.list summary,
-           payments.accountingSummary) rendered by renderGroupHealth(); the
-           browser computes none of it, including the collection-rate bar, which
-           uses the server's own percentCollected. -->
-      <div class="content-card" id="groupHealthCard">
-        <div class="content-card-header">
-          <h2 class="content-card-title" data-info-label>Group health</h2>
-          <span class="badge" id="groupHealthBadge" style="display: none;"></span>
+      <!-- Group health: collections by type against target, month by month, and the position
+           figures. Every figure is a server figure (payments.collections, payments.compliance,
+           payments.accountingSummary); the browser computes none of it. -->
+      <section class="bn-section" id="groupHealthCard">
+        <div class="bn-section-head">
+          <h2 class="bn-section-title" data-info-label>Group health</h2>
+          <div class="bn-section-actions">
+            <span class="badge" id="groupHealthBadge" style="display: none;"></span>
+          </div>
         </div>
-        <div class="content-card-body" id="groupHealth">
+        <div class="bn-section-body" id="groupHealth">
           <div class="empty-state">
             <div class="empty-state-icon" aria-hidden="true"></div>
             <p class="empty-state-text">Loading group health…</p>
           </div>
         </div>
-      </div>
+      </section>
 
-      <!-- Content Grid -->
-      <div class="content-grid">
-        <!-- Chart Card -->
-        <div class="content-card" id="collectionTrendsCard">
-          <div class="content-card-header">
-            <h2 class="content-card-title" data-info-label>Collection trends</h2>
-            <select class="form-select content-card-header-select" id="collectionTrendsRangeSelect">
+      <!-- Collection trends: contributions collected against loans paid out, month by month. -->
+      <section class="bn-section" id="collectionTrendsCard">
+        <div class="bn-section-head">
+          <h2 class="bn-section-title" data-info-label>Collection trends</h2>
+          <div class="bn-section-actions">
+            <select class="form-select" id="collectionTrendsRangeSelect" aria-label="Collection trends range">
               <option value="6">Last 6 months</option>
               <option value="12">Last year</option>
               <option value="all">All time</option>
             </select>
           </div>
-          <div class="content-card-body">
-            <div class="charts-grid" id="chartContainer">
-              <!-- Pie charts will be inserted here -->
-            </div>
-          </div>
         </div>
-
-        <!-- Pending Approvals Card -->
-        <div class="content-card" id="pendingApprovalsCard">
-          <div class="content-card-header">
-            <h2 class="content-card-title" data-info-label>Pending approvals</h2>
-            <a href="approve_registrations.html" class="btn btn-ghost btn-sm">View all</a>
-          </div>
-          <div class="content-card-body content-card-body-flush">
-            <div class="approval-list" id="pendingApprovalsList">
-              <div class="empty-state">
-                <div class="empty-state-icon" aria-hidden="true"></div>
-                <p class="empty-state-text">No pending approvals</p>
-              </div>
-            </div>
-          </div>
+        <div class="bn-section-body">
+          <div id="chartContainer"></div>
         </div>
-      </div>
+      </section>
 
     </div>
   </main>
@@ -2178,12 +1312,12 @@
     .group-selection-logo-icon svg {
       width: 26px;
       height: 26px;
-      color: var(--bn-dark);
+      color: var(--bn-white);
     }
     
     .group-selection-logo-text {
       font-size: var(--bn-text-xl);
-      font-weight: 800;
+      font-weight: 700;
       color: var(--bn-dark);
     }
     

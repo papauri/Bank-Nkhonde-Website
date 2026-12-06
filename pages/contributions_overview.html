@@ -8,302 +8,28 @@
   <title>Contributions Overview - Bank Nkhonde</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="../styles/design-system.css">
   <link rel="stylesheet" href="../styles/admin-layout.css">
   <link rel="stylesheet" href="../styles/pages.css">
   <link rel="icon" type="image/png" href="../assets/favicon.png">
   <style>
-    /* Contributions Overview Specific Styles */
-    .monthly-breakdown-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-      gap: var(--bn-space-4);
-      margin-bottom: var(--bn-space-6);
-    }
-
-    .breakdown-card {
-      background: var(--bn-white);
-      border: 1px solid var(--bn-gray-lighter);
-      border-radius: var(--bn-radius-lg);
-      padding: var(--bn-space-5);
-    }
-
-    .breakdown-card {
-      box-shadow: var(--bn-shadow-xs);
-    }
-
-    .breakdown-card-header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      margin-bottom: var(--bn-space-4);
-    }
-
-    .breakdown-card-title {
-      font-size: var(--bn-text-sm);
-      font-weight: 600;
-      color: var(--bn-gray-700);
-    }
-
-    .breakdown-card-value {
-      font-size: var(--bn-text-2xl);
-      font-weight: 700;
-      font-variant-numeric: tabular-nums;
-      color: var(--bn-dark);
-      margin-bottom: var(--bn-space-2);
-    }
-
-    .breakdown-card-progress {
-      height: 8px;
-      background: var(--bn-gray-100);
-      border-radius: var(--bn-radius-full);
-      overflow: hidden;
-      margin-top: var(--bn-space-3);
-    }
-
-    .breakdown-card-progress-bar {
-      height: 100%;
-      background: var(--bn-accent);
-      border-radius: var(--bn-radius-full);
-      transition: width var(--bn-transition-base);
-    }
-
-    .contributions-table-wrapper {
-      overflow-x: auto;
-      border-radius: var(--bn-radius-lg);
-      border: 1px solid var(--bn-gray-lighter);
-    }
-
-    .contributions-table {
-      width: 100%;
-      min-width: 800px;
-    }
-
-    @media (max-width: 768px) {
-      .contributions-table {
-        min-width: 0;
-      }
-    }
-
-    .contributions-table table {
-      width: 100%;
-      border-collapse: collapse;
-    }
-
-    .contributions-table thead {
-      background: var(--bn-gray-50);
-    }
-
-    .contributions-table th {
-      padding: var(--bn-space-4);
-      text-align: left;
-      font-size: var(--bn-text-sm);
-      font-weight: 600;
-      color: var(--bn-gray-700);
-      border-bottom: 1px solid var(--bn-gray-lighter);
-    }
-
-    .contributions-table td {
-      padding: var(--bn-space-4);
-      border-bottom: 1px solid var(--bn-gray-lighter);
-      font-size: var(--bn-text-sm);
-    }
-
-    .contributions-table tbody tr {
-      transition: background var(--bn-transition-fast);
-    }
-
-    .contributions-table tbody tr:hover {
-      background: var(--bn-gray-50);
-    }
-
-    .contributions-table tbody tr:last-child td {
-      border-bottom: none;
-    }
-
-    .member-name-cell {
-      font-weight: 600;
-      color: var(--bn-dark);
-    }
-
-    .amount-cell {
-      font-weight: 600;
-      font-family: 'Courier New', monospace;
-    }
-
-    .status-badge {
-      display: inline-flex;
-      align-items: center;
-      padding: var(--bn-space-1) var(--bn-space-3);
-      border-radius: var(--bn-radius-full);
-      font-size: var(--bn-text-xs);
-      font-weight: 600;
-    }
-
-    /* Status badges use the app's semantic tokens so these states match the
-       same states on every other page. */
-    .status-badge.completed {
-      background: var(--bn-success-light);
-      color: var(--bn-success-dark);
-    }
-
-    .status-badge.pending {
-      background: var(--bn-warning-light);
-      color: var(--bn-warning-dark);
-    }
-
-    .status-badge.unpaid {
-      background: var(--bn-danger-light);
-      color: var(--bn-danger-dark);
-    }
-
-    .status-badge.partial {
-      background: var(--bn-info-light);
-      color: var(--bn-info);
-    }
-
-    /* Distinct from .unpaid on purpose — this member is not late, the due
-       date simply has not passed yet. Neutral gray, not red: nothing here is
-       a problem to flag, just money not yet collected. */
-    .status-badge.upcoming {
-      background: var(--bn-gray-100);
-      color: var(--bn-gray-700);
-    }
-
-    /* History Section */
-    .history-timeline {
-      position: relative;
-      padding-left: var(--bn-space-6);
-    }
-
-    .history-timeline::before {
-      content: '';
-      position: absolute;
-      left: 0;
-      top: 0;
-      bottom: 0;
-      width: 2px;
-      background: var(--bn-gray-lighter);
-    }
-
-    .history-item {
-      position: relative;
-      padding-bottom: var(--bn-space-6);
-      padding-left: var(--bn-space-6);
-    }
-
-    .history-item::before {
-      content: '';
-      position: absolute;
-      left: -9px;
-      top: 4px;
-      width: 16px;
-      height: 16px;
-      border-radius: 50%;
-      background: var(--bn-white);
-      border: 3px solid var(--bn-gray-400);
-    }
-
-    .history-item-card {
-      background: var(--bn-white);
-      border: 1px solid var(--bn-gray-lighter);
-      border-radius: var(--bn-radius-lg);
-      padding: var(--bn-space-4);
-      transition: all var(--bn-transition-base);
-    }
-
-    .history-item-card:hover {
-      border-color: var(--bn-gray-400);
-    }
-
-    .history-item-header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      margin-bottom: var(--bn-space-2);
-    }
-
-    .history-item-month {
-      font-size: var(--bn-text-base);
-      font-weight: 700;
-      color: var(--bn-dark);
-    }
-
-    .history-item-date {
-      font-size: var(--bn-text-xs);
-      color: var(--bn-gray);
-    }
-
-    .history-item-stats {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
-      gap: var(--bn-space-3);
-      margin-top: var(--bn-space-3);
-    }
-
-    .history-stat {
-      display: flex;
-      flex-direction: column;
-    }
-
-    .history-stat-label {
-      font-size: var(--bn-text-xs);
-      color: var(--bn-gray);
-      margin-bottom: var(--bn-space-1);
-    }
-
-    .history-stat-value {
-      font-size: var(--bn-text-lg);
-      font-weight: 700;
-      color: var(--bn-dark);
-    }
-
-    /* Compact header select (Monthly Breakdown / History year filter) */
-    .section-select-compact {
-      width: auto;
-      padding: var(--bn-space-2) var(--bn-space-4);
-      font-size: var(--bn-text-sm);
-      min-height: 44px;
-    }
-
-    /* Mobile Responsive */
-    @media (max-width: 768px) {
-      .contributions-table-wrapper {
-        border-radius: var(--bn-radius-md);
-      }
-
-      .contributions-table {
-        font-size: var(--bn-text-xs);
-      }
-
-      .contributions-table th,
-      .contributions-table td {
-        padding: var(--bn-space-2) var(--bn-space-3);
-      }
-
-      /* Two-up from 400px: these month cards were the worst offender for
-         dead space on a phone — one card per screenful of scrolling. Below
-         400px they still need the full measure to stay readable, hence the
-         floor rather than a flat two columns. */
-      .monthly-breakdown-grid {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: var(--bn-space-3);
-      }
-
-      .breakdown-card {
-        padding: var(--bn-space-4) var(--bn-space-3);
-      }
-    }
-
-    @media (max-width: 399px) {
-      .monthly-breakdown-grid {
-        grid-template-columns: 1fr;
-      }
-    }
-      .quick-action-icon svg,
-    .empty-state-icon svg { display: block; margin: 0 auto; }
-    .quick-action-icon { color: var(--bn-gray); filter: none; }
+    /* Contributions overview: figures, one filtered member table, month history. Shared classes come from design-system.css. */
+    .contributions-table-wrapper { border: 1px solid var(--bn-gray-lighter); border-radius: var(--bn-radius-lg); overflow: hidden; }
+    .member-name-cell { font-weight: 600; color: var(--bn-dark); }
+    .status-badge { display: inline-flex; align-items: center; padding: 2px var(--bn-space-3); border-radius: var(--bn-radius-full); font-size: var(--bn-text-xs); font-weight: 600; }
+    .status-badge.completed { background: var(--bn-success-light); color: var(--bn-success-dark); }
+    .status-badge.pending { background: var(--bn-warning-light); color: var(--bn-warning-dark); }
+    .status-badge.unpaid { background: var(--bn-danger-light); color: var(--bn-danger-dark); }
+    .status-badge.partial { background: var(--bn-accent-tint); color: var(--bn-accent-hover); }
+    /* Upcoming: not late, the due date has not passed. Neutral, not red. */
+    .status-badge.upcoming, .status-badge.not_in_cycle { background: var(--bn-gray-100); color: var(--bn-gray-700); }
+    .contrib-filters { display: flex; flex-wrap: wrap; gap: var(--bn-space-2); padding: var(--bn-space-3) var(--bn-space-4); border-bottom: 1px solid var(--bn-gray-lighter); }
+    .history-table-wrap { overflow: hidden; }
+    .contrib-head-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--bn-space-3); margin-bottom: var(--bn-space-4); }
+    .contrib-head-bar .group-select { flex: 1 1 260px; max-width: 420px; }
+    .section-select-compact { width: auto; min-height: 40px; }
+    @media (max-width: 480px) { .contrib-head-bar .group-select { max-width: none; } .section-select-compact { width: 100%; } }
   </style>
 </head>
 <body data-nav-variant="admin" data-nav-active-page="contributions" data-nav-page-title="Contributions">
@@ -318,82 +44,68 @@
         </div>
       </div>
 
-      <div class="page-content-toolbar">
-        <button class="page-back-btn" aria-label="Go back">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <path d="M19 12H5M12 19l-7-7 7-7"/>
-          </svg>
-        </button>
-        <button id="refreshBtn" class="btn btn-secondary" type="button" aria-label="Refresh contributions data">
-          Refresh
-        </button>
-      </div>
-
-      <div class="page-group-selector">
-        <select id="groupSelector">
+      <div class="contrib-head-bar">
+        <select id="groupSelector" class="form-select group-select" aria-label="Group">
           <option value="">Select a group...</option>
         </select>
+        <span class="bn-toolbar-spacer"></span>
+        <button id="refreshBtn" class="btn btn-secondary btn-sm" type="button" aria-label="Refresh contributions data">Refresh</button>
       </div>
 
-      <div class="page-stats">
-        <div class="page-stat">
-          <div class="page-stat-value success" id="totalContributed">MWK 0</div>
-          <div class="page-stat-label">Collected</div>
-        </div>
-        <div class="page-stat">
-          <div class="page-stat-value info" id="thisMonth">MWK 0</div>
-          <div class="page-stat-label">Expected</div>
-        </div>
-        <div class="page-stat">
-          <div class="page-stat-value warning" id="pendingAmount">MWK 0</div>
-          <div class="page-stat-label">Outstanding</div>
-        </div>
-        <div class="page-stat">
-          <div class="page-stat-value" id="memberCount">0</div>
-          <div class="page-stat-label">Members paid</div>
-        </div>
+      <div class="bn-stat-grid">
+        <a class="bn-stat-link" href="?tab=paid#contribList" data-contrib-tab="paid">
+          <span class="bn-stat-label" data-info-label>Collected</span>
+          <span class="bn-stat-value is-success" id="totalContributed">MWK 0</span>
+        </a>
+        <a class="bn-stat-link" href="?tab=all#contribList" data-contrib-tab="all">
+          <span class="bn-stat-label" data-info-label>Expected</span>
+          <span class="bn-stat-value" id="thisMonth">MWK 0</span>
+        </a>
+        <a class="bn-stat-link" href="?tab=owing#contribList" data-contrib-tab="owing">
+          <span class="bn-stat-label" data-info-label>Outstanding</span>
+          <span class="bn-stat-value is-warning" id="pendingAmount">MWK 0</span>
+        </a>
+        <a class="bn-stat-link" href="?tab=paid#contribList" data-contrib-tab="paid">
+          <span class="bn-stat-label" data-info-label>Members paid</span>
+          <span class="bn-stat-value" id="memberCount">0</span>
+        </a>
       </div>
 
-    <!-- Monthly Breakdown -->
-    <section class="content-section">
-      <div class="content-section-header">
-        <h2 class="content-section-title">Monthly breakdown</h2>
-        <select class="form-select section-select-compact" id="monthSelector">
-          <option value="">Select Month...</option>
-        </select>
-      </div>
-      <div class="content-section-body">
-        <!-- Breakdown Cards -->
-        <div class="monthly-breakdown-grid" id="breakdownCards">
-          <!-- Cards will be populated by JavaScript -->
+    <!-- Month view: rows behind the figures above -->
+    <section class="bn-section" id="contribList">
+      <div class="bn-section-head">
+        <h2 class="bn-section-title">Members, month by month</h2>
+        <div class="bn-section-actions">
+          <select class="form-select section-select-compact" id="monthSelector" aria-label="Month">
+            <option value="">Select Month...</option>
+          </select>
         </div>
-
-        <!-- Contributions Table -->
-        <div class="contributions-table-wrapper">
+      </div>
+      <div class="contrib-filters" id="contribFilters" role="group" aria-label="Show members"></div>
+      <div class="bn-section-body is-flush">
+        <div class="contributions-table-wrapper" style="border:0;border-radius:0;">
           <div class="contributions-table" id="contributionsList">
-            <div class="empty-state">
-              <div class="empty-state-icon" aria-hidden="true"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg></div>
-              <p class="empty-state-text">Select a group and month to view contributions</p>
+            <div class="bn-empty">
+              <p class="bn-empty-text">Select a group and month to view contributions</p>
             </div>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- Contribution History -->
-    <section class="content-section">
-      <div class="content-section-header">
-        <h2 class="content-section-title">Contribution history</h2>
-        <select class="form-select section-select-compact" id="historyYearSelector">
-          <option value="">All Years</option>
-        </select>
+    <!-- Contribution History: one row per month, click opens that month above -->
+    <section class="bn-section">
+      <div class="bn-section-head">
+        <h2 class="bn-section-title">Contribution history</h2>
+        <div class="bn-section-actions">
+          <select class="form-select section-select-compact" id="historyYearSelector" aria-label="Year">
+            <option value="">All Years</option>
+          </select>
+        </div>
       </div>
-      <div class="content-section-body">
-        <div class="history-timeline" id="contributionHistory">
-          <div class="empty-state">
-            <div class="empty-state-icon" aria-hidden="true"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="16" y2="17"/></svg></div>
-            <p class="empty-state-text">No contribution history available</p>
-          </div>
+      <div class="bn-section-body is-flush history-table-wrap" id="contributionHistory">
+        <div class="bn-empty">
+          <p class="bn-empty-text">No contribution history available</p>
         </div>
       </div>
     </section>
@@ -403,6 +115,6 @@
 
 
   <script type="module" src="../scripts/page-bootstrap.js?v=20261204"></script>
-  <script type="module" src="../scripts/contributions_overview_sql.js?v=20261207"></script>
+  <script type="module" src="../scripts/contributions_overview_sql.js?v=20261208"></script>
 </body>
 </html>

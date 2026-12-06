@@ -42,6 +42,7 @@ import {apiGet, requireSession, listMyGroups, ApiError, redirectToLogin} from ".
 import { formatCurrency } from "./utils_financial.js";
 import { isOutOfCycleMonth } from "./obligation_months.js";
 import { attachCardInfo, infoContent, pageStatInfo } from "./card_info.js";
+import { getParam, setParam, bindCardLinks, renderChips, makeRowClickable, scrollToEl } from "./bn_list_ui.js";
 
 const CONTRIBUTION_ADMIN_ROLES = ["admin", "senior_admin", "treasurer"];
 const MONTH_NAMES = [
@@ -57,13 +58,29 @@ let groupRules = null;
 let obligationsByUid = new Map();
 /** Raw payments.list rows for the year picked in the history selector. */
 let historyPayments = [];
+/** The selected month's member rows, and which slice of them the table shows (?tab=). */
+let monthRows = [];
+const CONTRIB_TABS = ["all", "paid", "pending", "owing"];
+let contribTab = CONTRIB_TABS.includes(getParam("tab")) ? getParam("tab") : "all";
+
+/** Which rows a tab shows. Paid = paid in full or part (the same rows the "Members paid" figure counts). */
+function rowsForTab(rows, tab) {
+  if (tab === "paid") return rows.filter((r) => r.status === "completed" || r.status === "partial");
+  if (tab === "pending") return rows.filter((r) => r.status === "pending");
+  if (tab === "owing") return rows.filter((r) => r.arrears > 0);
+  return rows;
+}
+
+function selectContribTab(tab) {
+  contribTab = CONTRIB_TABS.includes(tab) ? tab : "all";
+  renderContributionsList(monthRows);
+}
 
 const groupSelector = () => document.getElementById("groupSelector");
 const monthSelector = () => document.getElementById("monthSelector");
 const historyYearSelector = () => document.getElementById("historyYearSelector");
 const contributionsList = () => document.getElementById("contributionsList");
 const contributionHistory = () => document.getElementById("contributionHistory");
-const breakdownCards = () => document.getElementById("breakdownCards");
 const spinner = () => document.getElementById("spinner");
 
 /**
@@ -74,10 +91,8 @@ const spinner = () => document.getElementById("spinner");
  * @return {Promise<void>}
  */
 export async function init() {
-  const backButton = document.querySelector(".page-back-btn");
-  backButton?.addEventListener("click", () => {
-    window.location.href = "admin_dashboard.html";
-  });
+  // Figure cards jump to the matching slice of the member table below.
+  bindCardLinks(".bn-stat-link[data-contrib-tab]", "contrib-tab", selectContribTab, () => document.getElementById("contribList"));
 
   document.getElementById("refreshBtn")?.addEventListener("click", async () => {
     if (currentGroupId && monthSelector()?.value) {
@@ -94,7 +109,6 @@ export async function init() {
 
   monthSelector()?.addEventListener("change", async () => {
     await loadCurrentMonthView();
-    document.getElementById("breakdownCards")?.scrollIntoView({ behavior: "smooth", block: "start" });
   });
 
   // The year now drives BOTH sections: relabel the months for that year, refresh
@@ -102,7 +116,6 @@ export async function init() {
   historyYearSelector()?.addEventListener("change", async () => {
     populateMonthSelector();
     await Promise.all([loadCurrentMonthView(), loadHistory()]);
-    document.getElementById("contributionHistory")?.scrollIntoView({ behavior: "smooth", block: "start" });
   });
 
   populateMonthSelector();
@@ -255,6 +268,7 @@ async function loadRules() {
 async function loadCurrentMonthView() {
   if (!currentGroupId || members.length === 0) {
     renderBreakdownCards(null);
+    monthRows = [];
     renderContributionsList([]);
     return;
   }
@@ -283,6 +297,7 @@ async function loadCurrentMonthView() {
     const selectedMonth = monthSelector()?.value || MONTH_NAMES[new Date().getMonth()];
     const rows = buildMonthRows(selectedMonth);
     renderBreakdownCards(summarize(rows));
+    monthRows = rows;
     renderContributionsList(rows);
   } catch (error) {
     handleApiError(error, "Failed to load contribution obligations");
@@ -364,10 +379,6 @@ function summarize(rows) {
 }
 
 function renderBreakdownCards(stats) {
-  const container = breakdownCards();
-  if (!container) return;
-  container.textContent = "";
-
   const s = stats || {expectedTotal: 0, collected: 0, outstanding: 0, paidCount: 0, totalMembers: 0};
 
   setText("totalContributed", formatCurrency(s.collected));
@@ -383,41 +394,10 @@ function renderBreakdownCards(stats) {
     ["memberCount", "Members paid", "How many members have paid this month's contribution in full, out of all members in the group.", [["Members paid", `${s.paidCount} of ${s.totalMembers}`]]],
   ];
   tileInfo.forEach(([id, title, description, rows]) => {
-    const tile = document.getElementById(id)?.closest(".page-stat");
+    const tile = document.getElementById(id)?.closest(".page-stat, .bn-stat-link");
     if (tile) pageStatInfo(tile, { title, description: `${description} Month: ${period}.`, rows });
   });
 
-  container.append(
-    statCard("Expected", formatCurrency(s.expectedTotal)),
-    statCard("Collected", formatCurrency(s.collected)),
-    /* "(incl. penalties)" was never true — `outstanding` sums row.arrears
-       only; penaltyAccrued is never added to it. Same false claim as the
-       analytics.html arrears card had, found while fixing that one. */
-    statCard("Outstanding this month", formatCurrency(s.outstanding)),
-    statCard("Members paid", `${s.paidCount} of ${s.totalMembers}`),
-  );
-}
-
-const BREAKDOWN_HELP = {
-  "Expected": "What the group's rules ask all members to pay for the month selected above.",
-  "Collected": "Money paid toward that month: approved or completed payments only.",
-  "Outstanding this month": "What is still unpaid for that month, summed from each member's own balance. Penalties are not included.",
-  "Members paid": "Members whose contribution for that month is paid, out of all members in the group.",
-};
-
-function statCard(label, value) {
-  const card = el("div", "breakdown-card");
-  const header = el("div", "breakdown-card-header");
-  const title = el("span", "breakdown-card-title");
-  title.textContent = label;
-  title.setAttribute("data-info-label", "");
-  header.appendChild(title);
-  const valueEl = el("div", "breakdown-card-value");
-  valueEl.textContent = value;
-  card.append(header, valueEl);
-  const help = BREAKDOWN_HELP[label];
-  if (help) attachCardInfo(card, { label: `About ${label}`, content: infoContent({ title: label, description: help }) });
-  return card;
 }
 
 const COLUMN_HELP = {
@@ -432,13 +412,21 @@ const STATUS_LABELS = {
   unpaid: "Unpaid", upcoming: "Upcoming", not_in_cycle: "Not in cycle",
 };
 
-function renderContributionsList(rows) {
+function renderContributionsList(allRows) {
   const container = contributionsList();
   if (!container) return;
   container.textContent = "";
 
+  renderChips(document.getElementById("contribFilters"), [
+    {key: "all", label: "All members", count: allRows.length},
+    {key: "paid", label: "Paid", count: rowsForTab(allRows, "paid").length},
+    {key: "pending", label: "Pending approval", count: rowsForTab(allRows, "pending").length},
+    {key: "owing", label: "Still owing", count: rowsForTab(allRows, "owing").length},
+  ], contribTab, (key) => { selectContribTab(key); setParam("tab", key); });
+
+  const rows = rowsForTab(allRows, contribTab);
   if (rows.length === 0) {
-    container.appendChild(emptyState("", "No contribution data available"));
+    container.appendChild(emptyState("", allRows.length === 0 ? "No contribution data available" : "No members in this view for the selected month"));
     return;
   }
 
@@ -595,38 +583,44 @@ function renderHistory() {
     return;
   }
 
-  rows.forEach((row) => container.appendChild(historyItem(row)));
+  const table = el("table", "table table-responsive");
+  const thead = el("thead");
+  const hr = el("tr");
+  [["Month", ""], ["Collected", "cell-right"], ["Members paid", "cell-right"]].forEach(([label, cls]) => {
+    const th = el("th", cls);
+    th.textContent = label;
+    hr.appendChild(th);
+  });
+  thead.appendChild(hr);
+  table.appendChild(thead);
+  const tbody = el("tbody");
+  rows.forEach((row) => tbody.appendChild(historyRow(row)));
+  table.appendChild(tbody);
+  container.appendChild(table);
 }
 
-function historyItem(row) {
-  const wrap = el("div", "history-item");
-  const card = el("div", "history-item-card");
-
-  const header = el("div", "history-item-header");
-  const monthEl = el("div", "history-item-month");
-  monthEl.textContent = row.month;
-  header.appendChild(monthEl);
-  card.appendChild(header);
-
-  const stats = el("div", "history-item-stats");
-  stats.append(
-    historyStat("Collected", formatCurrency(row.collected)),
-    historyStat("Members Paid", String(row.paidCount)),
-  );
-  card.appendChild(stats);
-
-  wrap.appendChild(card);
-  return wrap;
-}
-
-function historyStat(label, value) {
-  const wrap = el("div", "history-stat");
-  const labelEl = el("div", "history-stat-label");
-  labelEl.textContent = label;
-  const valueEl = el("div", "history-stat-value");
-  valueEl.textContent = value;
-  wrap.append(labelEl, valueEl);
-  return wrap;
+/** One month of settled history. Clicking it opens that month in the member table above. */
+function historyRow(row) {
+  const tr = el("tr");
+  const m = el("td", "cell-name");
+  m.dataset.label = "Month";
+  m.textContent = row.month;
+  const c = el("td", "cell-right cell-nowrap");
+  c.dataset.label = "Collected";
+  c.textContent = formatCurrency(row.collected);
+  const n = el("td", "cell-right");
+  n.dataset.label = "Members paid";
+  n.textContent = String(row.paidCount);
+  tr.append(m, c, n);
+  const sel = monthSelector();
+  if (sel && Array.from(sel.options).some((o) => o.value === row.month)) {
+    makeRowClickable(tr, `Open ${row.month} in the member table`, async () => {
+      sel.value = row.month;
+      await loadCurrentMonthView();
+      scrollToEl(document.getElementById("contribList"));
+    });
+  }
+  return tr;
 }
 
 // ── Helpers ─────────────────────────────────────────────────────────────────

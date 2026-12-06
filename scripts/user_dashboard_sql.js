@@ -55,67 +55,12 @@ let sessionTimer = null;
 // Payment Calendar state: the month currently in view, and the last-built
 // event map (date-key -> array of event descriptors) so prev/next re-render
 // without re-fetching.
-let calendarViewMonth = null;
-let calendarEventsMap = new Map();
-let selectedCalendarDayKey = null;
 
 export async function init() {
   wireStaticHandlers();
-  setupQuickActionsRelocation();
   loadUserDashboardEntry();
 }
 
-/**
- * Move the hero's Quick Actions block into the sidebar drawer on mobile, and
- * back into the hero on desktop.
- *
- * The block is MOVED, never cloned: every button in it is wired by id
- * (#requestLoanBtn, #uploadPaymentBtn, ...), so a copy would duplicate those
- * ids and only one of each pair would keep working. appendChild relocates the
- * live nodes with their listeners intact.
- *
- * Why: on a phone the hero was carrying a greeting, a period select, six stat
- * tiles AND nine action buttons, which pushed the actual dashboard cards far
- * below the fold. The drawer is empty space that only exists on mobile, so the
- * actions live there and the hero stays a summary.
- *
- * The slot (#sidebarQuickActions) is created by nav_sql.js, which may not have
- * injected the sidebar yet when this runs — hence the observer.
- */
-function setupQuickActionsRelocation() {
-  const mq = window.matchMedia("(max-width: 1024px)");
-
-  const place = () => {
-    const block = document.querySelector(".hero-quick-actions");
-    if (!block) return;
-    /* The DRAWER now builds its own canonical quick actions (nav_sql.js
-       USER_QUICK_ACTIONS) so every member page has them, not just this one.
-       Donating the hero block into the same slot as well would show two sets
-       stacked. On mobile the hero block is therefore HIDDEN rather than moved;
-       on desktop it returns to the hero where it has always lived. */
-    if (mq.matches) {
-      block.hidden = true;
-      return;
-    }
-    block.hidden = false;
-    const target = document.querySelector(".hero-container");
-    if (target && block.parentElement !== target) target.appendChild(block);
-  };
-
-  place();
-  mq.addEventListener("change", place);
-
-  if (!document.getElementById("sidebarQuickActions")) {
-    const observer = new MutationObserver(() => {
-      if (!document.getElementById("sidebarQuickActions")) return;
-      observer.disconnect();
-      place();
-    });
-    observer.observe(document.body, {childList: true, subtree: true});
-    // Give up rather than observing the whole document for the page's life.
-    setTimeout(() => observer.disconnect(), 5000);
-  }
-}
 if (!window.__bnSpa) {
   document.addEventListener("DOMContentLoaded", () => { init(); });
 }
@@ -481,13 +426,10 @@ async function loadDashboard(groupId) {
   renderGroupLending(transparency);
   renderFinancialOverview(obligationRows, paymentRows, loanRows, paymentsSummary);
   renderGroupMembers(memberRows);
-  renderNextMonthlyPayment(obligationRows);
   renderPaymentSplit(obligationRows);  // overdue + upcoming, split
   renderActiveLoans(loanRows, loansSummary);
   renderBorrowingPower(groupId);
   renderWhatIOwe(obligationRows, obligationsSummary);
-  renderMyStanding(obligationRows, loanRows, loansSummary, obligationsSummary);
-  await renderPaymentCalendar(obligationRows, loanRows);
 
   // Kept so the arrears / all-payments modals can render without re-fetching.
   // The summaries travel with the rows: every modal footer below is a SERVER
@@ -597,6 +539,20 @@ function warnFetchFailure() {
 }
 
 /**
+ * A figure card is a link only while rows stand behind the figure; with none it is a plain card.
+ * @param {string} id card element id
+ * @param {?string} href destination, or null for a plain card
+ */
+function setStatLink(id, href) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  el.classList.toggle("bn-stat-link", !!href);
+  el.classList.toggle("bn-stat", !href);
+  if (href) el.setAttribute("href", href);
+  else el.removeAttribute("href");
+}
+
+/**
  * Financial overview cards: total contributed (verified), pending, arrears
  * (arrears + live penalties), and the active-loans count.
  * @param {Object} ob obligations payload
@@ -611,6 +567,9 @@ function renderFinancialOverview(ob, payments, loans, paymentsSummary) {
   // client-side seed/months/serviceFee accumulation loops are redundant.
   const summary = (ob && ob.summary) || {};
   setText("totalContributed", formatCurrency(summary.contributed));
+  // Contributed opens my statement, contributions only (user_analytics.html honours ?view=).
+  setStatLink("totalContributedStat", toMinor(summary.contributed) > 0
+    ? "user_analytics.html?view=contributions#statement" : null);
 
   // Populate "i" popover with the type breakdown so the member can see HOW
   // their contributions split across seed money, monthly dues and service fees.
@@ -685,7 +644,7 @@ function renderFinancialOverview(ob, payments, loans, paymentsSummary) {
     if (detail) {
       const pMinor = toMinor(paymentsSummary.pending);
       detail.textContent = pMinor > 0
-        ? `Waiting for admin to verify ${formatCurrency(fromMinor(pMinor))} — tap to see details`
+        ? `Waiting for admin to verify ${formatCurrency(fromMinor(pMinor))}`
         : "Nothing waiting — every payment is verified";
     }
   }
@@ -696,6 +655,8 @@ function renderFinancialOverview(ob, payments, loans, paymentsSummary) {
   setText("totalArrears", formatCurrency(summary.totalOwed));
   // Red figure only when something is owed (CSS: #totalArrearsStat.is-owed).
   document.getElementById("totalArrearsStat")?.classList.toggle("is-owed", toMinor(summary.totalOwed) > 0);
+  // Total arrears opens the What I owe list on this page.
+  setStatLink("totalArrearsStat", toMinor(summary.totalOwed) > 0 ? "#whatIOweCard" : null);
   renderArrearsPopover(summary);
 
   // Plain‑language breakdown under the tile: split arrears from penalties.
@@ -726,8 +687,8 @@ function renderFinancialOverview(ob, payments, loans, paymentsSummary) {
         const what = first.month === first.type ? first.type : `${first.month} ${first.type.toLowerCase()}`;
         const lateBit = late && late > 0 ? ` · ${late} ${late === 1 ? "day" : "days"} late` : "";
         detail.textContent = items.length === 1
-          ? `${what}${lateBit} — tap for detail`
-          : `${what}${lateBit}, +${items.length - 1} more — tap for detail`;
+          ? `${what}${lateBit}`
+          : `${what}${lateBit}, +${items.length - 1} more`;
       } else if (toMinor(summary.penaltyAccrued) > 0) {
         detail.textContent = `${formatCurrency(summary.arrears)} to pay + ${formatCurrency(summary.penaltyAccrued)} in late penalties`;
       } else {
@@ -746,7 +707,6 @@ function renderFinancialOverview(ob, payments, loans, paymentsSummary) {
     activeEl.appendChild(count);
   }
 
-  renderContributionChart(ob);
 }
 
 /**
@@ -798,6 +758,39 @@ function renderPendingPopover(payments) {
 }
 
 /**
+ * Waiting for approval: the payments I sent in for the month shown that no admin has approved
+ * yet. The section is hidden when there are none, and the Awaiting approval card then stops
+ * being a link. Rows have no detail view, so they are not clickable.
+ * @param {Array<Object>} rows payment rows (pending, in the selected period)
+ */
+function renderPendingList(rows) {
+  const card = document.getElementById("pendingPaymentsCard");
+  const body = document.getElementById("pendingPaymentsBody");
+  setStatLink("pendingPaymentsStat", rows.length ? "#pendingPaymentsCard" : null);
+  if (!card || !body) return;
+  body.replaceChildren();
+  card.hidden = rows.length === 0;
+  for (const p of rows) {
+    const type = PAYMENT_TYPE_LABELS[p.paymentType] || String(p.paymentType);
+    const item = document.createElement("div");
+    item.className = "payment-item is-static";
+    const info = document.createElement("div");
+    info.className = "payment-info";
+    const title = document.createElement("h4");
+    title.textContent = p.month ? `${type} - ${p.month}` : type;
+    const sub = document.createElement("p");
+    const when = p.paidAt ? parseServerDate(p.paidAt) : null;
+    sub.textContent = when ? `Sent ${formatDate(when)}. Not counted until an admin approves it.` : "Not counted until an admin approves it.";
+    info.append(title, sub);
+    const amt = document.createElement("div");
+    amt.className = "payment-amount-value";
+    amt.textContent = formatCurrency(p.amountPaid);
+    item.append(info, amt);
+    body.appendChild(item);
+  }
+}
+
+/**
  * Re-scope the Contributed and Pending hero-stat tiles to the
  * #dashboardMonthFilter selection, re-aggregating the already-cached
  * window.__dashboardData.payments array client-side — no re-fetch, no
@@ -836,6 +829,7 @@ function applyDashboardMonthFilter() {
 
   setText("totalContributed", formatCurrency(fromMinor(contributedMinor)));
   setText("pendingPayments", formatCurrency(fromMinor(pendingMinor)));
+  renderPendingList(data.payments.filter((row) => inScope(row) && String(row.approvalStatus) === "pending"));
 
   const scopeLabel = scope === "all" ? String(currentYear) : scope.slice(0, 3);
   setText("totalContributedLabel", `Contributed (${scopeLabel})`);
@@ -917,161 +911,6 @@ function renderArrearsPopover(summary) {
 }
 
 /**
- * "Contributions: Paid vs Outstanding" donut, built entirely with
- * createElementNS/createElement + textContent (no innerHTML, matching this
- * file's convention). Reads the same server-computed summary used above —
- * no extra API call.
- * @param {Object} ob
- */
-function renderContributionChart(ob) {
-  const container = document.getElementById("contributionChart");
-  if (!container) return;
-  container.replaceChildren();
-
-  const summary = (ob && ob.summary) || {};
-  const paidMinor = toMinor(summary.contributed);
-  // outstanding = arrears + accrued penalties, read from the server total
-  // (summary.totalOwed, cycle 123) instead of summing two money fields client-side.
-  const outstandingMinor = toMinor(summary.totalOwed);
-  const totalMinor = paidMinor + outstandingMinor;
-
-  if (totalMinor <= 0) {
-    container.appendChild(buildEmptyState("📊", "No contribution data yet"));
-    return;
-  }
-
-  const pctPaid = Math.round((paidMinor / totalMinor) * 100);
-
-  const centerX = 120;
-  const centerY = 120;
-  const radius = 80;
-  const strokeWidth = 32;
-  const circumference = 2 * Math.PI * radius;
-  const SVG_NS = "http://www.w3.org/2000/svg";
-
-  const wrapper = document.createElement("div");
-  wrapper.style.position = "relative";
-  wrapper.style.width = "100%";
-  wrapper.style.maxWidth = "240px";
-  wrapper.style.margin = "0 auto";
-
-  const svg = document.createElementNS(SVG_NS, "svg");
-  svg.setAttribute("class", "pie-chart-svg");
-  svg.setAttribute("viewBox", "0 0 240 240");
-  svg.style.width = "100%";
-  svg.style.height = "auto";
-
-  const group = document.createElementNS(SVG_NS, "g");
-  group.setAttribute("transform", `rotate(-90 ${centerX} ${centerY})`);
-
-  const track = document.createElementNS(SVG_NS, "circle");
-  track.setAttribute("cx", String(centerX));
-  track.setAttribute("cy", String(centerY));
-  track.setAttribute("r", String(radius));
-  track.setAttribute("fill", "none");
-  track.setAttribute("stroke", "var(--bn-gray-100)");
-  track.setAttribute("stroke-width", String(strokeWidth));
-  group.appendChild(track);
-
-  const segments = [
-    { value: paidMinor, color: "var(--bn-success)", label: "Paid" },
-    { value: outstandingMinor, color: "var(--bn-danger)", label: "Outstanding" },
-  ].filter((s) => s.value > 0);
-
-  let cumulativeLength = 0;
-  segments.forEach((segment) => {
-    const percentage = (segment.value / totalMinor) * 100;
-    const arcLength = (percentage / 100) * circumference;
-    const dashOffset = -cumulativeLength;
-    cumulativeLength += arcLength;
-
-    const seg = document.createElementNS(SVG_NS, "circle");
-    seg.setAttribute("class", "pie-chart-segment");
-    seg.setAttribute("cx", String(centerX));
-    seg.setAttribute("cy", String(centerY));
-    seg.setAttribute("r", String(radius));
-    seg.setAttribute("fill", "none");
-    seg.setAttribute("stroke", segment.color);
-    seg.setAttribute("stroke-width", String(strokeWidth));
-    seg.setAttribute("stroke-dasharray", `${arcLength} ${circumference - arcLength}`);
-    seg.setAttribute("stroke-dashoffset", String(dashOffset));
-    seg.setAttribute("stroke-linecap", "butt");
-    group.appendChild(seg);
-  });
-
-  svg.appendChild(group);
-  wrapper.appendChild(svg);
-
-  const center = document.createElement("div");
-  center.style.position = "absolute";
-  center.style.top = "50%";
-  center.style.left = "50%";
-  center.style.transform = "translate(-50%, -50%)";
-  center.style.textAlign = "center";
-
-  const bigNumber = document.createElement("div");
-  bigNumber.style.fontWeight = "700";
-  bigNumber.style.fontSize = "var(--bn-text-2xl, 1.5rem)";
-  bigNumber.textContent = `${pctPaid}%`;
-
-  const subLabel = document.createElement("div");
-  subLabel.style.fontSize = "var(--bn-text-sm)";
-  subLabel.style.color = "var(--bn-gray-700)";
-  subLabel.textContent = "Paid";
-
-  center.appendChild(bigNumber);
-  center.appendChild(subLabel);
-  wrapper.appendChild(center);
-
-  container.appendChild(wrapper);
-
-  // Legend
-  const legend = document.createElement("div");
-  legend.style.marginTop = "var(--bn-space-4)";
-
-  const legendRows = [
-    { color: "var(--bn-success)", label: "Paid", minor: paidMinor },
-    { color: "var(--bn-danger)", label: "Outstanding", minor: outstandingMinor },
-  ];
-
-  legendRows.forEach((row) => {
-    const rowEl = document.createElement("div");
-    rowEl.style.display = "flex";
-    rowEl.style.alignItems = "center";
-    rowEl.style.justifyContent = "space-between";
-    rowEl.style.padding = "var(--bn-space-1) 0";
-
-    const left = document.createElement("span");
-    left.style.display = "flex";
-    left.style.alignItems = "center";
-    left.style.gap = "var(--bn-space-2)";
-
-    const dot = document.createElement("span");
-    dot.style.display = "inline-block";
-    dot.style.width = "10px";
-    dot.style.height = "10px";
-    dot.style.borderRadius = "50%";
-    dot.style.background = row.color;
-
-    const labelText = document.createElement("span");
-    labelText.textContent = row.label;
-
-    left.appendChild(dot);
-    left.appendChild(labelText);
-
-    const amount = document.createElement("span");
-    amount.style.fontWeight = "600";
-    amount.textContent = formatCurrency(fromMinor(row.minor));
-
-    rowEl.appendChild(left);
-    rowEl.appendChild(amount);
-    legend.appendChild(rowEl);
-  });
-
-  container.appendChild(legend);
-}
-
-/**
  * J13 — "What I Owe": a complete, per-obligation breakdown of everything the
  * member still owes, with a Pay button on every row. Seed money is always
  * listed FIRST (it is the entry obligation that capitalises the group), then
@@ -1127,29 +966,65 @@ function renderWhatIOwe(ob, summary) {
     });
   }
 
+  body.replaceChildren();
+
+  // Summary total: the server's own totalOwed (arrears + penalties).
+  if (totalEl) {
+    totalEl.textContent = formatCurrency(summary.totalOwed || "0.00");
+    totalEl.hidden = !rows.length;
+  }
+  const breakdownBtn = document.getElementById("owedBreakdownBtn");
+  if (breakdownBtn) breakdownBtn.hidden = !rows.length;
+
   if (!rows.length) {
-    card.hidden = true;
+    // The page's main list keeps an empty state with one action.
+    const empty = document.createElement("div");
+    empty.className = "bn-empty";
+    const text = document.createElement("p");
+    text.className = "bn-empty-text";
+    text.textContent = "You owe nothing right now. Everything due so far is paid.";
+    const link = document.createElement("a");
+    link.className = "btn btn-secondary";
+    link.href = "user_analytics.html?view=contributions#statement";
+    link.textContent = "See your payments";
+    empty.append(text, link);
+    body.appendChild(empty);
     return;
   }
 
-  card.hidden = false;
-  body.replaceChildren();
-
-  // Summary total — the server's own totalOwed (arrears + penalties).
-  if (totalEl) totalEl.textContent = formatCurrency(summary.totalOwed || "0.00");
-
   for (const row of rows) {
     const item = document.createElement("div");
-    item.className = "payment-item";
+    item.className = "payment-item is-clickable";
+    const openPay = () =>
+      openPaymentModal({
+        paymentType: row.type,
+        month: row.month || undefined,
+        amount: cleanAmount(row.amountStr),
+      });
+    // The whole row opens the payment form (mouse); the Pay button is the keyboard route.
+    item.addEventListener("click", (e) => {
+      if (e.target.closest("button")) return;
+      openPay();
+    });
 
     const info = document.createElement("div");
     info.className = "payment-info";
 
     const title = document.createElement("h4");
-    title.textContent = row.label;
-    info.appendChild(title);
+    const titleText = document.createElement("span");
+    titleText.textContent = row.label;
+    title.appendChild(titleText);
 
     const due = parseServerDate(row.dueDate);
+    // Overdue chip: the date has passed and the server counted the row as owed.
+    if (due && due < startOfToday()) {
+      const chip = document.createElement("span");
+      chip.className = "bn-chip bn-chip-danger";
+      chip.textContent = "Overdue";
+      title.appendChild(chip);
+    }
+    info.appendChild(title);
+
     const dueText = document.createElement("p");
     dueText.textContent = due ? `Due ${formatDate(due)}` : "Due now";
     info.appendChild(dueText);
@@ -1171,172 +1046,15 @@ function renderWhatIOwe(ob, summary) {
 
     const payBtn = document.createElement("button");
     payBtn.type = "button";
-    payBtn.className = "btn btn-accent btn-sm";
+    payBtn.className = "btn btn-primary btn-sm";
     payBtn.textContent = "Pay";
-    payBtn.addEventListener("click", () =>
-      openPaymentModal({
-        paymentType: row.type,
-        month: row.month || undefined,
-        amount: cleanAmount(row.amountStr),
-      }),
-    );
+    payBtn.addEventListener("click", openPay);
     amountWrap.appendChild(payBtn);
 
     item.appendChild(info);
     item.appendChild(amountWrap);
     body.appendChild(item);
   }
-}
-
-/**
- * J13 — "My Standing": a quick summary of the member's financial position.
- * Shows eligibility, active loans, contribution history, and next payment.
- * All figures are server strings rendered as-is.
- *
- * @param {Object} ob payments.obligations response
- * @param {Array<Object>} loans loans.list rows
- * @param {Object} loansSummary loans.list summary
- * @param {Object} obligationsSummary ob.summary
- */
-function renderMyStanding(ob, loans, loansSummary, obligationsSummary) {
-  const card = document.getElementById("myStandingCard");
-  const body = document.getElementById("myStandingBody");
-  if (!card || !body) return;
-
-  card.hidden = false;
-  body.replaceChildren();
-
-  const active = loans.filter((l) => isActiveLoan(l.status));
-  const summary = obligationsSummary || {};
-
-  /* Eligibility badge: the loans.eligibility answer (the same
-     loan_eligibility_check request_loan enforces), NOT ob.standing.eligibleForLoan.
-     That stored flag is strict seed-paid AND contributions-current, and no
-     server gate reads it, so it said "Not eligible" next to a Borrowing power
-     card the real gate had cleared. Filled in by renderStandingEligibility()
-     once renderBorrowingPower() has the answer. */
-  renderStandingEligibility();
-
-  /* Overdue and not-yet-due are shown SEPARATELY, matching the arrears modal.
-     A single "Arrears" line here meant the same word named a different figure
-     depending on which surface you read. Both are server strings. */
-  const rows = [
-    ["Total outstanding", formatCurrency(summary.totalOwed || "0.00")],
-    ["Overdue now", formatCurrency(summary.overdue || "0.00")],
-  ];
-  if (Number(summary.notYetDue || 0) > 0) {
-    rows.push(["Not yet due", formatCurrency(summary.notYetDue)]);
-  }
-  rows.push(
-    ["Late penalties", formatCurrency(summary.penaltyAccrued || "0.00")],
-    ["Active loans", String(active.length)],
-    // activeOwedIncomplete: a loan's all-in figure is unknown (set-up fault),
-    // so the stored balance is shown rather than a partial all-in total.
-    ["Loan balance", formatCurrency((loansSummary.activeOwedIncomplete ? null : loansSummary.activeOwed)
-      || loansSummary.activeBalance || "0.00")],
-  );
-
-  for (const [label, value] of rows) {
-    const row = document.createElement("div");
-    row.className = "payment-due-row";
-    const l = document.createElement("span");
-    l.textContent = label;
-    const v = document.createElement("span");
-    v.textContent = value;
-    row.append(l, v);
-    body.appendChild(row);
-    if (STANDING_ROW_DRILLDOWNS[label]) makeStandingRowDrillable(row, STANDING_ROW_DRILLDOWNS[label]);
-  }
-
-  // Next payment
-  const next = upcomingObligationItems(ob, 60).find((i) => i.due >= startOfToday());
-  if (next) {
-    const row = document.createElement("div");
-    row.className = "payment-due-row";
-    const l = document.createElement("span");
-    l.textContent = "Next payment";
-    const v = document.createElement("span");
-    v.textContent = `${formatCurrency(next.amountStr)} on ${formatDate(next.due)}`;
-    row.append(l, v);
-    body.appendChild(row);
-    makeStandingRowDrillable(row, "nextPaymentStat");
-  }
-}
-
-/* My Standing rows that a member can tap/expand for the itemised breakdown
-   behind the figure — dates, penalty derivations, per-loan balances — using
-   the SAME builder functions the top hero stat tiles use (see
-   HERO_DRILLDOWNS below), so it is one server-derived breakdown feeding both
-   surfaces rather than two independent summations of the same money. Unlike
-   the hero tiles, this drops the detail open INLINE, directly under the row
-   that was tapped, instead of scrolling to the shared panel near the top of
-   the page — a member reading "My Standing" wants the detail right there.
-   "Overdue now" and "Late penalties" both map to totalArrearsStat because
-   buildArrearsDrilldown already itemises the overdue contributions AND their
-   penalties in one list. */
-const STANDING_ROW_DRILLDOWNS = {
-  "Total outstanding": "totalArrearsStat",
-  "Overdue now": "totalArrearsStat",
-  "Late penalties": "totalArrearsStat",
-  "Loan balance": "activeLoansStat",
-};
-
-/**
- * Turn a plain My Standing row into a tappable/keyboard-operable disclosure
- * whose breakdown panel is inserted as the row's own next sibling — a real
- * inline dropdown, not a jump to a panel elsewhere on the page. Works
- * identically with touch, mouse, or keyboard on any screen size.
- * @param {HTMLElement} row a .payment-due-row already attached to the DOM
- * @param {string} statId key into HERO_DRILLDOWNS
- */
-function makeStandingRowDrillable(row, statId) {
-  const spec = HERO_DRILLDOWNS[statId];
-  if (!spec) return;
-
-  const panel = document.createElement("div");
-  panel.className = "standing-row-panel";
-  panel.hidden = true;
-  row.after(panel);
-
-  row.classList.add("standing-row-drillable");
-  row.setAttribute("role", "button");
-  row.setAttribute("tabindex", "0");
-  row.setAttribute("aria-expanded", "false");
-
-  const toggle = () => {
-    const opening = panel.hidden;
-    row.setAttribute("aria-expanded", String(opening));
-    if (!opening) {
-      panel.hidden = true;
-      return;
-    }
-
-    // Rebuilt on every open from the live cache, exactly like the hero
-    // panel, so a figure never shows a breakdown from before a refresh.
-    const data = window.__dashboardData;
-    panel.replaceChildren();
-    if (!data) {
-      panel.appendChild(ddEmpty("Still loading your figures — try again in a moment."));
-    } else {
-      const frag = document.createDocumentFragment();
-      try {
-        spec.build(frag, data);
-      } catch (err) {
-        // One row's breakdown must never take the rest of the card down.
-        frag.replaceChildren();
-        frag.appendChild(ddEmpty("We could not build this breakdown just now."));
-      }
-      panel.appendChild(frag);
-    }
-    panel.hidden = false;
-  };
-
-  row.addEventListener("click", toggle);
-  row.addEventListener("keydown", (e) => {
-    if (e.key !== "Enter" && e.key !== " ") return;
-    e.preventDefault(); // Space would scroll the page
-    toggle();
-  });
 }
 
 /**
@@ -1524,173 +1242,26 @@ function renderGroupMembers(members) {
   countSpan.textContent = String(count);
 }
 
-/* What the Next Payment card should DO when tapped, resolved by the same pass
- * that decides what it SAYS — so the button can never offer to pay something
- * different from the figure printed on it (J13).
- *   {kind:'pay',     prefill:{...}}  a future obligation, pay it directly
- *   {kind:'overdue'}                 nothing future, but money is late
- *   {kind:'none'}                    all caught up
- */
-let nextPaymentAction = { kind: "none" };
-
 /* The signed-in member's own row from loans.transparency — server-computed
    per-member lending totals, used so the Loans card's figures describe the
    same person as its count. Null until the call returns. */
 let myLendingRow = null;
 
 /**
- * "Next monthly payment" card — earliest unpaid monthly obligation with a date.
- * @param {Object} ob
- */
-function renderNextMonthlyPayment(ob) {
-  const detailsEl = document.getElementById("nextPaymentDetails");
-  const valueEl = document.getElementById("nextPaymentValue");
-  const badgeEl = document.getElementById("nextPaymentBadge");
-  const statEl = document.getElementById("nextPaymentStat");
-  const popoverEl = document.getElementById("nextPaymentPopover");
-  if (!detailsEl) return;
-
-  const today = startOfToday();
-  let nextFuture = null;  // first UNPAID obligation due in the future
-  let hasOverdue = false; // whether ANY unpaid obligation has already passed
-
-  // Cycle months only: past ones are owed (counts), later ones are the next
-  // payments. A month outside the cycle is neither.
-  for (const m of cycleMonths(ob)) {
-    const owed = toMinor(m.arrears) > 0;
-    const unsettled = ["unpaid", "pending", "rejected"].includes(
-      String(m.approvalStatus),
-    );
-    const due = parseServerDate(m.dueDate);
-    if (!(owed || unsettled) || !due) continue;
-
-    if (due < today) {
-      hasOverdue = true;
-      continue;  // don't consider past-due obligations for "next payment"
-    }
-
-    // Future obligation — pick the earliest
-    if (!nextFuture || due < nextFuture.due) {
-      nextFuture = { due, amountStr: pickOwedString(m), month: m.month };
-    }
-  }
-
-  // First row of details: either the next payment or a status note
-  if (nextFuture) {
-    /* The AMOUNT is the card's figure; the DATE is its detail. Both come from
-       the same branch, so the card cannot show one amount and pay another. */
-    if (valueEl) valueEl.textContent = formatCurrency(nextFuture.amountStr);
-    detailsEl.textContent = `Due ${formatDate(nextFuture.due)}`;
-    /* Same branch that produced the text produces the action, so the card
-       cannot say one amount and pay another. The amount is the server's own
-       owed string for that month — nothing is recomputed here. */
-    nextPaymentAction = {
-      kind: "pay",
-      prefill: {
-        paymentType: "monthly_contribution",
-        month: nextFuture.month,
-        amount: cleanAmount(nextFuture.amountStr),
-      },
-    };
-  } else if (hasOverdue) {
-    // No future obligation, but money IS late — say so in the figure slot
-    // rather than leaving a dash above an urgent message.
-    if (valueEl) valueEl.textContent = "Overdue";
-    detailsEl.textContent = "Everything is overdue — pay now";
-    // Nothing is due in future, but money IS late. The arrears modal is the
-    // honest destination: it lists every late item with its own Pay button,
-    // rather than guessing which one the member meant.
-    nextPaymentAction = { kind: "overdue" };
-  } else {
-    if (valueEl) valueEl.textContent = "All clear";
-    detailsEl.textContent = "Nothing due right now";
-    nextPaymentAction = { kind: "none" };
-  }
-  detailsEl.style.display = "block";
-  applyNextPaymentAffordance();
-
-  // Badge shows when there is ANY unpaid obligation (past or future)
-  if (badgeEl) badgeEl.style.display = hasOverdue ? "block" : "none";
-  if (statEl) {
-    statEl.classList.toggle("flash", hasOverdue && !nextFuture);
-  }
-
-  // Popover: always gives full context
-  if (popoverEl) {
-    popoverEl.replaceChildren();
-
-    if (nextFuture) {
-      const days = Math.round((nextFuture.due - today) / 86400000);
-
-      const typeRow = document.createElement("div");
-      typeRow.className = "hero-stat-popover-row";
-      const typeLabel = document.createElement("span");
-      typeLabel.textContent = "Type";
-      const typeValue = document.createElement("span");
-      typeValue.textContent = "Monthly Contribution";
-      typeRow.append(typeLabel, typeValue);
-
-      const dueRow = document.createElement("div");
-      dueRow.className = "hero-stat-popover-row on-time";
-      const dueLabel = document.createElement("span");
-      dueLabel.textContent = "Due in";
-      const dueValue = document.createElement("span");
-      dueValue.textContent = `${days} day${days === 1 ? "" : "s"}`;
-      dueRow.append(dueLabel, dueValue);
-
-      popoverEl.append(typeRow, dueRow);
-    }
-
-    if (hasOverdue) {
-      const statusRow = document.createElement("div");
-      statusRow.className = "hero-stat-popover-row overdue";
-      const sLabel = document.createElement("span");
-      sLabel.textContent = "Overdue items";
-      const sValue = document.createElement("span");
-      sValue.textContent = "Yes — pay below";
-      statusRow.append(sLabel, sValue);
-      popoverEl.appendChild(statusRow);
-    }
-  }
-}
-
-/**
- * Split obligations into overdue (red card) and upcoming (clean card).
+ * Upcoming payments: obligations falling due within 60 days. Overdue items are not listed here;
+ * they are in What I owe. The section is hidden when there is nothing upcoming.
  * @param {Object} ob
  */
 function renderPaymentSplit(ob) {
-  const allItems = upcomingObligationItems(ob, 60);
   const today = startOfToday();
+  const upcoming = upcomingObligationItems(ob, 60).filter((item) => item.due >= today);
 
-  const overdue = allItems.filter((item) => item.due < today);
-  const upcoming = allItems.filter((item) => item.due >= today);
-
-  // Overdue card — only shown when there are overdue items
-  const overdueCard = document.getElementById("overduePaymentsCard");
-  const overdueContainer = document.getElementById("overduePayments");
-  const overdueCount = document.getElementById("overduePaymentsCount");
-
-  if (overdueCard && overdueContainer) {
-    if (overdue.length > 0) {
-      overdueCard.hidden = false;
-      if (overdueCount) overdueCount.textContent = String(overdue.length);
-      overdueContainer.replaceChildren();
-      overdueContainer.appendChild(buildUpcomingTable(overdue.slice(0, 10)));
-    } else {
-      overdueCard.hidden = true;
-    }
-  }
-
-  // Upcoming card
+  const card = document.getElementById("upcomingPaymentsCard");
   const upcomingContainer = document.getElementById("upcomingPayments");
-  if (upcomingContainer) {
-    upcomingContainer.replaceChildren();
-    if (!upcoming.length) {
-      upcomingContainer.appendChild(buildEmptyState("\u{1F4C5}", "No upcoming payments"));
-    } else {
-      upcomingContainer.appendChild(buildUpcomingTable(upcoming.slice(0, 10)));
-    }
-  }
+  if (!card || !upcomingContainer) return;
+  upcomingContainer.replaceChildren();
+  card.hidden = upcoming.length === 0;
+  if (upcoming.length) upcomingContainer.appendChild(buildUpcomingTable(upcoming.slice(0, 10)));
 }
 
 /**
@@ -1834,44 +1405,6 @@ function overdueObligationItems(ob) {
 }
 
 /**
- * Make the Next Payment card look and read as actionable only when it IS.
- * A card that offers "Pay now" when nothing is owed is worse than a card that
- * offers nothing — the member taps it, gets an empty form, and stops trusting
- * the number above it.
- */
-function applyNextPaymentAffordance() {
-  const statEl = document.getElementById("nextPaymentStat");
-  if (!statEl) return;
-  const actionable = nextPaymentAction.kind !== "none";
-  statEl.classList.toggle("is-actionable", actionable);
-  if (actionable) {
-    statEl.setAttribute("role", "button");
-    statEl.setAttribute(
-      "title",
-      nextPaymentAction.kind === "pay"
-        ? "Pay this now"
-        : "See everything you are behind on",
-    );
-  } else {
-    statEl.removeAttribute("role");
-    statEl.removeAttribute("title");
-  }
-}
-
-/**
- * Act on the Next Payment card (J13): pay the next obligation straight from
- * the dashboard instead of navigating to a payments page to find it again.
- */
-function handleNextPaymentActivate() {
-  if (nextPaymentAction.kind === "pay") {
-    openPaymentModal(nextPaymentAction.prefill);
-  } else if (nextPaymentAction.kind === "overdue") {
-    openArrearsModalGuarded();
-  }
-  // kind 'none' deliberately does nothing — there is nothing to pay.
-}
-
-/**
  * Plain-English derivation of one penalty, built ONLY from the terms the
  * server returned with it (J2 Slice 3).
  *
@@ -1996,6 +1529,9 @@ function renderActiveLoans(loans, summary = {}) {
 
   const active = loans.filter((l) => isActiveLoan(l.status));
 
+  // Loans opens my loans page; with no loans at all there is nothing to open.
+  setStatLink("activeLoansStat", loans.length > 0 ? "loan_payments.html" : null);
+
   if (!detailsEl) return;
 
   if (!active.length) {
@@ -2054,13 +1590,7 @@ function renderActiveLoans(loans, summary = {}) {
      whole view into a second modal here. */
   const settledCount = loans.length - active.length;
   if (settledCount > 0) {
-    const link = document.createElement("a");
-    link.href = "loan_payments.html?status=repaid";
-    link.textContent = "View " + settledCount + " settled loan" + (settledCount === 1 ? "" : "s");
-    link.style.cssText = "display:inline-block; margin-top:4px; font-size:var(--bn-text-xs); color:var(--bn-primary); text-decoration:underline;";
-    // The card itself opens the repayment modal; this link must not trigger it.
-    link.addEventListener("click", (e) => e.stopPropagation());
-    detailsEl.appendChild(link);
+    detailsEl.appendChild(makeLine(settledCount + " settled loan" + (settledCount === 1 ? "" : "s")));
   }
 
   detailsEl.style.display = "block";
@@ -2244,355 +1774,6 @@ function isLoanDue(loan) {
   const maturity = new Date(targetFirst);
   maturity.setDate(Math.min(start.getDate(), daysInTargetMonth));
   return maturity.getTime() < Date.now();
-}
-
-/* ------------------------------------------------------------------ *
- * Payment Calendar — read-only visualization of due dates, sourced from
- * the same obligationRows already fetched in loadDashboard(), plus one
- * loans.get fetch per the caller's own active loan (for its repayment
- * schedule dates, which loans.list does not include).
- * ------------------------------------------------------------------ */
-
-/**
- * Fetch the repayment schedule for each of the caller's own active
- * (approved/disbursed) loans. Best-effort: a single loan's fetch failing
- * does not block the calendar from rendering the rest of its events.
- * @param {Array<Object>} loans
- * @return {Promise<Array<Object>>} flattened schedule rows across all loans
- */
-async function fetchActiveLoanSchedules(loans) {
-  const active = loans.filter((l) => isActiveLoan(l.status));
-  const schedules = [];
-  await Promise.all(
-    active.map(async (loan) => {
-      if (!loan.loanId) return;
-      try {
-        const data = await apiGet("loans.get", { loanId: loan.loanId });
-        const rows =
-          data && Array.isArray(data.schedule) ? data.schedule : [];
-        schedules.push(...rows);
-      } catch (error) {
-        console.error("Failed to load loan schedule for calendar:", error);
-      }
-    }),
-  );
-  return schedules;
-}
-
-/**
- * Build a Map of "YYYY-MM-DD" -> array of {type, overdue, paid, label} event
- * descriptors from the obligation rows and loan schedule rows.
- * @param {Object} ob obligations payload
- * @param {Array<Object>} loanSchedules flattened loans.get schedule rows
- * @return {Map<string, Array<Object>>}
- */
-function buildCalendarEvents(ob, loanSchedules) {
-  const map = new Map();
-  const today = startOfToday();
-
-  const add = (date, type, overdue, paid, label) => {
-    if (!date) return;
-    const key = dateKey(date);
-    if (!map.has(key)) map.set(key, []);
-    map.get(key).push({ type, overdue, paid, label });
-  };
-
-  const considerObligation = (type, label, obl) => {
-    if (!obl) return;
-    const due = parseServerDate(obl.dueDate);
-    if (!due) return;
-    const arrears = toMinor(obl.arrears);
-    const overdue = due < today && arrears > 0;
-    const paid = arrears <= 0 && due <= today;
-    add(due, type, overdue, paid, `${label} • ${formatCurrency(pickOwedString(obl))}`);
-  };
-
-  if (ob.seedMoney && ob.seedMoney.configured) {
-    considerObligation("seed", "Seed Money", ob.seedMoney);
-  }
-  // Months outside the cycle were never due, so they get no calendar event.
-  for (const m of cycleMonths(ob)) {
-    considerObligation("monthly", `Monthly Contribution - ${m.month}`, m);
-  }
-  if (ob.serviceFee) considerObligation("servicefee", "Service Fee", ob.serviceFee);
-
-  for (const row of loanSchedules) {
-    const due = parseServerDate(row.dueDate);
-    if (!due) continue;
-    const overdue = row.status === "overdue";
-    const paid = row.status === "paid";
-    add(
-      due,
-      "loan",
-      overdue,
-      paid,
-      `Loan payment • ${formatCurrency(row.totalDue)}`,
-    );
-  }
-
-  return map;
-}
-
-/**
- * Fetch the calendar's event data and render the currently-viewed month
- * (defaulting to the real current month on first load).
- * @param {Object} obligationRows
- * @param {Array<Object>} loanRows
- */
-async function renderPaymentCalendar(obligationRows, loanRows) {
-  const schedules = await fetchActiveLoanSchedules(loanRows);
-  calendarEventsMap = buildCalendarEvents(obligationRows, schedules);
-  if (!calendarViewMonth) calendarViewMonth = startOfMonth(new Date());
-  renderCalendarGrid(calendarViewMonth, calendarEventsMap);
-}
-
-/**
- * Build and render the 7-column month grid for `monthDate` into
- * #paymentCalendar, using the existing .calendar/.calendar-day/etc CSS
- * contract. Read-only — no create/edit/delete affordances.
- * @param {Date} monthDate any date within the month to render
- * @param {Map<string, Array<Object>>} eventsByDate
- */
-function renderCalendarGrid(monthDate, eventsByDate) {
-  const container = document.getElementById("paymentCalendar");
-  if (!container) return;
-
-  setText(
-    "calendarMonthYear",
-    monthDate.toLocaleDateString("en-US", { month: "long", year: "numeric" }),
-  );
-
-  container.replaceChildren();
-
-  const year = monthDate.getFullYear();
-  const month = monthDate.getMonth();
-  const today = startOfToday();
-
-  const header = document.createElement("div");
-  header.className = "calendar-header";
-  for (const d of ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"]) {
-    const nameEl = document.createElement("div");
-    nameEl.className = "calendar-day-name";
-    nameEl.textContent = d;
-    header.appendChild(nameEl);
-  }
-  container.appendChild(header);
-
-  const grid = document.createElement("div");
-  grid.className = "calendar";
-
-  const firstWeekday = new Date(year, month, 1).getDay();
-  const daysInMonth = new Date(year, month + 1, 0).getDate();
-  const daysInPrevMonth = new Date(year, month, 0).getDate();
-  const totalCells = Math.ceil((firstWeekday + daysInMonth) / 7) * 7;
-
-  for (let i = 0; i < totalCells; i++) {
-    const dayNum = i - firstWeekday + 1;
-    let cellDate;
-    let otherMonth = false;
-    if (dayNum < 1) {
-      cellDate = new Date(year, month - 1, daysInPrevMonth + dayNum);
-      otherMonth = true;
-    } else if (dayNum > daysInMonth) {
-      cellDate = new Date(year, month + 1, dayNum - daysInMonth);
-      otherMonth = true;
-    } else {
-      cellDate = new Date(year, month, dayNum);
-    }
-
-    const cell = document.createElement("div");
-    cell.className = "calendar-day";
-    if (otherMonth) cell.classList.add("other-month");
-    if (isSameDay(cellDate, today)) cell.classList.add("today");
-
-    const numberEl = document.createElement("div");
-    numberEl.className = "calendar-day-number";
-    numberEl.textContent = String(cellDate.getDate());
-    cell.appendChild(numberEl);
-
-    const dayEvents = eventsByDate.get(dateKey(cellDate));
-    if (dayEvents && dayEvents.length) {
-      cell.classList.add("has-event");
-      const eventsWrap = document.createElement("div");
-      eventsWrap.className = "calendar-day-events";
-      for (const ev of dayEvents) {
-        const dot = document.createElement("span");
-        dot.className = ev.overdue
-          ? "calendar-event-note overdue"
-          : ev.paid
-            ? `calendar-event-note approved ${ev.type}`
-            : `calendar-event-note ${ev.type}`;
-        dot.title = ev.label;
-        eventsWrap.appendChild(dot);
-      }
-      cell.appendChild(eventsWrap);
-
-      // Only days with events are interactive — tap/click or keyboard
-      // activation reveals the day's agenda in the on-screen details
-      // panel (#calendarDayDetails). This replaces reliance on the dot's
-      // `title` tooltip, which never fires on touch devices.
-      cell.setAttribute("tabindex", "0");
-      cell.setAttribute("role", "button");
-      cell.setAttribute(
-        "aria-label",
-        `${cellDate.toLocaleDateString("en-US", { month: "long", day: "numeric" })}, ` +
-          `${dayEvents.length} payment event${dayEvents.length === 1 ? "" : "s"} — view details`,
-      );
-      if (dateKey(cellDate) === selectedCalendarDayKey) {
-        cell.classList.add("selected");
-      }
-
-      cell.addEventListener("click", () => {
-        selectCalendarDay(cell, grid, cellDate, dayEvents);
-      });
-      // Guard mirrors the existing #activeLoansStat pattern: only fire
-      // when the event target is the cell itself (not a nested child),
-      // and only for Enter/Space.
-      cell.addEventListener("keydown", (e) => {
-        if ((e.key === "Enter" || e.key === " ") && e.target === cell) {
-          e.preventDefault();
-          selectCalendarDay(cell, grid, cellDate, dayEvents);
-        }
-      });
-    }
-
-    grid.appendChild(cell);
-  }
-
-  container.appendChild(grid);
-}
-
-/**
- * Mark `cell` as the sole selected day within `grid` and populate the
- * details panel with its events.
- * @param {HTMLElement} cell
- * @param {HTMLElement} grid
- * @param {Date} cellDate
- * @param {Array<Object>} dayEvents
- */
-function selectCalendarDay(cell, grid, cellDate, dayEvents) {
-  grid
-    .querySelectorAll(".calendar-day.selected")
-    .forEach((el) => el.classList.remove("selected"));
-  cell.classList.add("selected");
-  selectedCalendarDayKey = dateKey(cellDate);
-  renderCalendarDayDetails(cellDate, dayEvents);
-}
-
-/**
- * Render the click/tap-revealed agenda for a single calendar day into
- * #calendarDayDetails — the on-screen replacement for the dot's native
- * `title` tooltip, which works identically on touch and desktop.
- * @param {Date} cellDate
- * @param {Array<Object>} dayEvents
- */
-function renderCalendarDayDetails(cellDate, dayEvents) {
-  const panel = document.getElementById("calendarDayDetails");
-  if (!panel) return;
-
-  panel.replaceChildren();
-
-  const dateEl = document.createElement("p");
-  dateEl.className = "calendar-day-details-date";
-  dateEl.textContent = cellDate.toLocaleDateString("en-US", {
-    weekday: "short",
-    day: "numeric",
-    month: "long",
-    year: "numeric",
-  });
-  panel.appendChild(dateEl);
-
-  for (const ev of dayEvents) {
-    const row = document.createElement("div");
-    row.className = "calendar-day-details-row";
-
-    const dot = document.createElement("span");
-    dot.className = ev.overdue
-      ? "calendar-day-details-dot calendar-event-note overdue"
-      : ev.paid
-        ? `calendar-day-details-dot calendar-event-note approved ${ev.type}`
-        : `calendar-day-details-dot calendar-event-note ${ev.type}`;
-    row.appendChild(dot);
-
-    const label = document.createElement("span");
-    label.textContent = ev.label;
-    row.appendChild(label);
-
-    const status = document.createElement("span");
-    status.className = "calendar-day-details-status";
-    status.textContent = ev.overdue ? "Overdue" : ev.paid ? "Paid" : "Upcoming";
-    row.appendChild(status);
-
-    panel.appendChild(row);
-  }
-}
-
-/**
- * Reset #calendarDayDetails to its placeholder state and clear the
- * selected-day marker — used on month navigation so a stale day's
- * details don't linger after the grid changes.
- */
-function clearCalendarDayDetails() {
-  selectedCalendarDayKey = null;
-  const panel = document.getElementById("calendarDayDetails");
-  if (!panel) return;
-  panel.replaceChildren();
-  const placeholder = document.createElement("p");
-  placeholder.className = "empty-state-text";
-  placeholder.id = "calendarDayDetailsPlaceholder";
-  placeholder.textContent = "Tap a highlighted day to see payment details";
-  panel.appendChild(placeholder);
-}
-
-/**
- * Move the calendar's in-view month by `delta` months and re-render using
- * the already-fetched event map (no re-fetch on navigation).
- * @param {number} delta
- */
-function shiftCalendarMonth(delta) {
-  if (!calendarViewMonth) calendarViewMonth = startOfMonth(new Date());
-  calendarViewMonth = new Date(
-    calendarViewMonth.getFullYear(),
-    calendarViewMonth.getMonth() + delta,
-    1,
-  );
-  clearCalendarDayDetails();
-  renderCalendarGrid(calendarViewMonth, calendarEventsMap);
-}
-
-/**
- * Midnight on the first of the month containing `date`.
- * @param {Date} date
- * @return {Date}
- */
-function startOfMonth(date) {
-  return new Date(date.getFullYear(), date.getMonth(), 1);
-}
-
-/**
- * Whether two dates fall on the same calendar day (ignoring time).
- * @param {Date} a
- * @param {Date} b
- * @return {boolean}
- */
-function isSameDay(a, b) {
-  return (
-    a.getFullYear() === b.getFullYear() &&
-    a.getMonth() === b.getMonth() &&
-    a.getDate() === b.getDate()
-  );
-}
-
-/**
- * Local "YYYY-MM-DD" key for a date, used to bucket calendar events by day.
- * @param {Date} date
- * @return {string}
- */
-function dateKey(date) {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, "0");
-  const d = String(date.getDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
 }
 
 /* ------------------------------------------------------------------ *
@@ -3012,26 +2193,27 @@ function wireStaticHandlers() {
   overlay?.addEventListener("click", closeMobileMenu);
   window.closeMobileMenu = closeMobileMenu;
 
-  // Active-loans stat tile: keyboard access (it's a div, not a button,
-  // because its nested badge is itself a button — button-in-button is
-  // invalid HTML). Guard against double-firing when Enter/Space is
-  // pressed while focus is on the nested badge button.
-  /* The Loans and Arrears tiles used to fire their modals straight from a tap.
-     They now open their drill-down first (setupHeroDrilldowns below), and the
-     modal is a button INSIDE that panel — "Make a repayment" and "Full
-     breakdown & pay" respectively. Nothing is lost: both modals are still one
-     tap away, and every hero tile now behaves the same way instead of six
-     tiles behaving six different ways. Two handlers were removed here rather
-     than left in place, because a card carrying both would fire the modal AND
-     the panel from a single tap. */
-  setupHeroDrilldowns();
+  // Borrowing power opens the loan request, whose standing panel states the reason when the
+  // member cannot borrow. (A div, not a button: the "?" helper inside it is a button.)
+  const borrowCard = document.getElementById("borrowingPowerStat");
+  if (borrowCard) {
+    borrowCard.addEventListener("click", (e) => {
+      if (e.target.closest(".bn-info-toggle")) return;
+      openLoanModal();
+    });
+    borrowCard.addEventListener("keydown", (e) => {
+      if (e.target !== borrowCard || (e.key !== "Enter" && e.key !== " ")) return;
+      e.preventDefault();
+      openLoanModal();
+    });
+  }
+  document.getElementById("owedBreakdownBtn")?.addEventListener("click", () => openArrearsModalGuarded());
 
   // Hero-stat popovers: hover/focus-within (CSS) already covers mouse and
   // keyboard; the click-toggle below is the touch fallback (no :hover there).
   // "Arrears" excludes the amount itself so it keeps opening the full modal.
   // ignoreSelector is no longer needed: the info toggle is its own button and
   // stops propagation, so a card's primary action can never be hijacked by it.
-  initHeroStatPopover("nextPaymentStat", "nextPaymentPopover");
   initHeroStatPopover("pendingPaymentsStat", "pendingPaymentsPopover");
   initHeroStatPopover("totalArrearsStat", "totalArrearsPopover");
   initHeroStatPopover("activeLoansStat", "activeLoansPopover");
@@ -3088,24 +2270,6 @@ function wireStaticHandlers() {
         modal.classList.remove("active");
       }
     });
-
-  // Payment Calendar month navigation — re-renders from the already-fetched
-  // event map, no re-fetch on prev/next.
-  document
-    .getElementById("calendarPrevMonth")
-    ?.addEventListener("click", () => shiftCalendarMonth(-1));
-  document
-    .getElementById("calendarNextMonth")
-    ?.addEventListener("click", () => shiftCalendarMonth(1));
-
-  /* Next Payment card → pay it, without leaving the dashboard (J13).
-     The dismiss badge lives INSIDE this card and has its own handler, so
-     clicks originating there must not also fire a payment. */
-  /* Next Payment likewise opens its drill-down first — which shows everything
-     falling due in the next 60 days, not just the one figure — and carries
-     "Pay now" inside the panel when there is genuinely something to pay.
-     Its old direct handlers were removed for the same reason as the two above:
-     leaving them would fire the payment flow and the panel from one tap. */
 
   /* The member-initiated loan-request flow. (The comment that used to sit
      here said no such flow existed anywhere in the app — that was true when
@@ -3399,7 +2563,7 @@ function initHeroStatPopover(cardId, popoverId, opts = {}) {
   // The card keeps its own primary action (navigate / open modal) — the info
   // toggle is a separate button that stops propagation, so the two never
   // collide. That also makes the old `ignoreSelector` workaround unnecessary.
-  const label = card.querySelector(".hero-stat-label")?.textContent?.trim();
+  const label = card.querySelector(".bn-stat-label")?.textContent?.trim();
   attachCardInfo(card, {
     label: label ? `About ${label}` : "More information",
     // Read lazily on each open, so content written later by a re-render (or a
@@ -4947,453 +4111,6 @@ function closeLoanRepayModal() {
   loanRepayChoices = [];
 }
 
-/* ── Hero card drill-downs ───────────────────────────────────────────────────
-   Tapping a hero tile opens a full-width panel below the grid breaking that
-   figure down into the rows behind it: which months the arrears are for, what
-   each one fell due, how late it is, and what penalty it carries.
-
-   NOTHING here re-derives money. Every figure is a server string taken from the
-   payload already cached in window.__dashboardData, and the only arithmetic is
-   toMinor() comparisons choosing which branch of wording to show — the same
-   rule the rest of this file follows.
-
-   Each card's existing action is preserved as a BUTTON inside its panel rather
-   than dropped: the Loans tile still reaches the repayment modal, Next Payment
-   still pays, Contributed still opens the full payment list, and Arrears still
-   opens the detailed modal with its penalty derivations. The tap that used to
-   fire those directly now shows the breakdown first, which is what makes every
-   tile behave the same way instead of six different ways.
-──────────────────────────────────────────────────────────────────────────── */
-
-/** Title + builder for each drillable hero card, keyed by its card element id. */
-const HERO_DRILLDOWNS = {
-  totalArrearsStat: { title: "What your arrears are made of", build: buildArrearsDrilldown },
-  nextPaymentStat: { title: "What is coming up", build: buildNextPaymentDrilldown },
-  activeLoansStat: { title: "Your loans", build: buildLoansDrilldown },
-  pendingPaymentsStat: { title: "Waiting for approval", build: buildPendingDrilldown },
-  totalContributedStat: { title: "What you have contributed", build: buildContributedDrilldown },
-  borrowingPowerStat: { title: "Your borrowing power", build: buildBorrowingDrilldown },
-};
-
-/**
- * One breakdown row: what it is, a line of context, and the amount.
- * @param {string} label
- * @param {string} sub context line ("" to omit)
- * @param {string} amount already-formatted money, or "" to omit
- * @param {"late"|"ok"|""} tone applied to the context line, never alone —
- *        the wording always states the status too
- * @param {boolean} owed colours the amount as money still owed
- * @return {HTMLElement}
- */
-function ddRow(label, sub, amount, tone, owed) {
-  const row = document.createElement("div");
-  row.className = "dd-row";
-
-  const what = document.createElement("div");
-  what.className = "dd-what";
-  const l = document.createElement("div");
-  l.className = "dd-label";
-  l.textContent = label;
-  what.appendChild(l);
-  if (sub) {
-    const s = document.createElement("div");
-    s.className = "dd-sub" + (tone === "late" ? " is-late" : tone === "ok" ? " is-ok" : "");
-    s.textContent = sub;
-    what.appendChild(s);
-  }
-  row.appendChild(what);
-
-  if (amount) {
-    const a = document.createElement("div");
-    a.className = "dd-amt" + (owed ? " is-owed" : "");
-    a.textContent = amount;
-    row.appendChild(a);
-  }
-  return row;
-}
-
-/**
- * The bold summing line at the foot of a panel.
- * @param {string} label
- * @param {string} value already-formatted
- * @return {HTMLElement}
- */
-function ddTotal(label, value) {
-  const t = document.createElement("div");
-  t.className = "dd-total";
-  const l = document.createElement("span");
-  l.textContent = label;
-  const v = document.createElement("span");
-  v.className = "dd-total-value";
-  v.textContent = value;
-  t.append(l, v);
-  return t;
-}
-
-/**
- * @param {string} text
- * @return {HTMLElement}
- */
-function ddEmpty(text) {
-  const p = document.createElement("p");
-  p.className = "dd-empty";
-  p.textContent = text;
-  return p;
-}
-
-/**
- * A row of buttons at the foot of a panel.
- * @param {Array<[string, Function, string]>} actions [label, handler, className]
- * @return {HTMLElement}
- */
-function ddActions(actions) {
-  const wrap = document.createElement("div");
-  wrap.className = "dd-actions";
-  actions.forEach(([label, handler, cls]) => {
-    const b = document.createElement("button");
-    b.type = "button";
-    b.className = cls || "btn btn-secondary";
-    b.textContent = label;
-    b.addEventListener("click", handler);
-    wrap.appendChild(b);
-  });
-  return wrap;
-}
-
-/**
- * "How many days late", from a due date the server sent.
- * @param {Date|null} due
- * @return {number|null}
- */
-function ddDaysLate(due) {
-  if (!due || Number.isNaN(due.getTime())) return null;
-  const days = Math.floor((Date.now() - due.getTime()) / 86400000);
-  return days > 0 ? days : 0;
-}
-
-/** THE headline drill-down: exactly which obligations the arrears are for. */
-function buildArrearsDrilldown(frag, data) {
-  const items = overdueObligationItems(data.obligations);
-  const summary = data.obligationsSummary || {};
-
-  if (!items.length) {
-    frag.appendChild(ddEmpty("You have no arrears — everything due so far is paid."));
-    return;
-  }
-
-  items.forEach((it) => {
-    const late = ddDaysLate(it.due);
-    const bits = [];
-    if (it.due) bits.push(`Due ${formatDate(it.due)}`);
-    if (late !== null && late > 0) bits.push(`${late} ${late === 1 ? "day" : "days"} late`);
-    frag.appendChild(ddRow(
-      it.month === it.type ? it.type : `${it.type} — ${it.month}`,
-      bits.join(" · "),
-      formatCurrency(it.amountStr),
-      late ? "late" : "",
-      true
-    ));
-
-    // The penalty is a SEPARATE debt from the contribution, so it gets its own
-    // line with the server's own derivation rather than being folded into the
-    // figure above and left unexplained.
-    const pen = it.penalty;
-    if (pen && toMinor(pen.amountOutstanding) > 0) {
-      frag.appendChild(ddRow(
-        "↳ Late penalty",
-        penaltyDerivationText(pen) || "Charged for paying after the due date",
-        formatCurrency(pen.amountOutstanding),
-        "late",
-        true
-      ));
-    }
-  });
-
-  frag.appendChild(ddTotal("Total owed", formatCurrency(summary.totalOwed || "0.00")));
-
-  /* PAY IS THE POINT. A member reading what they owe wants to clear it, so the
-     primary action pays the oldest debt directly rather than only offering a
-     table to look at. The secondary route keeps the full modal with its penalty
-     derivations for anyone who wants to check the arithmetic first. */
-  const actions = [];
-  if (nextPaymentAction.kind !== "none") {
-    actions.push(["Pay now", () => { closeHeroDrilldown(); handleNextPaymentActivate(); }, "btn btn-accent"]);
-  }
-  actions.push(["See full breakdown", () => { closeHeroDrilldown(); openArrearsModalGuarded(); }, "btn btn-secondary"]);
-  frag.appendChild(ddActions(actions));
-}
-
-/** What falls due next, so "Next Payment" is not a single unexplained figure. */
-function buildNextPaymentDrilldown(frag, data) {
-  // 60 days: far enough to show next month's contribution alongside this one.
-  const items = upcomingObligationItems(data.obligations, 60);
-
-  if (!items.length) {
-    frag.appendChild(ddEmpty("Nothing falls due in the next 60 days."));
-    return;
-  }
-
-  items.forEach((it) => {
-    // `days` and `overdue` come from upcomingObligationItems(), which measures
-    // against startOfToday() — recomputing from Date.now() here would put the
-    // two a few hours apart and let a row read "due today" while the card above
-    // called it overdue.
-    const due = formatDate(it.due);
-    const when = it.overdue ? `${due} · overdue`
-      : it.days === 0 ? `${due} · due today`
-        : `${due} · in ${it.days} ${it.days === 1 ? "day" : "days"}`;
-    frag.appendChild(ddRow(
-      it.month === it.type ? it.type : `${it.type} — ${it.month}`,
-      when,
-      formatCurrency(it.amountStr),
-      it.overdue ? "late" : "",
-      true
-    ));
-  });
-
-  if (nextPaymentAction.kind !== "none") {
-    frag.appendChild(ddActions([
-      ["Pay now", () => { closeHeroDrilldown(); handleNextPaymentActivate(); }, "btn btn-accent"],
-    ]));
-  }
-}
-
-/** Each loan with its balance — the count on the tile is not the whole story. */
-function buildLoansDrilldown(frag, data) {
-  const loans = Array.isArray(data.loans) ? data.loans : [];
-  const active = loans.filter((l) => isActiveLoan(l.status));
-
-  if (!active.length) {
-    frag.appendChild(ddEmpty("You have no loans to repay."));
-  } else {
-    active.forEach((l) => {
-      const ref = l.loanNumber || `#${String(l.loanId || "").substring(0, 8).toUpperCase()}`;
-      const bits = [];
-      if (l.dueDate) bits.push(`Due ${formatDate(parseServerDate(l.dueDate))}`);
-      if (l.amountRepaid != null) bits.push(`${formatCurrency(l.amountRepaid)} repaid so far`);
-      // All-in owed today (server `totalOwed`); stored balance only if absent,
-      // with the server's reason when it could not be worked out.
-      const owed = l.totalOwed != null ? l.totalOwed : l.remainingBalance;
-      if (l.totalOwed == null && l.totalOwedError) bits.push(l.totalOwedError);
-      frag.appendChild(ddRow(
-        `Loan ${ref}`,
-        bits.join(" · "),
-        formatCurrency(owed),
-        "",
-        toMinor(owed) > 0
-      ));
-    });
-    frag.appendChild(ddActions([
-      ["Make a repayment", () => { closeHeroDrilldown(); openLoanRepayModal(); }, "btn btn-accent"],
-    ]));
-  }
-
-  // Settled loans are part of the answer to "what are my loans" — they are the
-  // proof a debt is finished, which is exactly what a member wants to see.
-  const settled = loans.filter((l) => !isActiveLoan(l.status) && String(l.status) !== "pending"
-    && String(l.status) !== "rejected");
-  if (settled.length) {
-    const note = document.createElement("p");
-    note.className = "dd-note";
-    note.textContent = `${settled.length} fully repaid ${settled.length === 1 ? "loan" : "loans"} not shown above.`;
-    frag.appendChild(note);
-  }
-}
-
-/** The individual payments sitting unverified behind the "Awaiting" count. */
-function buildPendingDrilldown(frag, data) {
-  const pending = (Array.isArray(data.payments) ? data.payments : [])
-    .filter((p) => String(p.approvalStatus) === "pending");
-
-  if (!pending.length) {
-    frag.appendChild(ddEmpty("Nothing is waiting — every payment you have made is verified."));
-    return;
-  }
-
-  pending.forEach((p) => {
-    const type = PAYMENT_TYPE_LABELS[p.paymentType] || String(p.paymentType);
-    const when = p.paidAt ? `Submitted ${formatDate(parseServerDate(p.paidAt))}` : "Awaiting verification";
-    frag.appendChild(ddRow(
-      p.month ? `${type} — ${p.month}` : type,
-      `${when} · not counted until an admin approves it`,
-      formatCurrency(p.amountPaid),
-      "",
-      false
-    ));
-  });
-}
-
-/** Contributions split by what they were FOR, not one undifferentiated total. */
-function buildContributedDrilldown(frag, data) {
-  const approved = (Array.isArray(data.payments) ? data.payments : [])
-    .filter((p) => ["approved", "completed"].includes(String(p.approvalStatus)));
-
-  if (!approved.length) {
-    frag.appendChild(ddEmpty("No approved contributions yet for the period shown."));
-    return;
-  }
-
-  // Group by type. Minor units throughout, formatted once at the end.
-  const byType = new Map();
-  approved.forEach((p) => {
-    const key = PAYMENT_TYPE_LABELS[p.paymentType] || String(p.paymentType);
-    const cur = byType.get(key) || { minor: 0, count: 0 };
-    cur.minor += toMinor(p.amountPaid);
-    cur.count += 1;
-    byType.set(key, cur);
-  });
-
-  let totalMinor = 0;
-  [...byType.entries()].forEach(([label, v]) => {
-    totalMinor += v.minor;
-    frag.appendChild(ddRow(
-      label,
-      `${v.count} ${v.count === 1 ? "payment" : "payments"}`,
-      formatCurrency(fromMinor(v.minor)),
-      "ok",
-      false
-    ));
-  });
-
-  frag.appendChild(ddTotal("Total contributed", formatCurrency(fromMinor(totalMinor))));
-  frag.appendChild(ddActions([
-    ["See every payment", () => { closeHeroDrilldown(); showAllPaymentsModal(); }, "btn btn-secondary"],
-  ]));
-}
-
-/** Why the borrowing limit is what it is — never a bare "not eligible". */
-function buildBorrowingDrilldown(frag) {
-  const e = lastEligibility;
-  if (!e) {
-    frag.appendChild(ddEmpty("We could not check your borrowing power just now. Please refresh."));
-    return;
-  }
-
-  const eligible = e.eligible === true;
-  const hasCap = e.maxLoanAmount !== null && e.maxLoanAmount !== undefined;
-  // The cap is only shown when it is actually available to borrow. Printing
-  // "MWK 100,000.00" beside "You cannot request a loan right now" states two
-  // opposite things in one row — the group's ceiling is not this member's
-  // borrowing power while something is blocking them.
-  frag.appendChild(ddRow(
-    eligible ? "You can request a loan" : "You cannot request a loan right now",
-    eligible ? "" : "The group's limit is not available to you until the reasons below are cleared",
-    eligible ? (hasCap ? formatCurrency(e.maxLoanAmount) : "No fixed limit") : "",
-    eligible ? "ok" : "late",
-    false
-  ));
-
-  const reasons = Array.isArray(e.reasons) ? e.reasons : [];
-  reasons.forEach((r) => frag.appendChild(ddRow("↳ " + r, "", "", "late", false)));
-
-  if (e.minRepaymentMonths != null && e.maxRepaymentMonths != null) {
-    frag.appendChild(ddRow(
-      "Repayment term",
-      "How long you would have to repay",
-      `${e.minRepaymentMonths}–${e.maxRepaymentMonths} months`,
-      "",
-      false
-    ));
-  }
-
-  if (eligible) {
-    frag.appendChild(ddActions([
-      ["Request a loan", () => { closeHeroDrilldown(); document.getElementById("requestLoanBtn")?.click(); }, "btn btn-accent"],
-    ]));
-  }
-}
-
-/** Close the panel and clear the marker on whichever tile opened it. */
-function closeHeroDrilldown() {
-  const panel = document.getElementById("heroDrilldown");
-  if (panel) panel.hidden = true;
-  if (openDrilldown) {
-    document.getElementById(openDrilldown)?.setAttribute("aria-expanded", "false");
-    openDrilldown = null;
-  }
-}
-
-/**
- * Open (or toggle shut) the drill-down for one hero card.
- * @param {string} statId the card element's id
- */
-function openHeroDrilldown(statId) {
-  const spec = HERO_DRILLDOWNS[statId];
-  const panel = document.getElementById("heroDrilldown");
-  const titleEl = document.getElementById("heroDrilldownTitle");
-  const bodyEl = document.getElementById("heroDrilldownBody");
-  if (!spec || !panel || !bodyEl || !titleEl) return;
-
-  // Tapping the open card again closes it.
-  if (openDrilldown === statId) {
-    closeHeroDrilldown();
-    return;
-  }
-
-  closeHeroDrilldown();
-
-  const data = window.__dashboardData;
-  bodyEl.replaceChildren();
-  titleEl.textContent = spec.title;
-
-  if (!data) {
-    bodyEl.appendChild(ddEmpty("Still loading your figures — try again in a moment."));
-  } else {
-    const frag = document.createDocumentFragment();
-    try {
-      spec.build(frag, data);
-    } catch (err) {
-      // One panel must never take the dashboard down with it.
-      frag.replaceChildren();
-      frag.appendChild(ddEmpty("We could not build this breakdown just now."));
-    }
-    bodyEl.appendChild(frag);
-  }
-
-  panel.hidden = false;
-  openDrilldown = statId;
-  document.getElementById(statId)?.setAttribute("aria-expanded", "true");
-
-  // Bring it into view on a phone, where the panel opens below the fold.
-  panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
-}
-
-/** Wire every drillable hero card. Called once, from setupEventListeners(). */
-function setupHeroDrilldowns() {
-  document.getElementById("heroDrilldownClose")
-    ?.addEventListener("click", closeHeroDrilldown);
-
-  Object.keys(HERO_DRILLDOWNS).forEach((statId) => {
-    const el = document.getElementById(statId);
-    if (!el) return;
-
-    el.setAttribute("aria-expanded", "false");
-    el.setAttribute("aria-controls", "heroDrilldown");
-    if (!el.hasAttribute("role") && el.tagName !== "BUTTON" && el.tagName !== "A") {
-      el.setAttribute("role", "button");
-    }
-    el.classList.add("clickable");
-
-    el.addEventListener("click", (e) => {
-      // The nested "i" toggle and the dismiss badges own their own clicks.
-      if (e.target.closest(".bn-info-toggle")) return;
-      if (e.target.closest(".hero-stat-badge")) return;
-      openHeroDrilldown(statId);
-    });
-
-    el.addEventListener("keydown", (e) => {
-      if (e.key !== "Enter" && e.key !== " ") return;
-      if (e.target !== el) return;
-      e.preventDefault(); // Space would scroll the page
-      openHeroDrilldown(statId);
-    });
-  });
-
-  // The visible "there is more here" cue. Without it the drill-downs were
-  // undiscoverable on touch, where cursor:pointer does not exist.
-  markDrillableCards();
-}
-
 /**
  * Show the guarantor fields only when this group actually uses them, and only
  * as many as it allows.
@@ -5466,42 +4183,19 @@ function applyScopeNoteToBalances(scope) {
   // AFTER the filter pill, not inside it — .hero-month-filter is an
   // inline-flex pill, so a paragraph appended into it would land between the
   // label and the select and break the control.
-  const pill = document.getElementById("dashboardMonthFilter")?.closest(".hero-month-filter");
+  const pill = document.getElementById("dashboardMonthFilter")?.closest(".dash-filter");
   if (!pill || !pill.parentElement) return;
 
-  let el = pill.parentElement.querySelector(":scope > .hero-scope-note");
+  let el = pill.parentElement.querySelector(":scope > .dash-scope-note");
   if (scope === "all") {
     if (el) el.remove();
     return;
   }
   if (!el) {
     el = document.createElement("p");
-    el.className = "hero-scope-note";
+    el.className = "dash-scope-note";
     pill.insertAdjacentElement("afterend", el);
   }
-  el.textContent = `Showing ${scope} contributions. What you owe, your next payment `
-    + "and your loans are always today's position.";
-}
-
-/**
- * Give every drillable hero tile a VISIBLE affordance.
- *
- * The tiles have been tappable since the drill-downs shipped, but the only cue
- * was `cursor: pointer` — which does not exist on a touch screen. On a phone
- * the breakdown was therefore invisible: present, working, and undiscoverable.
- * That is what "the arrears card is not showing the breakdown" actually was.
- *
- * A chevron is added once per card and flipped by the aria-expanded state the
- * drill-down already maintains, so it can never disagree with the panel.
- */
-function markDrillableCards() {
-  Object.keys(HERO_DRILLDOWNS).forEach((id) => {
-    const card = document.getElementById(id);
-    if (!card || card.querySelector(".hero-drill-cue")) return;
-    const cue = document.createElement("span");
-    cue.className = "hero-drill-cue";
-    cue.setAttribute("aria-hidden", "true");   // the card's own role/label carries the meaning
-    cue.textContent = "▾";
-    card.appendChild(cue);
-  });
+  el.textContent = `Showing ${scope} contributions. What you owe and your loans `
+    + "are always today's position.";
 }

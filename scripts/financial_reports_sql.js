@@ -224,8 +224,19 @@ async function loadAdminGroups() {
   }
 }
 
+/** Give the headline figure links the selected group. */
+function patchGroupLinks() {
+  if (!currentGroupId) return;
+  document.querySelectorAll("a[data-group-link]").forEach((a) => {
+    const url = new URL(a.getAttribute("href"), window.location.href);
+    url.searchParams.set("groupId", currentGroupId);
+    a.setAttribute("href", url.pathname.split("/").pop() + url.search);
+  });
+}
+
 async function loadReportData() {
   if (!currentGroupId) return;
+  patchGroupLinks();
   showSpinner(true);
   try {
     await loadMembers();
@@ -345,7 +356,7 @@ const SUMMARY_CARD_HELP = [
 ];
 function attachSummaryHelp() {
   SUMMARY_CARD_HELP.forEach(([id, title, key, description]) => {
-    const card = document.getElementById(id)?.closest(".info-card");
+    const card = document.getElementById(id)?.closest(".bn-stat-link, .bn-stat, .info-card");
     if (!card) return;
     attachCardInfo(card, {
       label: `About ${title}`,

@@ -55,7 +55,8 @@ import {
 } from "./api.js";
 import { formatCurrency } from "./utils_financial.js";
 import { attachCardInfo, infoContent, pageStatInfo } from "./card_info.js";
-import { makeStatClickable, renderQuickAmounts, renderUpcomingInstalments } from "./ui.js";
+import { renderQuickAmounts, renderUpcomingInstalments } from "./ui.js";
+import { getParam, setParam, bindCardLinks, setTabCount, markTabSelected, makeRowClickable } from "./bn_list_ui.js";
 
 // ── Global state ────────────────────────────────────────────────────────────
 let currentUser = null;
@@ -159,54 +160,30 @@ function setupEventListeners() {
     downloadExport("exports.loans", {groupId: selectedGroupId});
   });
 
-  // The four headline tiles drill into the matching tab — tapping "Pending: 4"
-  // should show those four loans, not do nothing.
-  const jumpToTab = (tab) => () => {
+  // The four headline figures drill into the matching tab and scroll to the list.
+  bindCardLinks(".bn-stat-link[data-loan-tab]", "loan-tab", (tab) => {
     currentTab = tab;
-    document.querySelectorAll(".action-tab").forEach((t) => {
-      t.classList.toggle("active", t.dataset.tab === tab);
-    });
     renderLoans();
-    document.getElementById("loansContainer")
-      ?.scrollIntoView({behavior: "smooth", block: "start"});
-  };
-  makeStatClickable("pendingCount", {
-    onClick: jumpToTab("pending"), label: "Show pending loan requests",
-  });
-  makeStatClickable("activeCount", {
-    onClick: jumpToTab("active"), label: "Show active loans",
-  });
-  makeStatClickable("totalDisbursed", {
-    onClick: jumpToTab("active"), label: "Show the loans this was paid out on",
-  });
-  makeStatClickable("totalOutstanding", {
-    onClick: jumpToTab("overdue"), label: "Show overdue loans",
-  });
+  }, () => document.getElementById("loansListAnchor"));
 
-  // Standardized info toggles on the four headline stat cards
+  // Info panels on the four headline figures.
   attachPageStatInfo("pendingCount", "Pending Requests",
-    "Loan requests members have submitted that are waiting for an admin decision. None of this money has moved yet.",
-    [["Click the card", "to see pending requests"]]);
+    "Loan requests members have submitted that are waiting for an admin decision. None of this money has moved yet.");
   attachPageStatInfo("activeCount", "Active Loans",
-    "Loans that have been approved or disbursed and are being repaid. Members are current on these.",
-    [["Click the card", "to see active loans"]]);
+    "Loans that have been approved or disbursed and are being repaid. Members are current on these.");
   attachPageStatInfo("totalDisbursed", "Total Disbursed",
-    "Total loan principal paid out to members so far. Counts approved, disbursed and completed loans.",
-    [["Click the card", "to see the loans"]]);
+    "Total loan principal paid out to members so far. Counts approved, disbursed and completed loans.");
   attachPageStatInfo("totalOutstanding", "Outstanding Balance",
-    "What members still owe on active loans right now. This is today's position.",
-    [["Click the card", "to see overdue loans"]]);
+    "What members still owe on active loans right now. This is today's position.");
 
   // The tabs are the ONLY status filter now — the duplicate (and broken)
   // #loanFilterDropdown was removed from the page. See the comment beside
   // the tab strip in manage_loans.html.
   document.querySelectorAll(".action-tab").forEach((tab) => {
     tab.addEventListener("click", () => {
-      document.querySelectorAll(".action-tab").forEach((t) => t.classList.remove("active"));
-      tab.classList.add("active");
       currentTab = tab.dataset.tab;
+      setParam("tab", currentTab);
       renderLoans();
-      document.getElementById("loansContainer")?.scrollIntoView({ behavior: "smooth", block: "start" });
     });
   });
 
@@ -484,6 +461,9 @@ function renderPendingPayments() {
   const listEl = document.getElementById("pendingLoanPaymentsList");
   const badge = document.getElementById("pendingPaymentsCountBadge");
   if (badge) badge.textContent = String(pendingPayments.length);
+  // An empty review queue is not worth a card: show it only when payments wait.
+  const panel = document.getElementById("pendingLoanPaymentsSection");
+  if (panel) panel.hidden = pendingPayments.length === 0;
   if (!listEl) return;
   listEl.textContent = "";
 
@@ -697,18 +677,18 @@ function inAcctPeriod(dateStr, period) {
  */
 function acctTotalTile(label, value, cls, opts = {}) {
   const tile = document.createElement(opts.onClick ? "button" : "div");
-  tile.className = "acct-total" + (opts.onClick ? " is-clickable" : "");
+  tile.className = opts.onClick ? "bn-stat-link" : "bn-stat";
   if (opts.onClick) {
     tile.type = "button";
     tile.addEventListener("click", opts.onClick);
   }
 
   const l = document.createElement("div");
-  l.className = "acct-total-label";
+  l.className = "bn-stat-label";
   l.setAttribute("data-info-label", "");
   l.textContent = label;
   const v = document.createElement("div");
-  v.className = "acct-total-value" + (cls ? " " + cls : "");
+  v.className = "bn-stat-value" + (cls === "pos" ? " is-success" : cls === "neg" ? " is-danger" : cls === "warn" ? " is-warning" : "");
   v.textContent = value;
   tile.append(l, v);
 
@@ -1076,9 +1056,7 @@ function renderAccountantSummary() {
     const periodName = acctPeriodLabel(period);
     const jump = (tab) => () => {
       currentTab = tab;
-      document.querySelectorAll(".action-tab").forEach((t) => {
-        t.classList.toggle("active", t.dataset.tab === tab);
-      });
+      setParam("tab", tab);
       renderLoans();
       document.getElementById("loansContainer")
         ?.scrollIntoView({behavior: "smooth", block: "start"});
@@ -1099,27 +1077,6 @@ function renderAccountantSummary() {
         onClick: jump("active"),
         info: `How many loans had money paid out ${periodName.toLowerCase()}.`,
         rows: () => loansDisbursedRows(),
-      }),
-      acctTotalTile("Active loans · today", String(activeCount), "", {
-        onClick: jump("active"),
-        info: "Loans currently being repaid — approved or disbursed, not yet fully repaid. "
-          + "Today's position, not the period selected above.",
-        rows: () => activeLoanRows(),
-      }),
-      acctTotalTile("Still owed on loans · today", formatCurrency(outstanding), outstanding > 0 ? "neg" : "", {
-        onClick: jump("overdue"),
-        info: "Total still owed on active loans right now — principal and interest not yet repaid. "
-          + "Today's position, not the period selected above.",
-        rows: () => {
-          const rows = activeLoanRows();
-          if (!rows) return undefined;
-          // Who is actually overdue is a different question from who has a
-          // balance — both are shown rather than conflated.
-          return [
-            ...rows,
-            ["Borrowers overdue", String(followups.length)],
-          ];
-        },
       }),
       /* Interest earned was missing entirely — a loan accounting summary that
          omits what the lending actually EARNED is not a summary. It is the
@@ -1199,9 +1156,36 @@ function renderAccountantSummary() {
 }
 
 // ── Render loans ─────────────────────────────────────────────────────────────
+const LOAN_TABS = ["all", "pending", "active", "repaid", "cancelled", "overdue"];
+let loanTabParamApplied = false;
+
+/** Tab pills: counts per tab (all loans of the group, before the borrower filter) and the selected look. */
+function syncLoanTabs() {
+  const counts = {
+    all: loans.length,
+    pending: loans.filter((l) => l.status === "pending").length,
+    active: loans.filter(isLoanActive).length,
+    repaid: loans.filter(isLoanSettled).length,
+    cancelled: loans.filter((l) => l.status === "rejected").length,
+    overdue: loans.filter(isLoanOverdue).length,
+  };
+  const tabs = Array.from(document.querySelectorAll(".action-tab"));
+  tabs.forEach((t) => {
+    setTabCount(t, counts[t.dataset.tab] ?? 0);
+    t.classList.toggle("active", t.dataset.tab === currentTab);
+  });
+  markTabSelected(tabs, tabs.find((t) => t.dataset.tab === currentTab) || null);
+}
+
 function renderLoans() {
   const container = loansContainer();
   if (!container) return;
+  if (!loanTabParamApplied) {
+    loanTabParamApplied = true;
+    const wanted = getParam("tab");
+    if (LOAN_TABS.includes(wanted)) currentTab = wanted;
+  }
+  syncLoanTabs();
 
   let filtered = [];
   switch (currentTab) {
@@ -1424,6 +1408,7 @@ function createLoanRow(loan) {
   row.appendChild(actionsCell);
 
   if (loan.status !== "pending") {
+    makeRowClickable(row, `Open loan details for ${borrowerName}`, () => showLoanDetails(loan.loanId));
     return row;
   }
 
@@ -2905,7 +2890,7 @@ function promptForReason(opts) {
  */
 function attachPageStatInfo(valueElId, title, description, rows) {
   const valueEl = document.getElementById(valueElId);
-  const card = valueEl?.closest(".page-stat");
+  const card = valueEl?.closest(".page-stat, .bn-stat-link");
   if (!card) return;
   pageStatInfo(card, { title, description, rows });
 }

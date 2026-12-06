@@ -39,7 +39,7 @@
 // payment claim), not just display. It was read-only before, which is why every
 // stat-modal button was a link to a management page.
 import { requireSession, apiGet, apiPost, logout, ApiError, redirectToLogin } from "./api.js";
-import { formatCurrency, formatCurrencyFromMinor } from "./utils_financial.js";
+import { formatCurrency } from "./utils_financial.js";
 import { cycleMonths } from "./obligation_months.js";
 import { attachCardInfo, infoContent, closeInfoPanel } from "./card_info.js";
 
@@ -378,8 +378,7 @@ function applyDashboardMonthFilter() {
 
   setText("totalCollections", formatCurrency(fromMinor(collectedMinor)));
 
-  const valueEl = document.getElementById("totalCollections");
-  const labelEl = valueEl ? valueEl.nextElementSibling : null;
+  const labelEl = document.getElementById("totalCollectionsLabel");
   if (labelEl) {
     labelEl.textContent =
       scope === "all"
@@ -421,20 +420,6 @@ function currentGroupId() {
  * @param {number} year
  */
 function applyScopeToBalanceCards(scope, year) {
-  // Labels stay clean; the qualifier is said ONCE below.
-  [
-    ["activeLoans", "Active loans"],
-    ["pendingApprovals", "Pending"],
-    ["totalArrears", "Contributions overdue"],
-  ].forEach(([id, base]) => {
-    const v = document.getElementById(id);
-    const label = v ? v.nextElementSibling : null;
-    if (label) label.textContent = base;
-    // Remove the per-card note the first version wrote.
-    const stale = v?.closest(".stat-card")?.querySelector(".stat-scope-note");
-    if (stale) stale.remove();
-  });
-
   /* SAID ONCE, BESIDE THE FILTER.
      The first version put "As of today — not filtered by month" on all three
      balance cards, which put the same sentence on screen three times in one
@@ -457,13 +442,11 @@ function applyScopeToBalanceCards(scope, year) {
 }
 
 /* ------------------------------------------------------------------ *
- * Collection-trends pie charts (numeric-only; safe innerHTML)
+ * Collection trends (monthly bars, built with createElement)
  * ------------------------------------------------------------------ */
 
 /**
- * Render the analytics pie charts from the loaded payments/loans. Every value
- * fed in is a computed number and every label is a hard-coded literal — there is
- * no server-authored string in the generated SVG markup.
+ * Render the monthly collected-vs-disbursed bars from the loaded payments/loans.
  */
 function renderCollectionTrends() {
   const chartContainer =
@@ -496,8 +479,9 @@ function renderCollectionTrends() {
     withinRange(l, "createdAt", "approvedAt"),
   );
 
-  // Monthly buckets for the primary trend + the aggregate totals the
-  // secondary breakdown pies use. All integer minor units.
+  // Monthly buckets for the trend bars, in integer minor units. The one-ratio donuts that used
+  // to sit under the bars (type split, collections vs arrears, participation, income sources)
+  // were removed in UI v2: each was a single number better read as a figure elsewhere on the page.
   const monthlyCollected = {};
   const monthlyDisbursed = {};
   MONTHS.forEach((m) => {
@@ -505,27 +489,14 @@ function renderCollectionTrends() {
     monthlyDisbursed[m] = 0;
   });
 
-  let seedMinor = 0;
-  let monthlyMinor = 0;
-  let approvedMinor = 0;
-  let interestMinor = 0;
-  const payingMembers = new Set();
-
   for (const p of rangedPayments) {
-    const paidMinor = toMinor(p.amountPaid);
-    const verified = isVerifiedPayment(p);
-    if (String(p.paymentType) === "seed_money") seedMinor += paidMinor;
-    if (String(p.paymentType) === "monthly_contribution") monthlyMinor += paidMinor;
-    if (verified) {
-      approvedMinor += paidMinor;
-      if (p.month && monthlyCollected[p.month] !== undefined) {
-        monthlyCollected[p.month] += paidMinor;
-      }
+    if (!isVerifiedPayment(p)) continue;
+    if (p.month && monthlyCollected[p.month] !== undefined) {
+      monthlyCollected[p.month] += toMinor(p.amountPaid);
     }
-    if (paidMinor > 0) payingMembers.add(String(p.uid));
   }
 
-  // A loan's principal counts as "disbursed" once money has left the pot —
+  // A loan's principal counts as "disbursed" once money has left the pot,
   // i.e. any status past pending. Bucket it by the month the money moved
   // (disbursedAt), falling back to approvedAt/createdAt when older rows lack it.
   const DISBURSED_STATUSES = new Set([
@@ -535,8 +506,6 @@ function renderCollectionTrends() {
     "defaulted",
   ]);
   for (const l of rangedLoans) {
-    // Interest actually collected = interest on completed loans only.
-    if (String(l.status) === "completed") interestMinor += toMinor(l.totalInterest);
     if (!DISBURSED_STATUSES.has(String(l.status))) continue;
     const when = parseServerDate(l.disbursedAt || l.approvedAt || l.createdAt);
     if (!when) continue;
@@ -546,104 +515,16 @@ function renderCollectionTrends() {
     }
   }
 
-  const totalMembers = groupData.members.length;
-  const membersWithPayments = payingMembers.size;
-  // Arrears is a POINT-IN-TIME BALANCE, not a flow, so it is neither re-summed
-  // in the browser nor scoped to the trend range. It reads the same
-  // server figure as the Arrears tile (payments.groupArrears.totalArrears =
-  // unpaid obligations + live penalties across all active members).
-  //
-  // It previously summed the persisted `payments.arrears` column over
-  // rangedPayments. That was wrong twice over: arrears is DERIVED from
-  // group_rules (an obligation nobody recorded a row for has no row to sum),
-  // and range-scoping a balance invents a figure. Live proof: it rendered
-  // 172,800.00 against a true 393,200.00 on the same screen as the tile.
-  const arrearsMinor =
-    groupData.groupArrears && groupData.groupArrears.totalArrears != null
-      ? toMinor(groupData.groupArrears.totalArrears)
-      : 0;
-
   // Only chart months that actually have activity, in calendar order.
   const activeMonths = MONTHS.filter(
     (m) => monthlyCollected[m] > 0 || monthlyDisbursed[m] > 0,
   );
 
-  // Secondary breakdown pies — each skipped when it has no data to show.
-  let pieHTML = "";
-  const typeTotal = seedMinor + monthlyMinor;
-  if (typeTotal > 0) {
-    pieHTML += createPieChart(
-      "Payment Type Breakdown",
-      [
-        { label: "Seed Money", value: seedMinor, color: "var(--bn-success)" },
-        { label: "Monthly Contributions", value: monthlyMinor, color: "var(--bn-info)" },
-      ],
-      typeTotal,
-      // NOT "Total Collections" — this pie IS range-scoped (it is a flow
-      // breakdown, which is the honest thing to scope), so calling it "total"
-      // put 260.0K next to the all-time 505,000.00 with no way to tell why.
-      "Collections in range",
-    );
-  }
-  // Both segments are CUMULATIVE and server-computed, because arrears above is a
-  // balance. Pairing the range-scoped `approvedMinor` against a cumulative
-  // arrears would put two different scopes in one ratio — the same defect the
-  // compliance panel was fixed for ("a list under a total must add up to it").
-  const collectedAllTimeMinor =
-    groupData.summary && groupData.summary.verifiedCollected != null
-      ? toMinor(groupData.summary.verifiedCollected)
-      : approvedMinor;
-  const financialTotal = collectedAllTimeMinor + arrearsMinor;
-  if (financialTotal > 0) {
-    pieHTML += createPieChart(
-      // Scope is in the title on purpose: these pies sit inside the
-      // "Last 6 months" trend card, and this one deliberately is not ranged.
-      "Collections vs Arrears (all time)",
-      [
-        { label: "Collections", value: collectedAllTimeMinor, color: "var(--bn-success)" },
-        { label: "Arrears", value: arrearsMinor, color: "var(--bn-danger)" },
-      ],
-      financialTotal,
-      "Financial Health",
-    );
-  }
-  const financialActivity = typeTotal + financialTotal + interestMinor;
-  if (totalMembers > 0 && financialActivity > 0) {
-    pieHTML += createPieChart(
-      "Member Participation",
-      [
-        { label: "Active Members", value: membersWithPayments, color: "var(--bn-success)" },
-        {
-          label: "Inactive Members",
-          value: totalMembers - membersWithPayments,
-          color: "var(--bn-gray-400)",
-        },
-      ],
-      totalMembers,
-      "Participation",
-      true,
-    );
-  }
-  const incomeTotal = typeTotal + interestMinor;
-  if (incomeTotal > 0 && interestMinor > 0) {
-    pieHTML += createPieChart(
-      "Income Sources",
-      [
-        { label: "Contributions", value: typeTotal, color: "var(--bn-info)" },
-        { label: "Loan Interest", value: interestMinor, color: "var(--bn-accent)" },
-      ],
-      incomeTotal,
-      "Total Income",
-    );
-  }
-
-  // This card holds a full-width monthly trend on top and (optionally) a grid
-  // of breakdown pies below, so drop the grid layout the inline style sets.
   chartContainer.style.display = "block";
 
-  if (activeMonths.length === 0 && !pieHTML) {
+  if (activeMonths.length === 0) {
     chartContainer.replaceChildren(
-      buildEmptyState("\u{1F4CA}", "No collection data for the current cycle yet"),
+      buildEmptyState("", "No collection data for the current cycle yet"),
     );
     return;
   }
@@ -751,102 +632,6 @@ function renderCollectionTrends() {
     chartContainer.appendChild(chart);
   }
 
-  if (pieHTML) {
-    const heading = document.createElement("div");
-    heading.className = "trend-breakdown-heading";
-    heading.textContent = "Breakdowns";
-    chartContainer.appendChild(heading);
-
-    const pieGrid = document.createElement("div");
-    pieGrid.className = "pie-grid";
-    // Numeric-only markup — every value is a computed number and every label
-    // is a hard-coded literal run through escapeStatic in createPieChart.
-    pieGrid.innerHTML = pieHTML;
-    chartContainer.appendChild(pieGrid);
-  }
-}
-
-/**
- * Build one SVG donut chart as a markup string. Values are minor-unit integers
- * (isCount charts show raw counts). Contains no server-authored strings — every
- * label is a hard-coded literal run through escapeStatic — so it is safe as
- * innerHTML. Segments render fully visible (no fade-in).
- * @param {string} title
- * @param {Array<Object>} segments {label, value(minor or count), color}
- * @param {number} total
- * @param {string} centerLabel
- * @param {boolean} [isCount]
- * @return {string}
- */
-function createPieChart(title, segments, total, centerLabel, isCount = false) {
-  const centerX = 120;
-  const centerY = 120;
-  const radius = 80;
-  const strokeWidth = 32;
-  const circumference = 2 * Math.PI * radius;
-
-  let segmentsHTML = "";
-  let legendHTML = "";
-  let cumulativeLength = 0;
-
-  const valid = segments
-    .filter((s) => (s.value || 0) > 0)
-    .map((s) => ({ ...s, percentage: total > 0 ? (s.value / total) * 100 : 0 }));
-
-  segmentsHTML +=
-    `<circle class="pie-chart-track" cx="${centerX}" cy="${centerY}" r="${radius}" ` +
-    `fill="none" stroke="var(--bn-gray-100)" stroke-width="${strokeWidth}" />`;
-
-  valid.forEach((segment) => {
-    const percentage = Math.min(segment.percentage || 0, 100);
-    if (percentage <= 0) return;
-
-    const arcLength = (percentage / 100) * circumference;
-    const dashArray = `${arcLength} ${circumference - arcLength}`;
-    const dashOffset = -cumulativeLength;
-    cumulativeLength += arcLength;
-
-    segmentsHTML +=
-      `<circle class="pie-chart-segment" cx="${centerX}" cy="${centerY}" r="${radius}" ` +
-      `fill="none" stroke="${segment.color}" stroke-width="${strokeWidth}" ` +
-      `stroke-dasharray="${dashArray}" stroke-dashoffset="${dashOffset}" ` +
-      `stroke-linecap="butt" data-percentage="${percentage.toFixed(1)}" />`;
-
-    const displayValue = isCount
-      ? String(Math.round(segment.value))
-      : formatCurrencyFromMinor(segment.value != null ? segment.value : 0);
-    legendHTML +=
-      `<div class="legend-item">` +
-      `<span class="legend-dot" style="background: ${segment.color};"></span>` +
-      `<div style="flex: 1; display: flex; justify-content: space-between; align-items: center; gap: var(--bn-space-2); min-width: 0;">` +
-      `<span style="font-size: var(--bn-text-sm); color: var(--bn-gray-700); overflow-wrap: anywhere;">${escapeStatic(segment.label)}</span>` +
-      `<span style="font-weight: 600; color: var(--bn-dark); white-space: nowrap;">${displayValue}</span>` +
-      `</div></div>`;
-  });
-
-  const mainPercentage = valid[0]?.percentage || 0;
-  const centerDisplay = isCount
-    ? `${Math.round(valid[0]?.value || 0)} / ${Math.round(total)}`
-    : `${mainPercentage.toFixed(0)}%`;
-  const centerSubDisplay = isCount
-    ? `${total > 0 ? Math.round(((valid[0]?.value || 0) / total) * 100) : 0}%`
-    : formatCurrencyShortFromMinor(total);
-
-  return (
-    `<div class="pie-chart-container">` +
-    `<div class="pie-chart-title">${escapeStatic(title)}</div>` +
-    `<div class="pie-chart-wrapper">` +
-    `<svg class="pie-chart-svg" viewBox="0 0 240 240" style="width: 100%; height: 100%;">` +
-    `<g transform="rotate(-90 ${centerX} ${centerY})">${segmentsHTML}</g>` +
-    `</svg>` +
-    `<div class="pie-chart-center">` +
-    `<div class="pie-chart-center-value">${centerDisplay}</div>` +
-    `<div class="pie-chart-center-label">${escapeStatic(centerLabel)}</div>` +
-    `<div style="font-size: var(--bn-text-xs); color: var(--bn-gray); margin-top: var(--bn-space-1);">${centerSubDisplay}</div>` +
-    `</div></div>` +
-    `<div class="pie-chart-legend">${legendHTML}</div>` +
-    `</div>`
-  );
 }
 
 /* ------------------------------------------------------------------ *
@@ -974,135 +759,83 @@ window.selectGroup = selectGroup;
  * ------------------------------------------------------------------ */
 
 /**
- * Render up to 5 pending approvals (loans + payments) into the sidebar list.
+ * Needs attention: one link row for each kind of work waiting on an admin (payments to
+ * approve, loan requests to decide, members past due). Each row opens the page and tab that
+ * holds those rows. The section is hidden when nothing is waiting. Counts are counts of rows
+ * already loaded; the overdue total is the server's own figure.
  */
 function loadPendingApprovals() {
-  const list = document.getElementById("pendingApprovalsList");
-  if (!list) return;
+  const card = document.getElementById("needsAttentionCard");
+  const list = document.getElementById("needsAttentionList");
+  if (!card || !list) return;
   list.replaceChildren();
 
-  const pending = collectPendingItems();
-
-  if (!pending.length) {
-    list.appendChild(buildEmptyState("✅", "No pending approvals"));
-    return;
-  }
-
-  const shown = pending.slice(0, 5);
-  for (const item of shown) {
-    list.appendChild(buildApprovalRow(item));
-  }
-  // The Pending figure at the top counts payments and loans together; say how many of them
-  // this list shows so the two numbers can be reconciled.
-  if (pending.length > shown.length) {
-    const more = document.createElement("p");
-    more.className = "approval-more";
-    more.textContent = `Showing ${shown.length} of ${pending.length}`;
-    list.appendChild(more);
-  }
-}
-
-/**
- * Gather pending loans and payments into a common shape.
- * @return {Array<Object>}
- */
-function collectPendingItems() {
-  const items = [];
-  const groupName = (currentGroup && currentGroup.groupName) || "";
-
-  for (const loan of groupData.loans) {
-    if (String(loan.status) !== "pending") continue;
-    items.push({
-      id: loan.loanId,
-      type: "loan",
-      name: loan.borrowerName || "Member",
-      amountStr: String(loan.principalAmount || "0.00"),
-      groupName,
-    });
-  }
-
-  for (const p of groupData.payments) {
-    if (String(p.approvalStatus) !== "pending") continue;
-    items.push({
-      id: p.paymentId,
-      type: "payment",
-      name: memberNameById.get(String(p.uid)) || "Member",
-      amountStr: String(p.amountPaid || "0.00"),
-      groupName,
-    });
-  }
-  return items;
-}
-
-/**
- * One approval row. "Approve"/"Reject" navigate to the dedicated management page
- * for the money-write flow — this read port does not move money inline.
- * @param {Object} item
- * @return {HTMLElement}
- */
-function buildApprovalRow(item) {
-  const row = document.createElement("div");
-  row.className = "approval-item";
-
-  const avatar = document.createElement("div");
-  avatar.className = "approval-avatar";
-  avatar.textContent = (item.name || "M").charAt(0);
-
-  const info = document.createElement("div");
-  info.className = "approval-info";
-  const name = document.createElement("div");
-  name.className = "approval-name";
-  name.textContent =
-    item.type === "loan" ? `Loan - ${item.name}` : `Payment - ${item.name}`;
-  const detail = document.createElement("div");
-  detail.className = "approval-detail";
-  detail.textContent = item.groupName;
-  info.appendChild(name);
-  info.appendChild(detail);
-
-  const amountWrap = document.createElement("div");
-  const amount = document.createElement("div");
-  amount.className = "approval-amount";
-  amount.textContent = formatCurrencyShort(item.amountStr);
-  const typeLabel = document.createElement("div");
-  typeLabel.className = "approval-type";
-  typeLabel.textContent = item.type;
-  amountWrap.appendChild(amount);
-  amountWrap.appendChild(typeLabel);
-
-  const actions = document.createElement("div");
-  actions.className = "approval-actions";
-  const approveBtn = document.createElement("button");
-  approveBtn.className = "approval-btn approval-btn-approve";
-  approveBtn.title = "Review & approve";
-  approveBtn.textContent = "✓";
-  approveBtn.addEventListener("click", () => gotoApproval(item));
-  const rejectBtn = document.createElement("button");
-  rejectBtn.className = "approval-btn approval-btn-reject";
-  rejectBtn.title = "Review & reject";
-  rejectBtn.textContent = "✕";
-  rejectBtn.addEventListener("click", () => gotoApproval(item));
-  actions.appendChild(approveBtn);
-  actions.appendChild(rejectBtn);
-
-  row.appendChild(avatar);
-  row.appendChild(info);
-  row.appendChild(amountWrap);
-  row.appendChild(actions);
-  return row;
-}
-
-/**
- * Navigate to the management page where an item is approved/rejected.
- * @param {Object} item
- */
-function gotoApproval(item) {
   const groupId = currentGroup ? currentGroup.groupId : "";
-  if (!groupId) return;
-  window.location.href =
-    item.type === "loan"
-      ? `manage_loans.html?groupId=${encodeURIComponent(groupId)}`
-      : `manage_payments.html?groupId=${encodeURIComponent(groupId)}&tab=pending`;
+  const gq = groupId ? `groupId=${encodeURIComponent(groupId)}&` : "";
+  const names = (uids) => {
+    const seen = [];
+    uids.forEach((n) => { if (n && !seen.includes(n)) seen.push(n); });
+    return seen.length > 3 ? `${seen.slice(0, 3).join(", ")} and ${seen.length - 3} more` : seen.join(", ");
+  };
+  const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+  const pendingPayments = groupData.payments.filter((p) => String(p.approvalStatus) === "pending");
+  const pendingLoans = groupData.loans.filter((l) => String(l.status) === "pending");
+  const ga = groupData.groupArrears;
+  const behind = ga && ga.membersInArrears != null ? Number(ga.membersInArrears) : 0;
+
+  const rows = [];
+  if (pendingPayments.length) {
+    rows.push({
+      count: pendingPayments.length,
+      tone: "pending",
+      title: `${plural(pendingPayments.length, "payment", "payments")} waiting for approval`,
+      sub: names(pendingPayments.map((p) => memberNameById.get(String(p.uid)))),
+      href: `manage_payments.html?${gq}tab=pending`,
+    });
+  }
+  if (pendingLoans.length) {
+    rows.push({
+      count: pendingLoans.length,
+      tone: "pending",
+      title: `${plural(pendingLoans.length, "loan request", "loan requests")} waiting for a decision`,
+      sub: names(pendingLoans.map((l) => l.borrowerName)),
+      href: `manage_loans.html?${gq}tab=pending`,
+    });
+  }
+  if (behind > 0) {
+    rows.push({
+      count: behind,
+      tone: "late",
+      title: `${plural(behind, "member", "members")} past due`,
+      sub: `${formatCurrency(ga.totalArrears != null ? ga.totalArrears : "0.00")} overdue in total`,
+      href: `manage_payments.html?${gq}tab=arrears`,
+    });
+  }
+
+  rows.forEach((r) => {
+    const a = document.createElement("a");
+    a.className = "attn-row";
+    a.href = r.href;
+    const count = document.createElement("span");
+    count.className = `attn-count is-${r.tone}`;
+    count.textContent = String(r.count);
+    const text = document.createElement("span");
+    text.className = "attn-text";
+    const title = document.createElement("div");
+    title.className = "attn-title";
+    title.textContent = r.title;
+    text.appendChild(title);
+    if (r.sub) {
+      const sub = document.createElement("div");
+      sub.className = "attn-sub";
+      sub.textContent = r.sub;
+      text.appendChild(sub);
+    }
+    a.append(count, text);
+    list.appendChild(a);
+  });
+  card.hidden = rows.length === 0;
 }
 
 /* ------------------------------------------------------------------ *
@@ -1168,7 +901,7 @@ async function loadDuePayments() {
   }
 
   for (const payment of due.slice(0, 6)) {
-    const card = buildDuePaymentCard(payment);
+    const card = buildDuePaymentCard(payment, groupId);
     container.appendChild(card);
     // Attach an "i" info toggle that opens a bn-info-panel popover using the
     // same shared pattern as the four stat cards — title, description, rows,
@@ -1187,11 +920,15 @@ async function loadDuePayments() {
  * the two actions (View Details / Record Payment).
  *
  * @param {Object} payment  { memberId, memberName, amountStr, breakdown }
+ * @param {string} groupId
  * @return {HTMLElement}
  */
-function buildDuePaymentCard(payment) {
-  const card = document.createElement("div");
+function buildDuePaymentCard(payment, groupId) {
+  // The whole row is a link: it opens Payments on the Arrears tab for that member (record a
+  // payment is offered there). The "?" inside it only explains and never navigates.
+  const card = document.createElement("a");
   card.className = "due-payment-card";
+  card.href = `manage_payments.html?groupId=${encodeURIComponent(groupId)}&tab=arrears&memberId=${encodeURIComponent(payment.memberId)}`;
 
   // Row 1: avatar + name (amount on its own row below so the identity is clear)
   const topRow = document.createElement("div");
@@ -1420,12 +1157,9 @@ function attachDuePaymentCardInfo(card, payment, groupId) {
  * @return {HTMLElement}
  */
 function buildMoreDueCard(more, groupId) {
-  const card = document.createElement("button");
-  card.type = "button";
+  const card = document.createElement("a");
   card.className = "due-payment-card due-payment-more";
-  card.addEventListener("click", () => {
-    window.location.href = `manage_payments.html?groupId=${encodeURIComponent(groupId)}&tab=arrears`;
-  });
+  card.href = `manage_payments.html?groupId=${encodeURIComponent(groupId)}&tab=arrears`;
 
   const label = document.createElement("span");
   label.textContent = `${more} more ${more === 1 ? "member" : "members"} owing`;
@@ -1858,7 +1592,7 @@ function appendStatModalActions(actions, item, type) {
       makeBtn(
         "History",
         true,
-        `manage_payments.html?groupId=${encodeURIComponent(groupId)}&memberId=${encodeURIComponent(item.id)}&tab=collected`,
+        `manage_payments.html?groupId=${encodeURIComponent(groupId)}&memberId=${encodeURIComponent(item.id)}&tab=recent`,
       ),
     );
   }
@@ -1963,24 +1697,6 @@ async function renderGroupHealth(groupId, scope) {
     }
   }
 
-  // ── Who owes what ─────────────────────────────────────────────────────────
-  // The point of the card. Previously this was one aggregate line ("Outstanding
-  // to date: 139,900") plus a link to another page — true, but useless to a
-  // treasurer, who needs the NAME, the ITEMS, the DUE DATES and a way to act.
-  if (compliance && Array.isArray(compliance.behind) && compliance.behind.length) {
-    const toDate = compliance.toDate || {};
-    host.appendChild(healthSectionTitle(
-      "Who owes what",
-      `${compliance.behind.length} ${compliance.behind.length === 1 ? "member" : "members"} owing ${formatCurrency(toDate.outstanding || "0.00")} in total`
-    ));
-    const list = document.createElement("div");
-    list.className = "health-debtors";
-    compliance.behind.forEach((m) => list.appendChild(debtorRow(m)));
-    host.appendChild(list);
-  } else if (compliance) {
-    host.appendChild(healthSectionTitle("Who owes what", "Everyone is up to date"));
-  }
-
   // ── Figure rows ───────────────────────────────────────────────────────────
   const rows = [];
   if (compliance) {
@@ -2050,7 +1766,7 @@ async function renderGroupHealth(groupId, scope) {
     return a;
   };
   const gid = encodeURIComponent(groupId);
-  links.appendChild(mkLink("All payments", `manage_payments.html?groupId=${gid}&tab=arrears`));
+  links.appendChild(mkLink("All payments", `manage_payments.html?groupId=${gid}&tab=recent`));
   links.appendChild(mkLink("Full accounting", `analytics.html?groupId=${gid}`));
   host.appendChild(links);
 }
@@ -2060,21 +1776,17 @@ async function renderGroupHealth(groupId, scope) {
    server-computed percentage. Nothing here divides, sums or compares money —
    the widths are drawn from percentages the API already worked out.
 
-   The three streams are a CATEGORICAL encoding (identity: which obligation),
-   assigned in fixed order and never cycled. Palette validated with the dataviz
-   validator against this surface: #2563EB / #047857 / #A68B1F pass the
-   lightness band, chroma floor, contrast, and CVD separation (worst adjacent
-   pair ΔE 12.6 protan, 19.1 normal). Tritan sits at 7.5 — the band that is
-   legal ONLY with secondary encoding, which is why every stream also carries a
-   text label and a legend, and the order never changes.
+   The streams are a CATEGORICAL encoding (identity: which obligation), in fixed order and
+   never cycled: petrol (brand), green, stone. Every stream also carries a text label and a
+   legend, so colour is never the only cue (UI v2 palette; gold retired).
 ──────────────────────────────────────────────────────────────────────────── */
 
 /** Fixed stream order and colour. Never cycled, never reassigned by rank. */
 const HEALTH_STREAM_COLORS = {
-  seed_money: "#2563EB",
-  monthly_contribution: "#047857",
-  loan_repayments: "#A68B1F",
-  service_fee: "#7C3AED",
+  seed_money: "#0E5E6F",
+  monthly_contribution: "#15803D",
+  loan_repayments: "#57534E",
+  service_fee: "#A8A29E",
 };
 
 /**
@@ -2266,104 +1978,6 @@ function collectionsChart(months) {
   scroll.appendChild(plot);
   wrap.appendChild(scroll);
   return wrap;
-}
-
-/**
- * One member who owes money: what they owe, itemised, with due dates, how late
- * each item is, and a button that records a payment against THAT obligation.
- * @param {Object} m a `behind[]` entry from payments.compliance
- * @return {HTMLElement}
- */
-function debtorRow(m) {
-  const row = document.createElement("details");
-  row.className = "health-debtor";
-
-  const summary = document.createElement("summary");
-  summary.className = "health-debtor-summary";
-
-  const who = document.createElement("div");
-  who.className = "health-debtor-who";
-  const name = document.createElement("span");
-  name.className = "health-debtor-name";
-  name.textContent = m.name;
-  who.appendChild(name);
-
-  const items = Array.isArray(m.items) ? m.items : [];
-  const meta = document.createElement("span");
-  meta.className = "health-debtor-meta";
-  const late = items.filter((i) => i.isOverdue);
-  // Lateness stated in words as well as colour — a red pill alone is not a
-  // status encoding anyone can rely on.
-  const oldest = formatServerDate(m.oldestDueDate);
-  meta.textContent = late.length
-    ? `${late.length} overdue${oldest ? ` · oldest due ${oldest}` : ""}`
-    : `${items.length} outstanding${oldest ? ` · due ${oldest}` : ""}`;
-  who.appendChild(meta);
-
-  const amt = document.createElement("div");
-  amt.className = "health-debtor-amt";
-  const total = document.createElement("strong");
-  total.textContent = formatCurrency(m.owed);
-  amt.appendChild(total);
-  if (m.isOverdue) {
-    const pill = document.createElement("span");
-    pill.className = "health-pill health-pill-late";
-    pill.textContent = "Past due";
-    amt.appendChild(pill);
-  }
-
-  summary.append(who, amt);
-  row.appendChild(summary);
-
-  const body = document.createElement("div");
-  body.className = "health-debtor-body";
-
-  items.forEach((it) => {
-    const line = document.createElement("div");
-    line.className = "health-debt-item";
-
-    const what = document.createElement("div");
-    what.className = "health-debt-what";
-    const lbl = document.createElement("span");
-    lbl.textContent = it.label;
-    what.appendChild(lbl);
-    const when = document.createElement("span");
-    when.className = "health-debt-when";
-    const due = formatServerDate(it.dueDate);
-    when.textContent = due
-      ? (it.isOverdue
-        ? `Due ${due} · ${it.daysLate} ${it.daysLate === 1 ? "day" : "days"} late`
-        : `Due ${due}`)
-      : "No due date set";
-    if (it.isOverdue) when.classList.add("is-late");
-    what.appendChild(when);
-
-    const right = document.createElement("div");
-    right.className = "health-debt-right";
-    const money = document.createElement("span");
-    money.className = "health-debt-amt";
-    money.textContent = formatCurrency(it.amount);
-    right.appendChild(money);
-
-    const pay = document.createElement("button");
-    pay.type = "button";
-    pay.className = "btn btn-accent btn-sm health-debt-pay";
-    pay.textContent = "Record";
-    // Deep-links the modal straight to THIS obligation, so the admin does not
-    // re-pick the type and month they just read off the row.
-    pay.addEventListener("click", (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      openRecordPaymentModal(m.uid, m.name, { paymentType: it.type, month: it.month });
-    });
-    right.appendChild(pay);
-
-    line.append(what, right);
-    body.appendChild(line);
-  });
-
-  row.appendChild(body);
-  return row;
 }
 
 /* ── J13: record a payment without leaving the dashboard ─────────────────────
@@ -2640,7 +2254,7 @@ async function submitRecordPayment(options, select, amount, method, notes, submi
        unapproved. The approval is still a separate, deliberate step; it is
        just no longer hidden. Opened AFTER the reload so the new row is in the
        list this panel builds from. */
-    openStatDrill_("pendingApprovals");
+    openStatModal("pending");
   } catch (error) {
     submit.disabled = false;
     submit.querySelector("span").textContent = "Record payment";
@@ -2775,9 +2389,9 @@ window.navigateToStatPage = function navigateToStatPage(type) {
   const groupId = currentGroup.groupId;
   const pageMap = {
     arrears: `manage_payments.html?groupId=${encodeURIComponent(groupId)}&tab=arrears`,
-    collections: `manage_payments.html?groupId=${encodeURIComponent(groupId)}&tab=collected`,
+    collections: `manage_payments.html?groupId=${encodeURIComponent(groupId)}&tab=recent`,
     pending: `manage_payments.html?groupId=${encodeURIComponent(groupId)}&tab=pending`,
-    loans: `manage_loans.html?groupId=${encodeURIComponent(groupId)}`,
+    loans: `manage_loans.html?groupId=${encodeURIComponent(groupId)}&tab=active`,
   };
   const url = pageMap[type];
   if (url) window.location.href = url;
@@ -2792,12 +2406,6 @@ window.navigateToStatPage = function navigateToStatPage(type) {
  * Wire the static buttons/menus that exist independent of loaded data.
  */
 function setupEventListeners() {
-  // The visible cue, and the in-place breakdowns behind it. setupStatDrilldowns
-  // also strips each card's inline onclick — leaving it would fire the old
-  // navigation alongside the panel, and the navigation would win.
-  markStatCardsActionable();
-  setupStatDrilldowns();
-
   document
     .getElementById("logoutBtnSidebar")
     ?.addEventListener("click", handleLogout);
@@ -2866,7 +2474,7 @@ function setupCardTitleHelpers() {
       cardId: "groupHealthCard",
       title: "Group health",
       description:
-        "Collections by type against what was due, month by month, who owes what, and the group's main positions. Collections follow the month picked at the top of the page; balances such as loans outstanding and what is owed are as of today.",
+        "Collections by type against what was due, month by month, and the group's main positions. Collections follow the month picked at the top of the page; balances such as loans outstanding are as of today.",
     },
     {
       cardId: "collectionTrendsCard",
@@ -2875,10 +2483,10 @@ function setupCardTitleHelpers() {
         "Verified contributions collected and loans paid out, month by month, for the range picked in the card header. Only payments an admin has verified are counted.",
     },
     {
-      cardId: "pendingApprovalsCard",
-      title: "Pending approvals",
+      cardId: "needsAttentionCard",
+      title: "Needs attention",
       description:
-        "Payments members have uploaded and loans they have requested that are waiting for an admin decision, all periods. The list shows the first 5; the Pending figure at the top counts all of them.",
+        "Work waiting on an admin, all periods: payments members have uploaded, loan requests, and members with an overdue balance. Each row opens the page that holds those rows.",
     },
   ];
   for (const s of specs) {
@@ -2892,44 +2500,29 @@ function setupCardTitleHelpers() {
 }
 
 /**
- * Wire the four stat-card detail popovers. Each card keeps its EXISTING
- * navigateToStatPage(...) click-through unchanged; a separate small
- * ".stat-card-info-toggle" button (sibling, not nested inside the nav
- * button) opens/closes the popover on tap for touch/no-hover devices, while
- * hover/focus-within is handled purely in CSS for desktop/keyboard users. A
- * document-level listener closes any open popover on an outside click.
+ * Wire the "?" on the four figure cards (each card is a link to the rows behind it). The panel
+ * is built when it opens, so it always reflects the latest data and the month filter.
  */
 function setupStatCardPopovers() {
-  document.querySelectorAll(".stat-card-wrap").forEach((wrap) => {
-    // The in-card .stat-card-popover div is never displayed — the panel renders
-    // on <body> instead, because nested in the card it was clipped by
-    // .stats-grid's horizontal overflow and confined by the card's own stacking
-    // context. It is kept in the markup only so existing ids stay valid.
-    const source = wrap.querySelector(".stat-card-popover");
-    const oldToggle = wrap.querySelector(".stat-card-info-toggle");
-    if (source) source.hidden = true;
-    // The markup's own toggle is replaced by the shared one, so there is never
-    // a second, dead "i" button sitting next to the working one.
-    if (oldToggle) oldToggle.remove();
-
-    const key = source ? STAT_CARD_KEY_BY_POPOVER_ID[source.id] : null;
-    // Text nodes only: the "?" lives inside the label, and a re-run must not read it as text.
-    const labelEl = wrap.querySelector(".stat-label");
-    const label = labelEl
-      ? [...labelEl.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join("").trim()
-      : "";
-
-    // The host is the card button itself, so the "?" sits inline after the label instead of
-    // floating outside the card (card_info.js allows a label inside the host's own button).
-    attachCardInfo(wrap.querySelector(".stat-card") || wrap, {
-      label: label ? `About ${label}` : "More information",
-      // Built at OPEN time, not at attach time, so the panel always reflects the
-      // latest loaded data (and the month filter) without re-attaching.
+  [
+    ["statCollections", "collections", "Collections"],
+    ["statLoans", "loans", "Active loans"],
+    ["statPending", "pending", "Pending"],
+    ["statArrears", "arrears", "Contributions overdue"],
+  ].forEach(([cardId, key, label]) => {
+    const card = document.getElementById(cardId);
+    if (!card) return;
+    // The card is a link; the "?" is a separate button inside the label that explains the
+    // figure and never follows the link (card_info.js stops the click).
+    attachCardInfo(card, {
+      label: `About ${label}`,
+      // Built at OPEN time so the panel always reflects the latest loaded data (and the month
+      // filter) without re-attaching.
       content: (host) => {
-        const spec = key ? STAT_CARD_INFO[key] : null;
+        const spec = STAT_CARD_INFO[key];
         if (!spec) {
           return infoContent({
-            title: label || "Details",
+            title: label,
             description: "No details are available for this card.",
           })(host);
         }
@@ -2946,14 +2539,6 @@ function setupStatCardPopovers() {
     });
   });
 }
-
-/** Which stat card each in-markup popover div belongs to. */
-const STAT_CARD_KEY_BY_POPOVER_ID = {
-  totalCollectionsPopover: "collections",
-  activeLoansPopover: "loans",
-  pendingApprovalsPopover: "pending",
-  totalArrearsPopover: "arrears",
-};
 
 /**
  * The four admin stat cards, described ONE way.
@@ -3613,20 +3198,8 @@ let lastCompliance = null;
  */
 function renderStatCardDetails() {
   const setDetail = (valueId, text) => {
-    const v = document.getElementById(valueId);
-    const card = v && v.closest(".stat-card");
-    if (!card) return;
-    let el = card.querySelector(".stat-card-detail");
-    if (!text) { if (el) el.remove(); return; }
-    if (!el) {
-      el = document.createElement("div");
-      el.className = "stat-card-detail";
-      // After the label, so it reads as a qualifier on the figure.
-      const label = card.querySelector(".stat-label");
-      if (label) label.insertAdjacentElement("afterend", el);
-      else card.appendChild(el);
-    }
-    el.textContent = text;
+    const el = document.getElementById(`${valueId}Sub`);
+    if (el) el.textContent = text || "";
   };
 
   /* ── Collections: when money last actually came in ────────────────────────
@@ -3687,335 +3260,4 @@ function renderStatCardDetails() {
       setDetail("pendingApprovals", `${pending.length} awaiting review`);
     }
   }
-}
-
-/**
- * Give each stat card a visible cue that it opens something.
- *
- * The cards have always been buttons, but the only signal was `cursor:pointer`
- * — which does not exist on a touch screen, so on a phone an admin had no way
- * to know the figures led anywhere. Same defect, and same fix, as the member
- * dashboard's hero tiles.
- *
- * A CHEVRON, because the cards expand a panel below (setupStatDrilldowns).
- * It was briefly an arrow, when they still navigated away — the glyph has to
- * match what actually happens, or it teaches the wrong expectation. It flips
- * with the card's own aria-expanded, so cue and panel cannot disagree.
- */
-function markStatCardsActionable() {
-  document.querySelectorAll(".stat-card.clickable").forEach((card) => {
-    if (card.querySelector(".stat-card-cue")) return;
-    const cue = document.createElement("span");
-    cue.className = "stat-card-cue";
-    cue.setAttribute("aria-hidden", "true");
-    cue.textContent = "▾";
-    card.appendChild(cue);
-  });
-}
-
-/* ── Stat card drill-downs ───────────────────────────────────────────────────
-   The four cards used to NAVIGATE to manage_payments / manage_loans. That cost
-   the admin their place to answer a question the dashboard already had the data
-   for — "who owes it?", "which loan?", "how long has that been waiting?" — and
-   it is why the itemised arrears breakdown ended up two taps deep behind an "i"
-   button instead of under the figure it explains.
-
-   Each card now opens a panel below the grid, mirroring the member dashboard.
-   The full page is preserved as a button INSIDE the panel, so nothing that was
-   reachable before is lost: the tap that used to jump straight there now shows
-   the breakdown first.
-
-   No new requests — everything below is already in groupData or lastCompliance.
-   The only arithmetic is counting rows and differencing dates for wording.
-──────────────────────────────────────────────────────────────────────────── */
-
-/** Title + builder for each stat card, keyed by the card's figure id. */
-const STAT_DRILLDOWNS = {
-  totalCollections: { title: "What has been collected", build: buildCollectionsDrill },
-  activeLoans: { title: "Loans still being repaid", build: buildLoansDrill },
-  pendingApprovals: { title: "Waiting for your approval", build: buildPendingDrill },
-  totalArrears: { title: "Who owes what", build: buildArrearsDrill },
-};
-
-/** Which stat card is currently expanded, or null. */
-let openStatDrill = null;
-
-/**
- * One row: who/what, a line of context, and the amount.
- * @return {HTMLElement}
- */
-function sdRow(name, sub, amount, tone, owed) {
-  const row = document.createElement("div");
-  row.className = "sd-row";
-  const what = document.createElement("div");
-  what.className = "sd-what";
-  const n = document.createElement("div");
-  n.className = "sd-name";
-  n.textContent = name;
-  what.appendChild(n);
-  if (sub) {
-    const s = document.createElement("div");
-    s.className = "sd-sub" + (tone === "late" ? " is-late" : tone === "ok" ? " is-ok" : "");
-    s.textContent = sub;
-    what.appendChild(s);
-  }
-  row.appendChild(what);
-  if (amount) {
-    const a = document.createElement("div");
-    a.className = "sd-amt" + (owed ? " is-owed" : "");
-    a.textContent = amount;
-    row.appendChild(a);
-  }
-  return row;
-}
-
-/** @return {HTMLElement} */
-function sdTotal(label, value) {
-  const t = document.createElement("div");
-  t.className = "sd-total";
-  const l = document.createElement("span");
-  l.textContent = label;
-  const v = document.createElement("span");
-  v.className = "sd-total-value";
-  v.textContent = value;
-  t.append(l, v);
-  return t;
-}
-
-/** @return {HTMLElement} */
-function sdEmpty(text) {
-  const p = document.createElement("p");
-  p.className = "sd-empty";
-  p.textContent = text;
-  return p;
-}
-
-/**
- * @param {Array<[string, Function, string]>} actions
- * @return {HTMLElement}
- */
-function sdActions(actions) {
-  const wrap = document.createElement("div");
-  wrap.className = "sd-actions";
-  actions.forEach(([label, handler, cls]) => {
-    const b = document.createElement("button");
-    b.type = "button";
-    b.className = cls || "btn btn-secondary";
-    b.textContent = label;
-    b.addEventListener("click", handler);
-    wrap.appendChild(b);
-  });
-  return wrap;
-}
-
-/** Who owes what, itemised — the breakdown that was buried behind the "i". */
-function buildArrearsDrill(frag) {
-  const behind = Array.isArray(lastCompliance && lastCompliance.behind) ? lastCompliance.behind : [];
-  if (!behind.length) {
-    frag.appendChild(sdEmpty(lastCompliance
-      ? "Everyone is up to date — nothing outstanding."
-      : "Still loading the arrears breakdown…"));
-    return;
-  }
-
-  behind.forEach((m) => {
-    const items = Array.isArray(m.items) ? m.items : [];
-    const late = items.filter((i) => i.isOverdue).length;
-    const oldest = m.oldestDueDate ? formatServerDate(m.oldestDueDate) : "";
-    const bits = [];
-    if (late) bits.push(`${late} overdue`);
-    if (oldest) bits.push(`oldest due ${oldest}`);
-    // The member line, then each obligation under it, so the total is visibly
-    // made of its parts rather than asserted.
-    frag.appendChild(sdRow(m.name, bits.join(" · "), formatCurrency(m.owed), late ? "late" : "", true));
-    items.slice(0, 4).forEach((it) => {
-      const due = it.dueDate ? formatServerDate(it.dueDate) : "";
-      const when = it.isOverdue && it.daysLate
-        ? `Due ${due} · ${it.daysLate} ${it.daysLate === 1 ? "day" : "days"} late`
-        : due ? `Due ${due}` : "";
-      frag.appendChild(sdRow(`↳ ${it.label}`, when, formatCurrency(it.amount), it.isOverdue ? "late" : "", true));
-    });
-    if (items.length > 4) {
-      const more = document.createElement("p");
-      more.className = "sd-note";
-      more.textContent = `…and ${items.length - 4} more for ${m.name}.`;
-      frag.appendChild(more);
-    }
-  });
-
-  const toDate = (lastCompliance && lastCompliance.toDate) || {};
-  frag.appendChild(sdTotal("Total outstanding", formatCurrency(toDate.outstanding || "0.00")));
-  frag.appendChild(sdActions([
-    ["Record a payment", () => { closeStatDrill(); navigateToStatPage("arrears"); }, "btn btn-accent"],
-  ]));
-}
-
-/** Each live loan with its balance and when the next instalment falls. */
-function buildLoansDrill(frag) {
-  const live = (groupData.loans || []).filter((l) => isActiveLoan(l.status) && toMinor(l.remainingBalance) > 0);
-  if (!live.length) {
-    frag.appendChild(sdEmpty("No loans are currently being repaid."));
-  } else {
-    live.forEach((l) => {
-      const ref = l.loanNumber || `#${String(l.loanId || "").substring(0, 8).toUpperCase()}`;
-      const bits = [ref];
-      if (l.nextDueDate) {
-        const d = parseServerDate(l.nextDueDate);
-        if (d) {
-          const days = Math.ceil((d.getTime() - Date.now()) / 86400000);
-          bits.push(days < 0
-            ? `${Math.abs(days)} days overdue`
-            : days === 0 ? "due today" : `next due ${formatServerDate(l.nextDueDate)}`);
-        }
-      }
-      if (l.lastPaymentAt) bits.push(`last paid ${formatServerDate(l.lastPaymentAt)}`);
-      frag.appendChild(sdRow(
-        l.borrowerName || "Member",
-        bits.join(" · "),
-        formatCurrency(l.remainingBalance),
-        l.nextDueDate && parseServerDate(l.nextDueDate) < new Date() ? "late" : "",
-        true
-      ));
-    });
-    const total = (groupData.loansSummary || {}).activeBalance;
-    if (total != null) frag.appendChild(sdTotal("Still to collect", formatCurrency(total)));
-  }
-  frag.appendChild(sdActions([
-    ["Manage loans", () => { closeStatDrill(); navigateToStatPage("loans"); }, "btn btn-secondary"],
-  ]));
-}
-
-/** Every claim awaiting approval, oldest first — the queue to work. */
-function buildPendingDrill(frag) {
-  const pending = (groupData.payments || []).filter((p) => String(p.approvalStatus) === "pending");
-  if (!pending.length) {
-    frag.appendChild(sdEmpty("Nothing is waiting — every submitted payment has been reviewed."));
-    return;
-  }
-  pending
-    .slice()
-    .sort((a, b) => (parseServerDate(a.paidAt) || 0) - (parseServerDate(b.paidAt) || 0))
-    .forEach((p) => {
-      const when = parseServerDate(p.paidAt);
-      const days = when ? Math.floor((Date.now() - when.getTime()) / 86400000) : null;
-      const bits = [paymentTypeLabel(p.paymentType)];
-      if (p.month) bits.push(p.month);
-      if (days !== null) bits.push(days > 0 ? `waiting ${days} ${days === 1 ? "day" : "days"}` : "submitted today");
-      /* The name comes from memberNameById, the map this page already builds
-         from the roster. `p.memberName` does not exist on a payments row — an
-         earlier version read it and rendered every claim as a generic
-         "Member", which is useless in an approval queue. */
-      frag.appendChild(sdRow(
-        memberNameById.get(String(p.uid)) || "Unknown member",
-        bits.join(" · "),
-        formatCurrency(p.amountPaid),
-        days !== null && days > 7 ? "late" : "",
-        false
-      ));
-    });
-  frag.appendChild(sdActions([
-    ["Review and approve", () => { closeStatDrill(); navigateToStatPage("pending"); }, "btn btn-accent"],
-  ]));
-}
-
-/** What came in for the selected period, split by what it was for. */
-function buildCollectionsDrill(frag) {
-  const select = document.getElementById("dashboardMonthFilter");
-  const scope = select ? select.value : "all";
-  const year = new Date().getFullYear();
-
-  const rows = (groupData.payments || []).filter((p) =>
-    Number(p.year) === year && (scope === "all" || String(p.month) === scope) && isVerifiedPayment(p));
-
-  if (!rows.length) {
-    frag.appendChild(sdEmpty(scope === "all"
-      ? `No payments recorded in ${year}.`
-      : `Nothing was collected in ${scope}.`));
-    return;
-  }
-
-  // Grouped by what the money was FOR. Minor units throughout.
-  const byType = new Map();
-  let totalMinor = 0;
-  rows.forEach((p) => {
-    const key = paymentTypeLabel(p.paymentType);
-    const cur = byType.get(key) || { minor: 0, n: 0 };
-    cur.minor += toMinor(p.amountPaid);
-    cur.n += 1;
-    byType.set(key, cur);
-    totalMinor += toMinor(p.amountPaid);
-  });
-
-  [...byType.entries()].forEach(([label, v]) => {
-    frag.appendChild(sdRow(label, `${v.n} ${v.n === 1 ? "payment" : "payments"}`,
-      formatCurrency(fromMinor(v.minor)), "ok", false));
-  });
-
-  frag.appendChild(sdTotal(scope === "all" ? `Total for ${year}` : `Total for ${scope}`,
-    formatCurrency(fromMinor(totalMinor))));
-  frag.appendChild(sdActions([
-    ["See all payments", () => { closeStatDrill(); navigateToStatPage("collections"); }, "btn btn-secondary"],
-  ]));
-}
-
-/** Close the panel and clear the marker on whichever card opened it. */
-function closeStatDrill() {
-  const panel = document.getElementById("statDrilldown");
-  if (panel) panel.hidden = true;
-  if (openStatDrill) {
-    document.getElementById(openStatDrill)?.closest(".stat-card")?.setAttribute("aria-expanded", "false");
-    openStatDrill = null;
-  }
-}
-
-/**
- * Open (or toggle shut) the breakdown for one stat card.
- * @param {string} valueId the card's figure element id
- */
-function openStatDrill_(valueId) {
-  const spec = STAT_DRILLDOWNS[valueId];
-  const panel = document.getElementById("statDrilldown");
-  const titleEl = document.getElementById("statDrilldownTitle");
-  const bodyEl = document.getElementById("statDrilldownBody");
-  if (!spec || !panel || !bodyEl || !titleEl) return;
-
-  if (openStatDrill === valueId) { closeStatDrill(); return; }
-  closeStatDrill();
-
-  bodyEl.replaceChildren();
-  titleEl.textContent = spec.title;
-
-  const frag = document.createDocumentFragment();
-  try {
-    spec.build(frag);
-  } catch (e) {
-    // One panel must never take the dashboard down with it.
-    frag.replaceChildren();
-    frag.appendChild(sdEmpty("We could not build this breakdown just now."));
-  }
-  bodyEl.appendChild(frag);
-
-  panel.hidden = false;
-  openStatDrill = valueId;
-  document.getElementById(valueId)?.closest(".stat-card")?.setAttribute("aria-expanded", "true");
-  panel.scrollIntoView({ behavior: "smooth", block: "nearest" });
-}
-
-/** Wire the four cards. Called once from setupEventListeners(). */
-function setupStatDrilldowns() {
-  document.getElementById("statDrilldownClose")?.addEventListener("click", closeStatDrill);
-
-  Object.keys(STAT_DRILLDOWNS).forEach((valueId) => {
-    const card = document.getElementById(valueId)?.closest(".stat-card");
-    if (!card) return;
-    /* The inline onclick that navigated away is removed, not left alongside —
-       both would fire from one tap and the navigation would win the race. */
-    card.removeAttribute("onclick");
-    card.setAttribute("aria-expanded", "false");
-    card.setAttribute("aria-controls", "statDrilldown");
-    card.addEventListener("click", (e) => {
-      if (e.target.closest(".bn-info-toggle")) return;
-      openStatDrill_(valueId);
-    });
-  });
 }

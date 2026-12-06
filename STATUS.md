@@ -135,6 +135,12 @@ Plan detail and progress live in `.claude/LAUNCH_PLAN.md` (created by the planne
        Screenshot tool tests/browser/ui_shots.mjs (logins from env vars BN_SHOT_*; demo admin + demo.thokozani).
        Baseline shots on the demo data: tests/out/ui_refresh/step_a_demo/. After: after_b/, after_cd/. Then review,
        full_pass, commit. If a session dies: the uncommitted styles/ + pages/ diff is this work.
+    3. **UI v2 (owner 2026-12-07: "not compelling enough... not interactive... complete shake down... change colors
+       and fonts autonomously")**: spec .claude/UI_V2_PLAN.md (petrol teal + stone, IBM Plex Sans, white sidebar,
+       every figure card clickable to its rows, decided removals). SHIPPED 2026-12-07 as one commit (see git log): reviewer-critical found the members page buttons unwired; fixed + click-checked. ui_shots every page clean; full_pass 61/0. LATER lines at the bottom of .claude/UI_V2_PLAN.md.
+    - Money-figure fixes SHIPPED e2f57ce (reviewer-critical PASS, 237/0). Owner questions from it: should overdue
+      contributions block a loan (demo group requireArrearsClearedBeforeLoan = 0)? Admin record forms now hide
+      out-of-cycle months (server still accepts them) - keep? Add contributions to the member's recent-activity card?
     - FOUND 2026-12-07 on the demo data (fix queued after the UI builders, builder-critical):
       (1) payments.obligations returns all 12 months with `counts`/`overdue` flags; the member dashboard (and maybe
       other readers: analytics, financial_reports, interest_penalties, manage_payments, user_analytics,

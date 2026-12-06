@@ -8,7 +8,7 @@
   <title>Interest & Penalties - Bank Nkhonde</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="../styles/design-system.css">
   <link rel="stylesheet" href="../styles/admin-layout.css">
   <link rel="stylesheet" href="../styles/pages.css">
@@ -18,25 +18,13 @@
 
     .modal-content {
       background-color: var(--bn-white);
-      border-radius: var(--bn-radius-xl);
+      border-radius: var(--bn-radius-2xl);
       padding: 0;
       max-width: 600px;
       width: 90%;
       max-height: 90vh;
       overflow-y: auto;
-      box-shadow: var(--bn-shadow-lg);
-      animation: modalSlideIn 0.3s ease-out;
-    }
-
-    @keyframes modalSlideIn {
-      from {
-        opacity: 0;
-        transform: translateY(-20px);
-      }
-      to {
-        opacity: 1;
-        transform: translateY(0);
-      }
+      box-shadow: var(--bn-shadow-modal);
     }
 
     .modal-header {
@@ -132,7 +120,6 @@
     .penalty-item:hover,
     .interest-item:hover {
       border-color: var(--bn-accent);
-      box-shadow: var(--bn-shadow-sm);
     }
 
     .penalty-info,
@@ -169,24 +156,31 @@
     }
 
     .summary-card {
-      background: var(--bn-accent);
+      background: var(--bn-white);
+      border: 1px solid var(--bn-gray-lighter);
       border-radius: var(--bn-radius-lg);
-      padding: var(--bn-space-5);
-      text-align: center;
+      padding: var(--bn-space-4);
     }
 
     .summary-label {
       font-size: var(--bn-text-sm);
-      color: var(--bn-dark);
-      opacity: 0.8;
-      margin-bottom: var(--bn-space-2);
+      font-weight: 500;
+      color: var(--bn-gray-700);
+      margin-bottom: var(--bn-space-1);
     }
 
     .summary-value {
-      font-size: var(--bn-text-2xl);
-      font-weight: 700;
-      color: var(--bn-dark);
+      font-size: 1.75rem;
+      font-weight: 600;
+      line-height: 1.2;
+      color: var(--bn-success-dark);
+      font-variant-numeric: tabular-nums;
     }
+
+    .ip-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--bn-space-3); margin-bottom: var(--bn-space-5); }
+    .ip-head .group-select { flex: 0 1 260px; }
+    @media (max-width: 640px) { .ip-head .group-select { flex-basis: 100%; } }
+    .rates-grid .bn-stat-value { font-size: 1.25rem; }
 
     /* Outstanding Arrears / Collected Interest tables are rendered by
        interest_penalties_sql.js directly into these containers (no static
@@ -208,9 +202,7 @@
       white-space: normal;
       word-break: break-word;
     }
-      .quick-action-icon svg,
     .empty-state-icon svg { display: block; margin: 0 auto; }
-    .quick-action-icon { color: var(--bn-gray); filter: none; }
   </style>
 </head>
 <body data-nav-variant="admin" data-nav-active-page="penalties" data-nav-page-title="Interest & Penalties">
@@ -225,63 +217,50 @@
         </div>
       </div>
 
-      <button class="page-back-btn" aria-label="Go back">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <path d="M19 12H5M12 19l-7-7 7-7"/>
-        </svg>
-      </button>
-
-      <div class="page-group-selector">
-        <select id="groupSelector">
+      <div class="ip-head">
+        <select id="groupSelector" class="form-select group-select" aria-label="Group">
           <option value="">Select a group...</option>
         </select>
       </div>
 
-    <!-- Interest Rates -->
-    <section class="content-section">
-      <div class="content-section-header">
-        <h2 class="content-section-title">Interest Rates</h2>
-        <button class="btn btn-secondary btn-sm" id="editRatesBtn">Edit Rates</button>
+    <!-- Interest Rates (settings, so plain figures: no rows stand behind them) -->
+    <section class="bn-section">
+      <div class="bn-section-head">
+        <h2 class="bn-section-title">Interest rates</h2>
+        <div class="bn-section-actions">
+          <button class="btn btn-secondary btn-sm" id="editRatesBtn">Edit rates</button>
+        </div>
       </div>
-      <div class="content-section-body">
-        <div class="card-grid">
-          <div class="info-card">
-            <div class="info-card-header">
-              <span class="info-card-title">Loan Interest Rate</span>
-            </div>
-            <div class="info-card-value" id="loanInterestRate">0%</div>
-            <div class="info-card-footer">
-              <span class="info-card-meta">Per month</span>
-            </div>
+      <div class="bn-section-body">
+        <div class="bn-stat-grid rates-grid" style="margin-bottom:0">
+          <div class="bn-stat" id="rateCardLoan">
+            <span class="bn-stat-label" data-info-label>Loan interest rate</span>
+            <span class="bn-stat-value" id="loanInterestRate">0%</span>
+            <span class="bn-stat-sub">Per month</span>
           </div>
-          <div class="info-card">
-            <div class="info-card-header">
-              <span class="info-card-title">Late Payment Penalty</span>
-            </div>
-            <div class="info-card-value" id="latePenaltyRate">0%</div>
-            <div class="info-card-footer">
-              <span class="info-card-meta">Of contribution amount</span>
-            </div>
+          <div class="bn-stat" id="rateCardPenalty">
+            <span class="bn-stat-label" data-info-label>Late payment penalty</span>
+            <span class="bn-stat-value" id="latePenaltyRate">0%</span>
+            <span class="bn-stat-sub">Of contribution amount</span>
           </div>
-          <div class="info-card">
-            <div class="info-card-header">
-              <span class="info-card-title">Grace Period</span>
-            </div>
-            <div class="info-card-value" id="gracePeriod">0 days</div>
-            <div class="info-card-footer">
-              <span class="info-card-meta">Before penalty applies</span>
-            </div>
+          <div class="bn-stat" id="rateCardGrace">
+            <span class="bn-stat-label" data-info-label>Grace period</span>
+            <span class="bn-stat-value" id="gracePeriod">0 days</span>
+            <span class="bn-stat-sub">Before penalty applies</span>
           </div>
         </div>
       </div>
     </section>
 
     <!-- Outstanding Arrears -->
-    <section class="content-section">
-      <div class="content-section-header">
-        <h2 class="content-section-title">Outstanding Arrears</h2>
+    <section class="bn-section">
+      <div class="bn-section-head">
+        <h2 class="bn-section-title">Outstanding arrears</h2>
+        <div class="bn-section-actions">
+          <a class="btn btn-ghost btn-sm" href="manage_payments.html?tab=arrears">Open in Payments</a>
+        </div>
       </div>
-      <div class="content-section-body table-container" id="pendingPenaltiesWrap">
+      <div class="bn-section-body table-container" id="pendingPenaltiesWrap">
         <div class="empty-state">
           <div class="empty-state-icon" aria-hidden="true"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="19" y1="5" x2="5" y2="19"/><circle cx="6.5" cy="6.5" r="2.5"/><circle cx="17.5" cy="17.5" r="2.5"/></svg></div>
           <p class="empty-state-text">No outstanding arrears</p>
@@ -290,11 +269,14 @@
     </section>
 
     <!-- Collected Interest -->
-    <section class="content-section">
-      <div class="content-section-header">
-        <h2 class="content-section-title">Collected Interest</h2>
+    <section class="bn-section">
+      <div class="bn-section-head">
+        <h2 class="bn-section-title">Collected interest</h2>
+        <div class="bn-section-actions">
+          <a class="btn btn-ghost btn-sm" href="manage_loans.html?tab=all">Open in Manage loans</a>
+        </div>
       </div>
-      <div class="content-section-body table-container" id="collectedInterestWrap">
+      <div class="bn-section-body table-container" id="collectedInterestWrap">
         <div class="empty-state">
           <div class="empty-state-icon" aria-hidden="true"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2"/><path d="M6 12h.01M18 12h.01"/></svg></div>
           <p class="empty-state-text">No interest collected yet</p>
@@ -327,6 +309,6 @@
 
   <script src="../scripts/modal-utils.js"></script>
   <script type="module" src="../scripts/page-bootstrap.js?v=20261204"></script>
-  <script type="module" src="../scripts/interest_penalties_sql.js?v=20261207"></script>
+  <script type="module" src="../scripts/interest_penalties_sql.js?v=20261208"></script>
 </body>
 </html>

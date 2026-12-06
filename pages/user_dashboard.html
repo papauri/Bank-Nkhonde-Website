@@ -8,802 +8,63 @@
   <title>My Dashboard - Bank Nkhonde</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="../styles/design-system.css">
   <link rel="stylesheet" href="../styles/pages.css">
   <link rel="stylesheet" href="../styles/admin-layout.css">
   <link rel="icon" type="image/png" href="../assets/favicon.png">
   <style>
-    /* User Dashboard Layout */
-    body {
-      background: var(--bn-gray-100);
-      min-height: 100vh;
-      padding-bottom: 80px;
-    }
 
     /* ============================================
-       PAGE HEADER + SUMMARY BAND (UI refresh, step b)
-       Left-aligned: name and group on the left, month picker on the right, then one
-       bordered band of figures with 1px dividers. No tinted panel, no centred hero, no
-       coloured stripes. Ids and class names are unchanged (scripts query them).
+       MEMBER DASHBOARD (UI v2)
+       Layout comes from the shared classes in design-system.css (.bn-page-head, .bn-stat-grid /
+       .bn-stat-link, .bn-section, .bn-chip). Only page-specific rules live here.
        ============================================ */
-    .hero-section {
-      margin-bottom: var(--bn-space-4);
-      text-align: left;
+    body.user-page { padding-bottom: 80px; }
+
+    /* Month picker row: one line saying what it narrows sits under it. */
+    .dash-filter { margin-bottom: var(--bn-space-3); }
+    .dash-filter-label { font-size: var(--bn-text-sm); font-weight: 600; color: var(--bn-gray-700); white-space: nowrap; }
+    .dash-scope-note { margin: 0 0 var(--bn-space-3); font-size: var(--bn-text-xs); line-height: 1.45; color: var(--bn-gray-700); max-width: 62ch; }
+
+    /* Money figures are long (MWK 1,790,000.00): three cards across on wide screens, two below. */
+    .bn-stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    @media (min-width: 900px) { .bn-stat-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+    .bn-stat-value { white-space: nowrap; }
+    @media (max-width: 480px) { .bn-stat-value { white-space: normal; overflow-wrap: anywhere; } }
+    #totalArrearsStat.is-owed .bn-stat-value { color: var(--bn-danger-dark); }
+    .bn-stat-sub > div { overflow-wrap: anywhere; }
+    .bn-stat-link:disabled { cursor: default; }
+
+    /* A link to a section further down this page: the section it lands on is marked. */
+    .bn-section { scroll-margin-top: 80px; overflow: hidden; }
+    .bn-section:target { border-color: var(--bn-accent); }
+
+    /* The "Request loan" button when the group rules do not allow one right now. */
+    .btn.is-unavailable { opacity: 0.6; }
+
+    /* What I owe / Waiting for approval: one row per item. */
+    .payment-item.is-clickable { cursor: pointer; padding-left: var(--bn-space-4); padding-right: var(--bn-space-4); transition: background var(--bn-transition-fast); }
+    .payment-item.is-clickable:hover { background: var(--bn-gray-50); }
+    .payment-item.is-clickable:focus-visible { outline: 2px solid var(--bn-accent); outline-offset: -2px; }
+    .payment-item.is-static { padding-left: var(--bn-space-4); padding-right: var(--bn-space-4); }
+    .payment-info h4 { display: flex; align-items: center; flex-wrap: wrap; gap: var(--bn-space-2); }
+    .section-note { margin: 0; padding: var(--bn-space-3) var(--bn-space-4); font-size: var(--bn-text-xs); color: var(--bn-gray-700); }
+
+    .notification-item { padding-left: var(--bn-space-4); padding-right: var(--bn-space-4); }
+
+    @media (max-width: 768px) {
+      .modal-content { max-height: 95vh; margin: var(--bn-space-2); }
+      .modal-body, .modal-header { padding: var(--bn-space-4); }
+      .modal-title { font-size: var(--bn-text-lg); }
+      .form-input, .form-select, .form-textarea { font-size: 16px; }
+      .btn { min-height: 44px; }
+      .group-selection-card { padding: var(--bn-space-4); }
+      .group-selection-icon { width: 48px; height: 48px; font-size: 1.25rem; }
+      .group-selection-name { font-size: var(--bn-text-base); }
     }
-
-    .hero-container {
-      max-width: none;
-      margin: 0;
-      padding: 0;
-    }
-
-    .hero-top {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: flex-end;
-      justify-content: space-between;
-      gap: var(--bn-space-3) var(--bn-space-4);
-      margin-bottom: var(--bn-space-4);
-    }
-
-    .hero-greeting {
-      min-width: 0;
-      display: flex;
-      flex-direction: column;
-      align-items: flex-start;
-      gap: 2px;
-    }
-
-    .hero-greeting-text {
-      font-size: var(--bn-text-sm);
-      font-weight: 400;
-      color: var(--bn-gray-700);
-      margin: 0;
-    }
-
-    .hero-greeting-name {
-      font-size: var(--bn-text-2xl);
-      font-weight: 700;
-      line-height: 1.25;
-      color: var(--bn-dark);
-      margin: 0;
-      overflow-wrap: anywhere;
-    }
-
-    /* The group the figures belong to: one plain line under the name. */
-    .current-group-display {
-      display: inline-flex;
-      align-items: center;
-      gap: var(--bn-space-2);
-      margin-top: var(--bn-space-1);
-    }
-
-    .current-group-icon {
-      width: 20px;
-      height: 20px;
-      flex-shrink: 0;
-      border-radius: var(--bn-radius-sm);
-      background: var(--bn-accent);
-      color: var(--bn-dark);
-      font-size: 11px;
-      font-weight: 700;
-      line-height: 1;
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      text-transform: uppercase;
-    }
-
-    .current-group-name {
-      font-size: var(--bn-text-sm);
-      font-weight: 600;
-      color: var(--bn-gray-700);
-    }
-
-    /* Month picker: a labelled select, nothing floating. */
-    .hero-month-filter {
-      display: flex;
-      align-items: center;
-      gap: var(--bn-space-2);
-    }
-
-    .hero-month-filter-label {
-      font-size: var(--bn-text-sm);
-      font-weight: 600;
-      color: var(--bn-gray-700);
-      white-space: nowrap;
-    }
-
-    .hero-month-filter select {
-      appearance: none;
-      min-height: 40px;
-      min-width: 150px;
-      padding: 0 var(--bn-space-10) 0 var(--bn-space-3);
-      font-family: inherit;
-      font-size: var(--bn-text-sm);
-      font-weight: 600;
-      color: var(--bn-dark);
-      background-color: var(--bn-white);
-      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%2364748B' stroke-width='2.5'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
-      background-repeat: no-repeat;
-      background-position: right 12px center;
-      border: 1px solid var(--bn-gray-light);
-      border-radius: var(--bn-radius-md);
-      cursor: pointer;
-    }
-
-    .hero-month-filter select:hover {
-      border-color: var(--bn-gray);
-    }
-
-    .hero-month-filter select:focus-visible {
-      outline: 2px solid var(--bn-accent);
-      outline-offset: 2px;
-    }
-
-    /* One line saying what the month picker does and does not narrow. */
-    .hero-scope-note {
-      flex: 1 0 100%;
-      order: 3;
-      margin: 0;
-      font-size: var(--bn-text-xs);
-      line-height: 1.45;
-      color: var(--bn-gray-700);
-      max-width: 62ch;
-    }
-
-    /* ── SUMMARY BAND ─────────────────────────────────────────────────────
-       One primary figure (what you owe) across the full width, then six tiles.
-       Two columns on a phone, three from 600px; six divides evenly by both, so
-       rows always fill. The 1px gap shows the container colour as a divider. */
-    .hero-stats {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: 1px;
-      align-items: stretch;
-      background: var(--bn-gray-lighter);
-      border: 1px solid var(--bn-gray-lighter);
-      border-radius: var(--bn-radius-lg);
-      overflow: hidden;
-      max-width: none;
-      margin: 0;
-    }
-
-    .hero-stats > .hero-stat-primary {
-      grid-column: 1 / -1;
-    }
-
-    .hero-stats > .hero-stat:not(.hero-stat-primary) {
-      min-height: 96px;
-    }
-
-    /* Bound the detail text so one verbose tile cannot stretch its whole row; the full
-       text is always in the tile's "?" panel. */
-    .hero-stat-details {
-      display: -webkit-box;
-      -webkit-box-orient: vertical;
-      -webkit-line-clamp: 3;
-      line-clamp: 3;
-      overflow: hidden;
-    }
-
-    @media (min-width: 600px) {
-      .hero-stats {
-        grid-template-columns: repeat(3, minmax(0, 1fr));
-      }
-    }
-
-    .hero-stat {
-      min-width: 0;
-      background: var(--bn-white);
-      border: 0;
-      border-radius: 0;
-      padding: var(--bn-space-4);
-      transition: background var(--bn-transition-fast);
-      display: flex;
-      flex-direction: column;
-      align-items: stretch;
-      font: inherit;
-      text-align: left;
-      color: inherit;
-      position: relative;
-      /* The band clips its corners, so nothing may hang outside a tile: the "?" sits inline
-         in the label and the "Due" chip sits inside the tile. */
-    }
-
-    /* The old per-tile coloured bar is gone: colour is for meaning, and the figures carry it. */
-    .hero-stat::after {
-      content: none;
-    }
-
-    .hero-stat-primary {
-      padding: var(--bn-space-5) var(--bn-space-4);
-    }
-
-    .hero-stat-primary .hero-stat-value {
-      font-size: 1.75rem;
-      line-height: 1.15;
-    }
-
-    /* What you owe turns red only when something is owed (class set by the dashboard script). */
-    #totalArrearsStat.is-owed .hero-stat-value {
-      color: var(--bn-danger-dark);
-    }
-
-    .hero-stat:hover {
-      background: var(--bn-gray-50);
-    }
-
-    .hero-stat.clickable { cursor: pointer; }
-
-    /* Set by the dashboard only when the tile actually has something to act on, so an
-       "all caught up" tile does not invite a tap that does nothing. */
-    .hero-stat.is-actionable { cursor: pointer; }
-
-    button.hero-stat {
-      cursor: pointer;
-      width: 100%;
-      text-align: left;
-    }
-
-    .hero-stat:focus-visible {
-      outline: 2px solid var(--bn-accent);
-      outline-offset: -2px;
-    }
-
-    .action-btn:focus-visible,
-    #calendarPrevMonth:focus-visible,
-    #calendarNextMonth:focus-visible,
-    .calendar-day:focus-visible {
-      outline: 2px solid var(--bn-accent);
-      outline-offset: 2px;
-    }
-
-    /* Label first, figure second, whatever the markup order (scripts find tiles by id). */
-    .hero-stat-label {
-      font-size: var(--bn-text-sm);
-      font-weight: 600;
-      color: var(--bn-gray-700);
-      text-transform: none;
-      letter-spacing: 0;
-      margin-bottom: var(--bn-space-1);
-      /* Wrap between words only. */
-      overflow-wrap: normal;
-      word-break: normal;
-      hyphens: none;
-      order: -1;
-    }
-
-    .hero-stat-value {
-      font-size: 1.5rem;
-      font-weight: 700;
-      color: var(--bn-dark);
-      font-feature-settings: 'tnum' 1;
-      line-height: 1.2;
-      margin-bottom: 0;
-      /* Wraps rather than overflowing; breaking after the currency is the fallback. */
-      white-space: normal;
-      overflow-wrap: break-word;
-      display: flex;
-      flex-wrap: wrap;
-      align-items: baseline;
-      gap: 0 5px;
-    }
-
-    .hero-stat-value .currency-prefix {
-      font-size: var(--bn-text-sm);
-      font-weight: 600;
-      color: var(--bn-gray-700);
-    }
-
-    .hero-stat-details {
-      margin-top: var(--bn-space-1);
-      padding: 0 var(--bn-space-5) 0 0;
-      font-size: var(--bn-text-xs);
-      color: var(--bn-gray-700);
-      line-height: 1.45;
-      font-weight: 400;
-    }
-
-    .hero-stat-details:empty {
-      display: none;
-    }
-
-    /* Chevron on a tile that opens a panel below the band. Touch screens have no
-       hover, so this is the only sign the tile does something. Flips with aria-expanded. */
-    .hero-drill-cue {
-      position: absolute;
-      bottom: 10px;
-      right: 12px;
-      font-size: 13px;
-      line-height: 1;
-      color: var(--bn-gray);
-      pointer-events: none;
-      transition: transform var(--bn-transition-fast);
-    }
-
-    .hero-stat[aria-expanded="true"] .hero-drill-cue {
-      transform: rotate(180deg);
-    }
-
-    .hero-stat[aria-controls="heroDrilldown"] {
-      padding-bottom: var(--bn-space-6);
-    }
-
-    /* "Due" chip on the Next payment and Loans tiles, inside the tile's top-right corner.
-       Its show/hide is inline display from the dashboard script. */
-    .hero-stat-badge {
-      position: absolute;
-      top: var(--bn-space-3);
-      right: var(--bn-space-3);
-      z-index: 2;
-      padding: 2px var(--bn-space-2);
-      border: 0;
-      border-radius: var(--bn-radius-full);
-      background: var(--bn-danger-light);
-      color: var(--bn-danger-dark);
-      font-family: inherit;
-      font-size: var(--bn-text-xs);
-      font-weight: 600;
-      line-height: 1.4;
-      cursor: pointer;
-    }
-
-    /* Phone: each figure becomes a row (label and detail left, figure right). */
     @media (max-width: 480px) {
-      .hero-stats {
-        grid-template-columns: minmax(0, 1fr);
-      }
-
-      /* The primary figure keeps its stacked layout (label, big figure, detail). */
-      .hero-stats > .hero-stat:not(.hero-stat-primary) {
-        display: grid;
-        grid-template-columns: minmax(0, 1fr) auto;
-        grid-template-areas:
-          "label value"
-          "details value";
-        column-gap: var(--bn-space-3);
-        align-items: center;
-        min-height: 0;
-        padding: var(--bn-space-3) var(--bn-space-8) var(--bn-space-3) var(--bn-space-4);
-      }
-
-      .hero-stat:not(.hero-stat-primary) .hero-stat-label { grid-area: label; margin-bottom: 0; }
-      .hero-stat:not(.hero-stat-primary) .hero-stat-details { grid-area: details; padding-right: 0; margin-top: 2px; }
-      .hero-stat:not(.hero-stat-primary) .hero-stat-value { grid-area: value; justify-content: flex-end; text-align: right; font-size: 1.25rem; }
-      .hero-stat-primary .hero-stat-value { font-size: 1.5rem; }
-      .hero-stat:not(.hero-stat-primary) .hero-drill-cue { top: 50%; bottom: auto; right: var(--bn-space-3); transform: translateY(-50%); }
-      .hero-stat:not(.hero-stat-primary)[aria-expanded="true"] .hero-drill-cue { transform: translateY(-50%) rotate(180deg); }
-      .hero-stat[aria-controls="heroDrilldown"]:not(.hero-stat-primary) { padding-bottom: var(--bn-space-3); }
-      /* The figure already reads "Overdue" in red; the chip would sit on top of it here. */
-      .hero-stat-badge { display: none !important; }
-    }
-
-
-    /* ── Hero drill-down panel ────────────────────────────────────────────
-       Opens below the grid, full width, for whichever card was tapped. Built
-       mobile-first: rows stack, every control clears 44px, and no figure is
-       ever truncated to fit — a member reading what they owe needs the whole
-       number, so long rows wrap instead. */
-    .hero-drilldown {
-      margin-top: var(--bn-space-4);
-      background: var(--bn-white);
-      border: 1px solid var(--bn-gray-lighter);
-      border-radius: var(--bn-radius-lg);
-      box-shadow: var(--bn-shadow-xs);
-      overflow: hidden;
-      min-width: 0;
-      /* The hero band centres its tiles, and this panel sits inside it — so it
-         inherited centred text and rendered a list of debts down the middle of
-         the card. A breakdown is read down a left edge: label, date, amount. */
-      text-align: left;
-    }
-
-    .hero-drilldown[hidden] {
-      display: none;
-    }
-
-    .hero-drilldown-head {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: var(--bn-space-3);
-      padding: var(--bn-space-3) var(--bn-space-4);
-      border-bottom: 1px solid var(--bn-gray-lighter);
-      background: var(--bn-gray-50);
-      min-width: 0;
-    }
-
-    .hero-drilldown-title {
-      margin: 0;
-      font-size: var(--bn-text-base);
-      font-weight: 700;
-      color: var(--bn-dark);
-      min-width: 0;
-      overflow-wrap: anywhere;
-    }
-
-    .hero-drilldown-close {
-      flex-shrink: 0;
-      width: 44px;
-      height: 44px;
-      margin: -10px -10px -10px 0;
-      border: none;
-      background: transparent;
-      color: var(--bn-gray-600);
-      font-size: 16px;
-      line-height: 1;
-      cursor: pointer;
-      border-radius: var(--bn-radius-md);
-    }
-
-    .hero-drilldown-close:hover {
-      background: var(--bn-gray-100);
-      color: var(--bn-dark);
-    }
-
-    .hero-drilldown-body {
-      padding: var(--bn-space-2) var(--bn-space-4) var(--bn-space-4);
-    }
-
-    .dd-row {
-      display: flex;
-      align-items: flex-start;
-      justify-content: space-between;
-      gap: var(--bn-space-3);
-      padding: var(--bn-space-3) 0;
-      border-bottom: 1px solid var(--bn-gray-100);
-      min-width: 0;
-    }
-
-    .dd-row:last-child {
-      border-bottom: none;
-    }
-
-    .dd-what {
-      display: flex;
-      flex-direction: column;
-      gap: 3px;
-      min-width: 0;
-      flex: 1 1 auto;
-    }
-
-    .dd-label {
-      font-weight: 600;
-      color: var(--bn-dark);
-      font-size: var(--bn-text-sm);
-      overflow-wrap: anywhere;
-    }
-
-    .dd-sub {
-      font-size: var(--bn-text-xs);
-      color: var(--bn-gray-600);
-      overflow-wrap: anywhere;
-    }
-
-    /* Lateness is spelled out in the text of this element; the colour only
-       reinforces it, so it is never the sole carrier of the status. */
-    .dd-sub.is-late {
-      color: var(--bn-danger-dark);
-      font-weight: 600;
-    }
-
-    .dd-sub.is-ok {
-      color: var(--bn-success-dark);
-      font-weight: 600;
-    }
-
-    .dd-amt {
-      font-weight: 700;
-      font-feature-settings: 'tnum' 1;
-      white-space: nowrap;
-      flex-shrink: 0;
-      font-size: var(--bn-text-sm);
-      color: var(--bn-dark);
-      text-align: right;
-    }
-
-    .dd-amt.is-owed {
-      color: var(--bn-danger-dark);
-    }
-
-    .dd-total {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: var(--bn-space-3);
-      margin-top: var(--bn-space-3);
-      padding-top: var(--bn-space-3);
-      border-top: 1px solid var(--bn-gray-light);
-      font-weight: 700;
-      min-width: 0;
-    }
-
-    .dd-total-value {
-      font-feature-settings: 'tnum' 1;
-      white-space: nowrap;
-    }
-
-    .dd-empty {
-      padding: var(--bn-space-4) 0;
-      text-align: center;
-      color: var(--bn-gray-600);
-      font-size: var(--bn-text-sm);
-    }
-
-    .dd-actions {
-      display: flex;
-      flex-wrap: wrap;
-      gap: var(--bn-space-2);
-      margin-top: var(--bn-space-4);
-    }
-
-    .dd-actions .btn {
-      min-height: 44px;
-    }
-
-    .dd-note {
-      margin-top: var(--bn-space-3);
-      font-size: var(--bn-text-xs);
-      color: var(--bn-gray-600);
-      line-height: 1.5;
-    }
-
-    /* Marks which card is currently expanded, so the panel below is visibly
-       tied to the tile that opened it. */
-    .hero-stat[aria-expanded="true"] {
-      background: var(--bn-gray-50);
-    }
-
-    @media (max-width: 480px) {
-      /* The amount drops to its own line rather than squeezing the label: on a
-         narrow phone "September contribution" and "MWK 10,000.00" cannot share
-         a row without one of them being cut. */
-      .dd-row {
-        flex-wrap: wrap;
-      }
-
-      .dd-amt {
-        width: 100%;
-        text-align: left;
-      }
-
-      .dd-actions .btn {
-        flex: 1 1 100%;
-      }
-    }
-
-    .hero-stat-status {
-      font-size: var(--bn-text-xs);
-      font-weight: 600;
-      margin-top: var(--bn-space-2);
-      display: flex;
-      align-items: center;
-      gap: 5px;
-    }
-    .hero-stat-status::before {
-      content: '';
-      width: 6px;
-      height: 6px;
-      border-radius: 50%;
-      background: currentColor;
-    }
-
-    .hero-stat-status.paid { color: var(--bn-success); }
-    .hero-stat-status.pending { color: var(--bn-warning); }
-    .hero-stat-status.due { color: var(--bn-danger); }
-    .hero-stat-status.overdue { color: var(--bn-danger); font-weight: 700; }
-
-    /* .hero-stat.flash used to pulse a red glow. It is still set by the script (an
-       everything-overdue state) but now just states it with a red figure. */
-    .hero-stat.flash .hero-stat-value {
-      color: var(--bn-danger-dark);
-    }
-
-    /* The hero-stat popover PANEL is now rendered on <body> by
-       scripts/card_info.js (styled by the shared .bn-info-* rules), because
-       nested in .hero-stat it was clipped by the stat band and confined by the
-       hero's stacking context. The in-card div is kept hidden as the content
-       SOURCE only, so the -title / -more / -row rules BELOW are deliberately
-       retained — the cloned nodes carry those classes into the shared panel. */
-
-    .hero-stat-popover-title,
-    .hero-stat-popover-more {
-      margin: 0 0 var(--bn-space-2) 0;
-      font-size: var(--bn-text-sm);
-      font-weight: 700;
-      color: var(--bn-dark);
-    }
-
-    .hero-stat-popover-more {
-      margin-top: var(--bn-space-2);
-      margin-bottom: 0;
-      font-weight: 600;
-      color: var(--bn-gray);
-    }
-
-    .hero-stat-popover-row {
-      display: flex;
-      justify-content: space-between;
-      gap: var(--bn-space-2);
-      padding: var(--bn-space-1) 0;
-      font-size: var(--bn-text-sm);
-    }
-
-    .hero-stat-popover-row:not(:last-child) {
-      border-bottom: 1px solid var(--bn-gray-100);
-    }
-
-    /* Severity color-coding for the Next Payment popover's "Overdue by" /
-       "Due in" row — same tokens as the Payment Calendar's day-details panel
-       (.calendar-day-details-status). */
-    .hero-stat-popover-row.overdue span:last-child {
-      color: var(--bn-danger-dark);
-      font-weight: 700;
-    }
-
-    .hero-stat-popover-row.on-time span:last-child {
-      color: var(--bn-success-dark);
-      font-weight: 700;
-    }
-
-    /* ============================================
-       MAIN CONTENT
-       ============================================ */
-    /* .main-content itself is now the admin-layout.css shell region
-       (margin-left: sidebar width) — no page-local override here, the old
-       centered max-width/margin/padding rule was for the retired top-nav
-       layout and would have fought the shell's own .main-content rule. */
-
-    .content-grid {
-      display: grid;
-      grid-template-columns: 2fr 1fr;
-      gap: var(--bn-space-6);
-      margin-bottom: var(--bn-space-6);
-    }
-
-    .content-card {
-      background: var(--bn-white);
-      border-radius: var(--bn-radius-lg);
-      box-shadow: var(--bn-shadow-xs);
-      border: 1px solid var(--bn-gray-lighter);
-      overflow: hidden;
-      margin-bottom: var(--bn-space-4);
-    }
-
-    .content-card-header {
-      padding: var(--bn-space-3) var(--bn-space-4);
-      border-bottom: 1px solid var(--bn-gray-lighter);
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: var(--bn-space-3);
-      min-height: 52px;
-    }
-
-    .content-card-header > a,
-    .content-card-header > select,
-    .content-card-header > button,
-    .content-card-header > div {
-      flex-shrink: 0;
-    }
-
-    .content-card-title {
-      font-size: var(--bn-text-base);
-      font-weight: 700;
-      color: var(--bn-dark);
-      margin: 0;
-      min-width: 0;
-      overflow-wrap: break-word;
-      word-break: break-word;
-    }
-
-    .content-card-body {
-      padding: var(--bn-space-4);
-      width: 100%;
-      overflow-x: hidden;
-      box-sizing: border-box;
-    }
-
-    /* Quick Actions — icon-anchored premium pill row */
-    .hero-quick-actions {
-      margin-top: var(--bn-space-4);
-    }
-
-    .hero-quick-actions-label {
-      font-size: var(--bn-text-sm);
-      font-weight: 600;
-      color: var(--bn-gray-700);
-      text-align: left;
-      margin-bottom: var(--bn-space-2);
-    }
-
-    .quick-actions {
-      display: flex;
-      flex-wrap: wrap;
-      gap: var(--bn-space-2);
-      justify-content: flex-start;
-    }
-
-    /* A quick action the member currently cannot use. Dimmed rather than
-       `disabled`: a disabled button is skipped by keyboard focus and announces
-       nothing, so the reason would be unreachable. This one still focuses and
-       still responds — it explains why instead of opening a dead form. */
-    .action-btn.is-unavailable {
-      opacity: 0.45;
-      cursor: not-allowed;
-    }
-
-    .action-btn {
-      display: inline-flex;
-      align-items: center;
-      gap: var(--bn-space-2);
-      min-height: 40px;
-      padding: var(--bn-space-2) var(--bn-space-4);
-      background: var(--bn-white);
-      border: 1px solid var(--bn-gray-light);
-      border-radius: var(--bn-radius-md);
-      cursor: pointer;
-      transition: background var(--bn-transition-fast), border-color var(--bn-transition-fast);
-      text-decoration: none;
-      font-family: inherit;
-      font-size: var(--bn-text-sm);
-      font-weight: 600;
-      color: var(--bn-dark);
-    }
-
-    .action-btn:hover {
-      background: var(--bn-gray-50);
-      border-color: var(--bn-gray);
-    }
-
-    .action-label {
-      font-size: var(--bn-text-sm);
-      font-weight: 600;
-      color: inherit;
-      text-align: center;
-      transition: none;
-    }
-
-    /* Quick Actions in sidebar — compact, no icons */
-    .sidebar .hero-quick-actions {
-      margin-top: 0;
-      padding-top: 0;
-      border-top: none;
-    }
-
-    .sidebar .hero-quick-actions-label {
-      text-align: left;
-      padding-inline: var(--bn-space-4);
-      margin-bottom: var(--bn-space-3);
-    }
-
-    .sidebar .quick-actions {
-      grid-template-columns: repeat(2, 1fr);
-      gap: var(--bn-space-2);
-      display: grid;
-      flex-wrap: unset;
-    }
-
-    .sidebar .quick-actions .action-btn {
-      min-height: 52px;
-      padding: var(--bn-space-3) var(--bn-space-2);
-      border-radius: var(--bn-radius-md);
-      background: rgba(255,255,255,0.08);
-      border: 1px solid rgba(255,255,255,0.12);
-      color: var(--bn-white);
-    }
-
-    .sidebar .quick-actions .action-btn:hover {
-      background: var(--bn-accent);
-      border-color: var(--bn-accent);
-      color: var(--bn-dark);
-    }
-
-    .sidebar .quick-actions .action-label {
-      font-size: var(--bn-text-xs);
-      line-height: 1.25;
+      .groups-grid { grid-template-columns: 1fr; }
     }
 
     /* Notifications - Dashboard List */
@@ -895,472 +156,6 @@
 
     .notification-item.unread .notification-time {
       opacity: 0.8;
-    }
-
-    /* Payment Calendar - Feature-visual style (like index.html) */
-    .calendar {
-      display: grid;
-      grid-template-columns: repeat(7, 1fr);
-      gap: var(--bn-space-1);
-      margin-bottom: var(--bn-space-3);
-    }
-
-    .calendar-header {
-      display: grid;
-      grid-template-columns: repeat(7, 1fr);
-      gap: var(--bn-space-1);
-      margin-bottom: var(--bn-space-1);
-    }
-
-    .calendar-day-name {
-      text-align: center;
-      font-size: var(--bn-text-xs);
-      font-weight: 700;
-      color: var(--bn-gray-700);
-      padding: var(--bn-space-1);
-    }
-
-    .calendar-day {
-      aspect-ratio: 1;
-      min-height: 44px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-size: var(--bn-text-sm);
-      color: var(--bn-gray);
-      border-radius: var(--bn-radius-md);
-      background: transparent;
-      cursor: pointer;
-      transition: all var(--bn-transition-fast);
-      position: relative;
-    }
-
-    .calendar-day:hover {
-      background: var(--bn-gray-50);
-    }
-
-    .calendar-day.other-month {
-      opacity: 0.35;
-    }
-
-    /* Today: a clean solid accent chip (modern calendar convention) rather
-       than a flat gradient square. */
-    .calendar-day.today {
-      background: var(--bn-accent);
-      color: var(--bn-dark);
-      font-weight: 700;
-    }
-
-    .calendar-day.active {
-      background: var(--bn-accent);
-      color: var(--bn-dark);
-      font-weight: 700;
-    }
-
-    .calendar-day.payout {
-      background: var(--bn-success-light);
-      color: var(--bn-success);
-      font-weight: 600;
-    }
-
-    .calendar-day.has-event {
-      position: relative;
-    }
-
-    /* Selected state adds a ring only — it must never fall back to the
-       same gradient fill as .today, or a selected-but-not-today cell would
-       read as "today" by mistake. When a day is both today and selected,
-       the ring layers on top of today's existing gradient fill. */
-    .calendar-day.selected {
-      font-weight: 700;
-      box-shadow: inset 0 0 0 2px var(--bn-accent);
-    }
-
-    .calendar-day-details {
-      margin-top: var(--bn-space-4);
-      padding: var(--bn-space-4);
-      background: var(--bn-gray-50);
-      border: 1px solid var(--bn-gray-lighter);
-      border-radius: var(--bn-radius-lg);
-    }
-
-    .calendar-day-details-date {
-      font-size: var(--bn-text-base);
-      font-weight: 700;
-      color: var(--bn-dark);
-      margin: 0 0 var(--bn-space-3) 0;
-    }
-
-    .calendar-day-details-row {
-      display: flex;
-      align-items: center;
-      gap: var(--bn-space-2);
-      padding: var(--bn-space-2) 0;
-      font-size: var(--bn-text-sm);
-      color: var(--bn-gray);
-    }
-
-    .calendar-day-details-row:not(:last-child) {
-      border-bottom: 1px solid var(--bn-gray-100);
-    }
-
-    .calendar-day-details-dot {
-      width: 8px;
-      height: 8px;
-      border-radius: 50%;
-      flex-shrink: 0;
-    }
-
-    .calendar-day-details-status {
-      font-weight: 600;
-      margin-left: auto;
-    }
-
-    /* Match the severity colors already used for overdue/paid states
-       elsewhere on this page (arrears total, upcoming-payment items). */
-    .calendar-day-details-row:has(.calendar-event-note.overdue) .calendar-day-details-status {
-      color: var(--bn-danger-dark);
-    }
-
-    .calendar-day-details-row:has(.calendar-event-note.approved) .calendar-day-details-status {
-      color: var(--bn-success-dark);
-    }
-
-    .calendar-day.has-event::after {
-      content: '';
-      position: absolute;
-      bottom: 2px;
-      left: 50%;
-      transform: translateX(-50%);
-      width: 4px;
-      height: 4px;
-      border-radius: 50%;
-      background: currentColor;
-    }
-
-    .calendar-day-number {
-      font-size: var(--bn-text-sm);
-      font-weight: 600;
-      color: inherit;
-    }
-
-    /* Event dots - rendered by JS as simple colored dots */
-    .calendar-day-events {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 2px;
-      justify-content: center;
-      position: absolute;
-      bottom: 2px;
-      left: 50%;
-      transform: translateX(-50%);
-      width: auto;
-    }
-
-    .calendar-event-note {
-      width: 6px;
-      height: 6px;
-      border-radius: 50%;
-      padding: 0;
-      margin: 0;
-      display: block;
-    }
-
-    /* Category dot colours — mapped to the app's semantic tokens so they match
-       the same statuses elsewhere. Service fee has no semantic token, so it
-       keeps a distinct purple. */
-    .calendar-event-note.monthly {
-      background: var(--bn-success);
-    }
-
-    .calendar-event-note.seed {
-      background: var(--bn-warning);
-    }
-
-    .calendar-event-note.loan {
-      background: var(--bn-info);
-    }
-
-    .calendar-event-note.servicefee {
-      background: #7C3AED;
-    }
-
-    .calendar-event-note.overdue {
-      background: var(--bn-danger);
-    }
-
-    /* "Paid" dots — same type color, plus a white ring so "paid" reads as a
-       shape difference (not just a subtle opacity dip), matching the
-       legend's ".approved.monthly" swatch. */
-    .calendar-event-note.approved {
-      box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.9);
-    }
-
-    @media (max-width: 640px) {
-      /* Calendar - Feature-visual style on mobile */
-      .calendar {
-        gap: var(--bn-space-1) !important;
-        padding: var(--bn-space-2) !important;
-      }
-      
-      .calendar-header {
-        gap: var(--bn-space-1) !important;
-        margin-bottom: var(--bn-space-2) !important;
-      }
-      
-      .calendar-day-name {
-        font-size: var(--bn-text-xs) !important;
-        padding: var(--bn-space-1) !important;
-        font-weight: 600 !important;
-      }
-      
-      /* Calendar Days - simple, clean design */
-      .calendar-day {
-        aspect-ratio: 1 !important;
-        min-height: 44px !important;
-        padding: 0 !important;
-        background: transparent !important;
-        border: none !important;
-        border-radius: var(--bn-radius-md) !important;
-        display: flex !important;
-        align-items: center !important;
-        justify-content: center !important;
-        position: relative !important;
-      }
-      
-      .calendar-day.other-month {
-        opacity: 0.3 !important;
-        background: transparent !important;
-      }
-      
-      .calendar-day.today {
-        background: var(--bn-gradient-accent) !important;
-        color: var(--bn-dark) !important;
-        font-weight: 700 !important;
-      }
-      
-      .calendar-day.active {
-        background: var(--bn-gradient-accent) !important;
-        color: var(--bn-dark) !important;
-        font-weight: 700 !important;
-      }
-      
-      .calendar-day.payout {
-        background: var(--bn-success-light) !important;
-        color: var(--bn-success) !important;
-        font-weight: 600 !important;
-      }
-      
-      .calendar-day.has-event::after {
-        content: '';
-        position: absolute;
-        bottom: 2px;
-        left: 50%;
-        transform: translateX(-50%);
-        width: 4px;
-        height: 4px;
-        border-radius: 50%;
-        background: currentColor;
-      }
-      
-      .calendar-day-number {
-        font-size: var(--bn-text-sm) !important;
-        font-weight: 600 !important;
-        color: inherit !important;
-        margin: 0 !important;
-        padding: 0 !important;
-        min-width: auto !important;
-        text-align: center !important;
-      }
-      
-      /* Calendar event dots (rendered by JS) - simple feature-visual style */
-      .calendar-day-events {
-        display: flex !important;
-        flex-wrap: wrap !important;
-        gap: 2px !important;
-        justify-content: center !important;
-        position: absolute !important;
-        bottom: 2px !important;
-        left: 50% !important;
-        transform: translateX(-50%) !important;
-        width: auto !important;
-      }
-      
-      .calendar-event-note {
-        width: 6px !important;
-        height: 6px !important;
-        border-radius: 50% !important;
-        padding: 0 !important;
-        margin: 0 !important;
-        min-height: 6px !important;
-        display: block !important;
-      }
-      
-      /* Touch targets */
-      .calendar-day {
-        cursor: pointer !important;
-        -webkit-tap-highlight-color: rgba(4, 120, 87, 0.2) !important;
-        touch-action: manipulation !important;
-      }
-
-      /* Calendar Day Details Mobile */
-      .calendar-day-details {
-        margin-top: var(--bn-space-3) !important;
-        padding: var(--bn-space-2) !important;
-      }
-
-      .calendar-day-details-row {
-        flex-wrap: wrap !important;
-        row-gap: 2px !important;
-      }
-
-      /* Calendar Legend Mobile */
-      .calendar-legend {
-        font-size: 10px !important;
-        padding: var(--bn-space-2) !important;
-        gap: var(--bn-space-2) !important;
-        flex-wrap: wrap !important;
-        margin-bottom: var(--bn-space-3) !important;
-      }
-      
-      .calendar-legend > div {
-        gap: 4px !important;
-        font-size: 12px !important;
-      }
-      
-      .calendar-legend > div > div {
-        width: 14px !important;
-        height: 14px !important;
-        min-height: 14px !important;
-      }
-      
-      .calendar-legend span {
-        font-size: 12px !important;
-        font-weight: 600;
-      }
-      
-      /* Card headers (the calendar's included) keep the base row layout; they may wrap. */
-      .content-card-header {
-        flex-wrap: wrap;
-        gap: var(--bn-space-2);
-      }
-      
-      /* Calendar Navigation Buttons Mobile */
-      #calendarPrevMonth,
-      #calendarNextMonth {
-        min-width: 44px !important;
-        min-height: 44px !important;
-        padding: 8px !important;
-        font-size: 16px !important;
-        font-weight: 700 !important;
-        border-radius: var(--bn-radius-md) !important;
-        touch-action: manipulation;
-      }
-      
-      #calendarMonthYear {
-        font-size: var(--bn-text-sm) !important;
-        font-weight: 700 !important;
-        min-width: 140px !important;
-      }
-      
-      /* Very small screens */
-      @media (max-width: 360px) {
-        .calendar {
-          gap: 1px !important;
-          padding: 4px !important;
-        }
-        
-        .calendar-day {
-          min-height: 65px !important;
-          padding: 2px 1px !important;
-        }
-        
-        .calendar-day-number {
-          font-size: 11px !important;
-        }
-        
-        .calendar-event-note {
-          font-size: 8px !important;
-          padding: 3px 4px !important;
-          min-height: 18px !important;
-        }
-        
-        .calendar-event-note::before {
-          width: 8px !important;
-          height: 8px !important;
-        }
-        
-        .calendar-event-note.approved::before,
-        .calendar-event-note.overdue::before {
-          width: 12px !important;
-          height: 12px !important;
-          font-size: 8px !important;
-        }
-        
-        .calendar-day-name {
-          font-size: 12px !important;
-          padding: 4px 1px !important;
-        }
-        
-        .calendar-legend {
-          font-size: 12px !important;
-          padding: var(--bn-space-2) !important;
-        }
-        
-        .calendar-legend > div {
-          gap: 3px !important;
-        }
-        
-        .calendar-legend span {
-          font-size: 12px !important;
-        }
-      }
-    }
-    
-    @media (max-width: 480px) {
-      
-      /* Calendar navigation buttons */
-      #calendarPrevMonth,
-      #calendarNextMonth {
-        min-width: 44px !important;
-        min-height: 44px !important;
-        padding: 6px !important;
-        font-size: 14px !important;
-      }
-      
-      #calendarMonthYear {
-        font-size: var(--bn-text-xs) !important;
-        min-width: 110px !important;
-      }
-      
-      /* Calendar legend on small screens */
-      .calendar-legend {
-        font-size: 12px !important;
-        padding: var(--bn-space-2) !important;
-        gap: var(--bn-space-1) !important;
-      }
-      
-      .calendar-legend > div {
-        gap: 3px !important;
-      }
-      
-      .calendar-legend span {
-        font-size: 12px !important;
-      }
-      
-      /* Calendar container wrapper */
-      #paymentCalendar {
-        overflow-x: auto;
-        -webkit-overflow-scrolling: touch;
-        width: 100%;
-        max-width: 100%;
-      }
-      
-      /* Ensure calendar fits within viewport */
-      .content-card-body {
-        padding: var(--bn-space-3) !important;
-        overflow-x: hidden;
-      }
     }
 
     /* Upcoming Payments */
@@ -1466,76 +261,6 @@
       font-size: var(--bn-text-lg);
     }
 
-    /* My Standing rows that drop their breakdown open INLINE, as the row's own
-       next sibling (.standing-row-panel) — a chevron pseudo-element instead of
-       a real DOM node so it never disturbs the existing span:first-child /
-       span:last-child label+value layout above. */
-    .standing-row-drillable {
-      cursor: pointer;
-      position: relative;
-      padding-right: 20px;
-      border-radius: var(--bn-radius-md);
-      transition: background-color var(--bn-transition-fast);
-    }
-
-    .standing-row-drillable:hover,
-    .standing-row-drillable:focus-visible {
-      background: var(--bn-gray-50);
-    }
-
-    .standing-row-drillable:focus-visible {
-      outline: 2px solid var(--bn-accent);
-      outline-offset: 2px;
-    }
-
-    .standing-row-drillable::after {
-      content: '\203A';
-      position: absolute;
-      right: 2px;
-      top: 50%;
-      transform: translateY(-50%);
-      color: var(--bn-gray-600);
-      font-size: 15px;
-      font-weight: 700;
-      transition: transform var(--bn-transition-fast);
-    }
-
-    .standing-row-drillable[aria-expanded="true"]::after {
-      transform: translateY(-50%) rotate(90deg);
-      color: var(--bn-accent-dark);
-    }
-
-    /* The inline breakdown itself — dates, penalty derivations, per-loan
-       balances, right under the row that was tapped. Built mobile-first: it
-       is the same width as the row above it, so it never needs its own
-       horizontal scroll or overflow handling. */
-    .standing-row-panel {
-      margin: 2px 0 var(--bn-space-2);
-      padding: var(--bn-space-2) var(--bn-space-3);
-      background: var(--bn-gray-50);
-      border: 1px solid var(--bn-gray-lighter);
-      border-radius: var(--bn-radius-md);
-    }
-
-    .standing-row-panel[hidden] {
-      display: none;
-    }
-
-    .standing-row-panel .dd-row {
-      padding: var(--bn-space-2) 0;
-    }
-
-    .standing-row-panel .dd-total {
-      margin-top: var(--bn-space-2);
-      padding-top: var(--bn-space-2);
-    }
-
-    .payment-due-hint {
-      font-size: var(--bn-text-xs);
-      color: var(--bn-gray);
-      font-style: italic;
-      text-align: center;
-    }
 
     /* Groups Section */
     .groups-grid {
@@ -1576,7 +301,7 @@
       top: var(--bn-space-3);
       right: var(--bn-space-3);
       background: var(--bn-accent);
-      color: var(--bn-dark);
+      color: var(--bn-white);
       font-size: var(--bn-text-xs);
       font-weight: 600;
       padding: var(--bn-space-1) var(--bn-space-3);
@@ -1636,23 +361,6 @@
       color: var(--bn-gray);
     }
 
-    /* Empty State */
-    .empty-state {
-      text-align: center;
-      padding: var(--bn-space-10) var(--bn-space-6);
-    }
-
-    .empty-state-icon {
-      font-size: 48px;
-      margin-bottom: var(--bn-space-3);
-      opacity: 0.4;
-    }
-
-    .empty-state-text {
-      font-size: var(--bn-text-sm);
-      color: var(--bn-gray);
-      margin: 0;
-    }
 
     /* ============================================
        MODALS
@@ -1660,7 +368,7 @@
     .modal-overlay {
       position: fixed;
       inset: 0;
-      background: rgba(10, 22, 40, 0.55);
+      background: rgba(28, 25, 23, 0.55);
       display: flex;
       align-items: flex-end;
       justify-content: center;
@@ -1831,158 +539,9 @@
       padding: var(--bn-space-6);
     }
 
-    /* Mobile bottom nav is now injected by the admin-layout shell (nav_sql.js) */
-
-    /* ============================================
-       RESPONSIVE
-       ============================================ */
-    @media (max-width: 1024px) {
-      .content-grid {
-        grid-template-columns: 1fr;
-      }
-    }
-
-    @media (max-width: 768px) {
-      /* Tile padding and the summary band's columns live in the base rules above. */
-      .hero-stat {
-        width: 100%;
-        max-width: 100%;
-        box-sizing: border-box;
-      }
-
-      .content-grid {
-        grid-template-columns: 1fr !important; /* Stack cards vertically on mobile */
-        gap: var(--bn-space-4);
-        width: 100%;
-        max-width: 100%;
-        box-sizing: border-box;
-      }
-
-      .content-card {
-        width: 100%;
-        max-width: 100%;
-        box-sizing: border-box;
-      }
-
-      .content-card-body {
-        padding: var(--bn-space-4);
-        width: 100%;
-        max-width: 100%;
-        overflow-x: hidden;
-        box-sizing: border-box;
-      }
-
-      .quick-actions {
-        grid-template-columns: repeat(2, 1fr);
-        width: 100%;
-        max-width: 100%;
-        box-sizing: border-box;
-      }
-
-      /* Stays 2-up (the base rule) down to 480px — a group card is a name,
-         a role and two figures, which fits a half-width tile on anything
-         tablet-sized, and one-up wasted the whole screen per group. */
-      .groups-grid {
-        gap: var(--bn-space-3);
-      }
-    }
-
-    /* Mobile-specific enhancements */
-    @media (max-width: 480px) {
-      /* Below 480 the group name and its badge collide at half width. */
-      .groups-grid {
-        grid-template-columns: 1fr;
-      }
-
-      .hero-greeting-name {
-        font-size: var(--bn-text-2xl);
-      }
-
-      .quick-actions {
-        grid-template-columns: repeat(2, 1fr);
-        gap: var(--bn-space-2);
-      }
-
-      .action-btn {
-        min-height: 44px;
-        padding: var(--bn-space-2) var(--bn-space-3);
-      }
-
-      .content-card-header {
-        padding: var(--bn-space-3) var(--bn-space-4);
-      }
-
-      .content-card-title {
-        font-size: var(--bn-text-base);
-      }
-
-      .modal-content {
-        max-height: 95vh;
-        margin: var(--bn-space-2);
-        border-radius: var(--bn-radius-xl);
-      }
-
-      .modal-body {
-        padding: var(--bn-space-4);
-      }
-
-      .modal-header {
-        padding: var(--bn-space-4);
-      }
-
-      .modal-title {
-        font-size: var(--bn-text-lg);
-      }
-
-      /* Form elements on mobile */
-      .form-input, .form-select, .form-textarea {
-        font-size: 16px; /* Prevents zoom on iOS */
-      }
-
-      /* Touch-friendly buttons */
-      .btn {
-        min-height: 44px;
-        padding: var(--bn-space-3) var(--bn-space-4);
-      }
-
-      /* The value/label overrides that used to live here are GONE, not moved.
-         They were an earlier fix for figures overflowing their card (a 16px
-         indent plus white-space:nowrap), and every one of them is now handled
-         by the base rules: fluid clamp() sizing, no indent, wrapping enabled.
-         Left in place they did real harm — `font-size: var(--bn-text-lg)
-         !important` outranked the clamp, pinning the value at 18px on a 105px
-         tile and forcing "MWK 100.00" onto two lines. */
-
-
-
-      /* #membersStat needs no size override either — same clamp as its peers. */
-
-
-      /* Content section overflow fixes */
-      .content-section,
-      .content-card,
-      .rules-container,
-      .info-card,
-      .member-card {
-        overflow: visible !important;
-      }
-
-      .content-section-body,
-      .content-card-body {
-        overflow: visible !important;
-      }
-
-      /* List items touch-friendly */
-      /* Upcoming Payments Modal Filters */
-    [data-payment-filter].active {
-      background: var(--bn-primary);
-      color: var(--bn-white);
-    }
-
-    [data-payment-filter]:hover {
-      background: var(--bn-gray-100);
-    }
-
+    /* Upcoming payments modal */
+    [data-payment-filter].active { background: var(--bn-accent); color: var(--bn-white); }
+    [data-payment-filter]:hover { background: var(--bn-gray-100); }
     /* Upcoming Payment Items in Modal */
     .upcoming-payment-item {
       background: var(--bn-white);
@@ -2012,60 +571,6 @@
       border-color: var(--bn-gray);
     }
 
-    .list-item {
-        padding: var(--bn-space-4);
-        min-height: 60px;
-      }
-
-      /* Notification items */
-      .notification-item {
-        padding: var(--bn-space-3);
-      }
-
-      .notification-icon {
-        width: 36px;
-        height: 36px;
-        font-size: 1rem;
-      }
-
-      /* Group selection cards */
-      .group-selection-card {
-        padding: var(--bn-space-4);
-      }
-
-      .group-selection-icon {
-        width: 48px;
-        height: 48px;
-        font-size: 1.25rem;
-      }
-
-      .group-selection-name {
-        font-size: var(--bn-text-base);
-      }
-
-      /* Calendar mobile adjustments */
-      .calendar {
-        gap: 2px;
-      }
-
-      .calendar-day-name {
-        font-size: 10px;
-        padding: var(--bn-space-1);
-      }
-    }
-
-    /* Safe area for devices with notches */
-    @supports (padding-bottom: env(safe-area-inset-bottom)) {
-      .mobile-nav {
-        padding-bottom: calc(var(--bn-space-2) + env(safe-area-inset-bottom));
-      }
-      
-      /* Body bottom padding for the shell's injected mobile nav is handled
-         by admin-layout.css, not this page. */
-    }
-
-    /* No entrance animations: figures and cards are simply there when the page loads. */
-
     .arrears-summary-box {
       background: var(--bn-danger-light);
       border: 1px solid var(--bn-danger);
@@ -2084,159 +589,21 @@
   <!-- Main Content -->
   <main class="main-content" id="mainContent">
    <div class="dashboard-content">
-    <!-- Hero Section (relocated inside dashboard-content so it travels with
-         the swapped content region rather than as body-level chrome) -->
-    <section class="hero-section">
-    <div class="hero-container">
-      <div class="hero-top">
-      <div class="hero-greeting">
-        <p class="hero-greeting-text">Welcome back,</p>
-        <h1 class="hero-greeting-name" id="userName">User</h1>
-        <div class="current-group-display" id="currentGroupDisplay" style="display: none;">
-          <span class="current-group-icon" id="currentGroupIcon"></span>
-          <span class="current-group-name" id="currentGroupName"></span>
-        </div>
-      </div>
 
-        <div class="hero-month-filter">
-          <label for="dashboardMonthFilter" class="hero-month-filter-label">Filter</label>
-          <select id="dashboardMonthFilter" aria-label="Filter contributions by month">
-            <option value="all">Whole year</option>
-            <option value="January">January</option>
-            <option value="February">February</option>
-            <option value="March">March</option>
-            <option value="April">April</option>
-            <option value="May">May</option>
-            <option value="June">June</option>
-            <option value="July">July</option>
-            <option value="August">August</option>
-            <option value="September">September</option>
-            <option value="October">October</option>
-            <option value="November">November</option>
-            <option value="December">December</option>
-          </select>
-        </div>
+    <!-- Page head: who and which group, plus the two things a member does most. -->
+    <header class="bn-page-head">
+      <div class="bn-page-head-text">
+        <h1 class="bn-page-title" id="userName">User</h1>
+        <p class="bn-page-context current-group-display" id="currentGroupDisplay" style="display: none;">
+          <span id="currentGroupIcon" hidden></span>
+          <span id="currentGroupName"></span>
+        </p>
       </div>
-
-        <div class="hero-stats">
-        <!-- PRIMARY: the headline "what you owe". Placed first and spanning the
-             full width because every other tile on this band is context for it.
-             Same id, classes and popover source as before, so the dashboard JS
-             and the shared info-panel wiring are untouched. -->
-        <div class="hero-stat hero-stat-primary" id="totalArrearsStat" tabindex="0" aria-describedby="totalArrearsPopover">
-          <div class="hero-stat-value" id="totalArrears">MWK 0</div>
-          <div class="hero-stat-label">Total arrears</div>
-          <div class="hero-stat-details" id="totalArrearsDetails"></div>
-          <div class="hero-stat-popover" id="totalArrearsPopover" role="status"></div>
-        </div>
-        <div class="hero-stat" id="nextPaymentStat" tabindex="0" aria-describedby="nextPaymentPopover">
-          <!-- The AMOUNT lives here, written by renderNextMonthlyPayment().
-               It previously showed a static "📅 Monthly" chip — a label in the
-               slot where every other card puts its figure, so the one number
-               this card exists to give was buried in the detail line. -->
-          <div class="hero-stat-value" id="nextPaymentValue">—</div>
-          <div class="hero-stat-label">Next payment</div>
-          <div class="hero-stat-details" id="nextPaymentDetails"></div>
-          <div class="hero-stat-popover" id="nextPaymentPopover" role="status"></div>
-          <button type="button" class="hero-stat-badge" id="nextPaymentBadge" aria-label="Dismiss payment due reminder" style="display: none;" onclick="dismissNextPaymentBadge(event)">Due</button>
-        </div>
-        <!-- J13: no inline onclick. The card now opens the repayment modal, wired
-             in user_dashboard_sql.js. It previously carried
-             onclick="window.location.href='loan_payments.html'", which won the
-             race against the JS listener and navigated away regardless. -->
-        <div class="hero-stat" id="activeLoansStat" tabindex="0" role="button" aria-describedby="activeLoansPopover">
-          <div class="hero-stat-value" id="activeLoans">
-            <span>0</span>
-          </div>
-          <div class="hero-stat-label">Loans</div>
-          <div class="hero-stat-details" id="activeLoansDetails"></div>
-          <div class="hero-stat-popover" id="activeLoansPopover" role="status">Loans issued to you that are approved or disbursed and not yet fully repaid.</div>
-          <button type="button" class="hero-stat-badge" id="activeLoansBadge" aria-label="Dismiss loan due reminder" style="display: none;" onclick="dismissActiveLoansBadge(event)">Due</button>
-        </div>
-        <div class="hero-stat" id="pendingPaymentsStat" tabindex="0" aria-describedby="pendingPaymentsPopover">
-          <div class="hero-stat-value" id="pendingPayments">0</div>
-          <div class="hero-stat-label" id="pendingPaymentsLabel">Awaiting approval</div>
-          <div class="hero-stat-popover" id="pendingPaymentsPopover" role="status"></div>
-        </div>
-        <a href="contacts.html" class="hero-stat" id="membersStat" aria-describedby="membersPopover" style="text-decoration: none;">
-          <div class="hero-stat-value" id="totalMembers">
-            <span>0</span>
-          </div>
-          <div class="hero-stat-label">Group members</div>
-          <div class="hero-stat-popover" id="membersPopover" role="status">The total number of members currently belonging to this group.</div>
-        </a>
-        <!-- The inline onclick that opened the all-payments modal directly was
-             removed: this tile now opens its drill-down (contributions split by
-             what they were FOR), and that panel carries "See every payment" to
-             reach the same modal. Kept as an inline handler it would have fired
-             alongside the panel from a single tap. -->
-        <button type="button" class="hero-stat" id="totalContributedStat" aria-describedby="totalContributedPopover">
-          <div class="hero-stat-value" id="totalContributed">MWK 0</div>
-          <div class="hero-stat-label" id="totalContributedLabel">Contributed</div>
-          <!-- "When did I last pay" — one of the three things a member actually
-               wants (what I owe, when it is due, when I last paid). The tile had
-               no details element at all, so the answer had nowhere to go.
-               Written by applyDashboardMonthFilter(). -->
-          <div class="hero-stat-details" id="totalContributedDetails"></div>
-          <div class="hero-stat-popover" id="totalContributedPopover" role="status">Your own approved and completed contributions, totalled for the period shown by the month filter above (a single month, or the whole year).</div>
-        </button>
-        <div class="hero-stat" id="borrowingPowerStat" tabindex="0" aria-describedby="borrowingPowerPopover">
-          <div class="hero-stat-value" id="borrowingPowerValue">—</div>
-          <div class="hero-stat-label">Borrowing power</div>
-          <div class="hero-stat-details" id="borrowingPowerDetails">Checking what you qualify for…</div>
-          <div class="hero-stat-popover" id="borrowingPowerPopover" role="status"></div>
-        </div>
+      <div class="bn-page-actions">
+        <button type="button" class="btn btn-secondary" id="uploadPaymentBtn">Upload payment</button>
+        <button type="button" class="btn btn-primary" id="requestLoanBtn">Request loan</button>
       </div>
-
-      <!-- DRILL-DOWN PANEL. One shared panel for every hero card, sitting BELOW
-           the grid at full width rather than inside a tile: a breakdown of six
-           unpaid months does not fit in a card that is half a phone wide, and
-           expanding in place would shove the rest of the grid around.
-           Everything it shows is already loaded (window.__dashboardData), so
-           opening one costs no request. Populated by user_dashboard_sql.js. -->
-      <section class="hero-drilldown" id="heroDrilldown" hidden aria-live="polite">
-        <div class="hero-drilldown-head">
-          <h3 class="hero-drilldown-title" id="heroDrilldownTitle"></h3>
-          <button type="button" class="hero-drilldown-close" id="heroDrilldownClose" aria-label="Close details">✕</button>
-        </div>
-        <div class="hero-drilldown-body" id="heroDrilldownBody"></div>
-      </section>
-
-      <!-- Quick Actions (moved into the hero band) -->
-      <div class="hero-quick-actions">
-        <div class="hero-quick-actions-label">Quick actions</div>
-        <div class="quick-actions">
-          <button class="action-btn" id="requestLoanBtn">
-            <span class="action-label">Request loan</span>
-          </button>
-          <button class="action-btn" id="uploadPaymentBtn">
-            <span class="action-label">Upload payment</span>
-          </button>
-          <button class="action-btn" id="upcomingPaymentsBtn">
-            <span class="action-label">Upcoming payments</span>
-          </button>
-          <button class="action-btn" id="viewPaymentDetailsBtn">
-            <span class="action-label">Payment details</span>
-          </button>
-          <a href="contacts.html" class="action-btn" id="viewMembersBtn">
-            <span class="action-label">Members</span>
-          </a>
-          <a href="view_rules.html" class="action-btn" id="viewRulesBtn">
-            <span class="action-label">Rules</span>
-          </a>
-          <a href="user_analytics.html" class="action-btn">
-            <span class="action-label">Analytics</span>
-          </a>
-          <button type="button" class="action-btn" id="viewGroupsBtn">
-            <span class="action-label">Groups</span>
-          </button>
-          <a href="settings.html" class="action-btn">
-            <span class="action-label">Settings</span>
-          </a>
-        </div>
-      </div>
-    </div>
-    </section>
+    </header>
 
     <!-- Loading Overlay -->
     <div class="spinner-overlay hidden" id="spinner">
@@ -2245,146 +612,118 @@
         <p class="loading-text">Loading dashboard...</p>
       </div>
     </div>
-    <!-- Overdue Payments -->
-    <div class="content-card" id="overduePaymentsCard" hidden>
-      <div class="content-card-header">
-        <h2 class="content-card-title">Overdue payments</h2>
-        <span class="badge badge-danger" id="overduePaymentsCount">0</span>
-      </div>
-      <div class="content-card-body" id="overduePayments">
-        <div class="empty-state">
-          <div class="empty-state-icon" aria-hidden="true"></div>
-          <p class="empty-state-text">No overdue payments — you're all caught up!</p>
-        </div>
-      </div>
+
+    <!-- Month picker: narrows Contributed and Awaiting approval only (a one-line note says so). -->
+    <div class="bn-toolbar dash-filter">
+      <label for="dashboardMonthFilter" class="dash-filter-label">Contributions month</label>
+      <select id="dashboardMonthFilter" class="form-select" aria-label="Filter contributions by month">
+        <option value="all">Whole year</option>
+        <option value="January">January</option>
+        <option value="February">February</option>
+        <option value="March">March</option>
+        <option value="April">April</option>
+        <option value="May">May</option>
+        <option value="June">June</option>
+        <option value="July">July</option>
+        <option value="August">August</option>
+        <option value="September">September</option>
+        <option value="October">October</option>
+        <option value="November">November</option>
+        <option value="December">December</option>
+      </select>
     </div>
 
-    <!-- Upcoming Payments -->
-    <div class="content-card">
-      <div class="content-card-header">
-        <h2 class="content-card-title">Upcoming payments</h2>
+    <!-- Figure cards. Each one opens the rows behind it (hrefs are set by the script; a card whose
+         figure has no rows behind it is turned into a plain card). Ids are queried by the script. -->
+    <div class="bn-stat-grid" id="statGrid">
+      <a class="bn-stat-link" id="totalArrearsStat" href="#whatIOweCard">
+        <span class="bn-stat-label" data-info-label>Total arrears</span>
+        <span class="bn-stat-value" id="totalArrears">MWK 0</span>
+        <div class="bn-stat-sub hero-stat-details" id="totalArrearsDetails"></div>
+        <div class="hero-stat-popover" id="totalArrearsPopover" role="status" hidden></div>
+      </a>
+      <a class="bn-stat-link" id="totalContributedStat" href="user_analytics.html?view=contributions#statement">
+        <span class="bn-stat-label" data-info-label id="totalContributedLabel">Contributed</span>
+        <span class="bn-stat-value" id="totalContributed">MWK 0</span>
+        <div class="bn-stat-sub hero-stat-details" id="totalContributedDetails"></div>
+        <div class="hero-stat-popover" id="totalContributedPopover" role="status" hidden>Your own approved and completed contributions, totalled for the period shown by the month filter above (a single month, or the whole year).</div>
+      </a>
+      <a class="bn-stat-link" id="activeLoansStat" href="loan_payments.html">
+        <span class="bn-stat-label" data-info-label>Loans</span>
+        <span class="bn-stat-value" id="activeLoans"><span>0</span></span>
+        <div class="bn-stat-sub" id="activeLoansDetails"></div>
+        <div class="hero-stat-popover" id="activeLoansPopover" role="status" hidden>Loans issued to you that are approved or disbursed and not yet fully repaid.</div>
+      </a>
+      <a class="bn-stat-link" id="pendingPaymentsStat" href="#pendingPaymentsCard">
+        <span class="bn-stat-label" data-info-label id="pendingPaymentsLabel">Awaiting approval</span>
+        <span class="bn-stat-value" id="pendingPayments">0</span>
+        <div class="bn-stat-sub hero-stat-details"></div>
+        <div class="hero-stat-popover" id="pendingPaymentsPopover" role="status" hidden></div>
+      </a>
+      <div class="bn-stat-link" id="borrowingPowerStat" role="button" tabindex="0">
+        <span class="bn-stat-label" data-info-label>Borrowing power</span>
+        <span class="bn-stat-value" id="borrowingPowerValue">—</span>
+        <div class="bn-stat-sub" id="borrowingPowerDetails">Checking what you qualify for…</div>
+        <div class="hero-stat-popover" id="borrowingPowerPopover" role="status" hidden></div>
       </div>
-      <div class="content-card-body" id="upcomingPayments">
-        <div class="empty-state">
-          <div class="empty-state-icon" aria-hidden="true"></div>
-          <p class="empty-state-text">No upcoming payments</p>
-        </div>
-      </div>
+      <a class="bn-stat-link" id="membersStat" href="contacts.html">
+        <span class="bn-stat-label" data-info-label>Group members</span>
+        <span class="bn-stat-value" id="totalMembers"><span>0</span></span>
+        <div class="hero-stat-popover" id="membersPopover" role="status" hidden>The total number of members currently belonging to this group.</div>
+      </a>
     </div>
 
-    <!-- Contributions: Paid vs Outstanding -->
-    <div class="content-card">
-      <div class="content-card-header">
-        <h2 class="content-card-title">Contributions: paid vs outstanding</h2>
+    <!-- What I owe: overdue and due items in one list, oldest first, each with Pay. -->
+    <section class="bn-section" id="whatIOweCard">
+      <div class="bn-section-head">
+        <h2 class="bn-section-title" data-info-label>What I owe</h2>
+        <div class="bn-section-actions">
+          <span class="bn-chip bn-chip-danger" id="whatIOweTotal">MWK 0</span>
+          <button type="button" class="btn btn-ghost btn-sm" id="owedBreakdownBtn">Full breakdown</button>
+        </div>
       </div>
-      <div class="content-card-body" id="contributionChart"></div>
-    </div>
+      <div class="bn-section-body is-flush" id="whatIOweBody">
+        <div class="bn-empty">
+          <p class="bn-empty-text">Loading what you owe...</p>
+        </div>
+      </div>
+    </section>
 
-    <!-- What I Owe -->
-    <div class="content-card" id="whatIOweCard" hidden>
-      <div class="content-card-header">
-        <h2 class="content-card-title">What I owe</h2>
-        <span class="badge badge-danger" id="whatIOweTotal">MWK 0</span>
+    <!-- Waiting for approval: payments I sent in that an admin has not approved yet. -->
+    <section class="bn-section" id="pendingPaymentsCard" hidden>
+      <div class="bn-section-head">
+        <h2 class="bn-section-title" data-info-label>Waiting for approval</h2>
       </div>
-      <div class="content-card-body" id="whatIOweBody">
-        <div class="empty-state">
-          <div class="empty-state-icon" aria-hidden="true"></div>
-          <p class="empty-state-text">Loading what you owe...</p>
-        </div>
-      </div>
-    </div>
+      <div class="bn-section-body is-flush" id="pendingPaymentsBody"></div>
+    </section>
 
-    <!-- Group Lending — visible to every member, by design. A savings club runs
-         on mutual accountability: the money lent is the members' own and every
-         member carries the risk of a default, so who owes what is group business.
-         Fed by loans.transparency (member-gated, scoped to this group). -->
-    <div class="content-card" id="groupLendingCard" hidden>
-      <div class="content-card-header">
-        <h2 class="content-card-title">Group lending</h2>
-        <span class="badge badge-info" id="groupLendingMonth"></span>
+    <!-- Upcoming payments: hidden when there are none. -->
+    <section class="bn-section" id="upcomingPaymentsCard" hidden>
+      <div class="bn-section-head">
+        <h2 class="bn-section-title" data-info-label>Upcoming payments</h2>
       </div>
-      <div class="content-card-body" id="groupLendingBody">
-        <div class="empty-state">
-          <div class="empty-state-icon" aria-hidden="true"></div>
-          <p class="empty-state-text">Loading the group's lending position...</p>
-        </div>
-      </div>
-    </div>
+      <div class="bn-section-body is-flush" id="upcomingPayments"></div>
+    </section>
 
-    <!-- My Standing -->
-    <div class="content-card" id="myStandingCard" hidden>
-      <div class="content-card-header">
-        <h2 class="content-card-title">My standing</h2>
-        <span class="badge" id="myStandingBadge">Checking...</span>
+    <!-- Group Lending: visible to every member, by design (loans.transparency, member-gated). -->
+    <section class="bn-section" id="groupLendingCard" hidden>
+      <div class="bn-section-head">
+        <h2 class="bn-section-title" data-info-label>Group lending</h2>
+        <div class="bn-section-actions"><span class="bn-chip bn-chip-info" id="groupLendingMonth"></span></div>
       </div>
-      <div class="content-card-body" id="myStandingBody">
-        <div class="empty-state">
-          <div class="empty-state-icon" aria-hidden="true"></div>
-          <p class="empty-state-text">Loading your standing...</p>
-        </div>
-      </div>
-    </div>
+      <div class="bn-section-body" id="groupLendingBody"></div>
+    </section>
 
-    <!-- Payment Calendar -->
-    <div class="content-card">
-      <div class="content-card-header" style="padding: var(--bn-space-3) var(--bn-space-4); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: var(--bn-space-2);">
-        <h2 class="content-card-title">Payment calendar</h2>
-        <div style="display: flex; gap: var(--bn-space-1); align-items: center;">
-          <button class="btn btn-ghost btn-sm" id="calendarPrevMonth" aria-label="Previous month" style="display: inline-flex; align-items: center; justify-content: center; padding: 0; min-width: 44px; min-height: 44px;">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
-          </button>
-          <span id="calendarMonthYear" style="font-weight: 700; min-width: 130px; text-align: center; font-size: var(--bn-text-base);"></span>
-          <button class="btn btn-ghost btn-sm" id="calendarNextMonth" aria-label="Next month" style="display: inline-flex; align-items: center; justify-content: center; padding: 0; min-width: 44px; min-height: 44px;">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
-          </button>
-        </div>
-      </div>
-      <div class="content-card-body" style="padding: var(--bn-space-4);">
-        <!-- Calendar Legend -->
-        <div class="calendar-legend" style="display: flex; flex-wrap: wrap; gap: var(--bn-space-2); margin-bottom: var(--bn-space-3); padding: var(--bn-space-2); background: var(--bn-gray-50); border-radius: var(--bn-radius-md); font-size: var(--bn-text-xs);">
-          <div style="display: flex; align-items: center; gap: 4px;">
-            <div class="calendar-event-note monthly" style="width: 12px; height: 12px; padding: 0; margin: 0; border-radius: 2px; min-height: 12px;"></div>
-            <span>Monthly</span>
-          </div>
-          <div style="display: flex; align-items: center; gap: 4px;">
-            <div class="calendar-event-note seed" style="width: 12px; height: 12px; padding: 0; margin: 0; border-radius: 2px; min-height: 12px;"></div>
-            <span>Seed Money</span>
-          </div>
-          <div style="display: flex; align-items: center; gap: 4px;">
-            <div class="calendar-event-note servicefee" style="width: 12px; height: 12px; padding: 0; margin: 0; border-radius: 2px; min-height: 12px;"></div>
-            <span>Service Fee</span>
-          </div>
-          <div style="display: flex; align-items: center; gap: 4px;">
-            <div class="calendar-event-note loan" style="width: 12px; height: 12px; padding: 0; margin: 0; border-radius: 2px; min-height: 12px;"></div>
-            <span>Loan</span>
-          </div>
-          <div style="display: flex; align-items: center; gap: 4px;">
-            <div class="calendar-event-note overdue" style="width: 12px; height: 12px; padding: 0; margin: 0; border-radius: 2px; min-height: 12px;"></div>
-            <span>Overdue</span>
-          </div>
-          <div style="display: flex; align-items: center; gap: 4px;">
-            <div class="calendar-event-note approved monthly" style="width: 12px; height: 12px; padding: 0; margin: 0; border-radius: 2px; min-height: 12px;"></div>
-            <span>Paid</span>
-          </div>
-        </div>
-        <div id="paymentCalendar" style="overflow-x: auto; -webkit-overflow-scrolling: touch; width: 100%;"></div>
-        <div id="paymentLegend" style="margin-top: var(--bn-space-4);"></div>
-        <div id="calendarDayDetails" class="calendar-day-details">
-          <p class="empty-state-text" id="calendarDayDetailsPlaceholder">Tap a highlighted day to see payment details</p>
-        </div>
-      </div>
-    </div>
-
-    <!-- Notifications Card -->
-    <div class="content-card">
-      <div class="content-card-header">
-        <h2 class="content-card-title">Notifications</h2>
-        <div style="display: flex; align-items: center; gap: var(--bn-space-2);">
+    <!-- Notifications -->
+    <section class="bn-section" id="notificationsCard">
+      <div class="bn-section-head">
+        <h2 class="bn-section-title" data-info-label>Notifications</h2>
+        <div class="bn-section-actions">
           <span class="badge badge-danger hidden" id="unreadBadge">0</span>
           <a href="messages.html" class="btn btn-ghost btn-sm">View all</a>
         </div>
       </div>
-      <div class="content-card-body">
+      <div class="bn-section-body is-flush">
         <div class="notification-list" id="notificationsList">
           <div class="empty-state">
             <div class="empty-state-icon" aria-hidden="true"></div>
@@ -2392,7 +731,7 @@
           </div>
         </div>
       </div>
-    </div>
+    </section>
    </div>
 
   </main>
@@ -2743,12 +1082,12 @@
     .group-selection-logo-icon svg {
       width: 26px;
       height: 26px;
-      color: var(--bn-dark);
+      color: var(--bn-white);
     }
     
     .group-selection-logo-text {
       font-size: var(--bn-text-xl);
-      font-weight: 800;
+      font-weight: 700;
       color: var(--bn-dark);
     }
     
@@ -2978,7 +1317,7 @@
                    also carries "Not yet due". Two different values under one
                    "Arrears" label is the exact confusion this modal existed to
                    remove. -->
-              <div id="arrearsTotal" style="font-size: var(--bn-text-2xl); font-weight: 800; color: var(--bn-danger);">MWK 0</div>
+              <div id="arrearsTotal" style="font-size: var(--bn-text-2xl); font-weight: 700; color: var(--bn-danger);">MWK 0</div>
             </div>
             <div style="display: flex; gap: var(--bn-space-6); flex-wrap: wrap;">
               <div>

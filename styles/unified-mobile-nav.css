@@ -15,7 +15,7 @@
   align-items: stretch !important;
   padding: var(--bn-space-2) 0 calc(var(--bn-space-2) + env(safe-area-inset-bottom, 0px)) !important;
   z-index: var(--z-fixed) !important;
-  box-shadow: 0 -2px 8px rgba(0, 0, 0, 0.08) !important;
+  box-shadow: none !important;
   min-height: 64px !important;
   max-height: 80px !important;
 }
@@ -49,10 +49,10 @@
   gap: var(--bn-space-1) !important;
   padding: var(--bn-space-2) var(--bn-space-3) !important;
   text-decoration: none !important;
-  color: var(--bn-gray) !important;
+  color: var(--bn-gray-700) !important;
   font-size: var(--bn-text-xs) !important;
   font-weight: 500 !important;
-  transition: all var(--bn-transition-fast) !important;
+  transition: color var(--bn-transition-fast), background var(--bn-transition-fast) !important;
   min-width: 0 !important;
   flex: 1 !important;
   max-width: 100% !important;
@@ -71,11 +71,12 @@
 
 .mobile-nav-item.active {
   color: var(--bn-accent) !important;
-  background: var(--bn-accent-subtle) !important;
+  background: var(--bn-accent-tint) !important;
+  font-weight: 600 !important;
 }
 
 .mobile-nav-item:active {
-  transform: scale(0.95) !important;
+  background: var(--bn-gray-100) !important;
 }
 
 .mobile-nav-icon {
@@ -96,12 +97,12 @@
   text-overflow: ellipsis !important;
   white-space: nowrap !important;
   max-width: 100% !important;
-  letter-spacing: -0.01em !important;
+  letter-spacing: 0 !important;
 }
 
 /* Admin-specific nav item */
 .mobile-nav-item-admin {
-  color: var(--bn-gray) !important;
+  color: var(--bn-gray-700) !important;
   background: transparent !important;
   border: none !important;
   cursor: pointer !important;
@@ -111,7 +112,7 @@
 
 .mobile-nav-item-admin:active,
 .mobile-nav-item-admin:focus {
-  color: var(--bn-primary) !important;
+  color: var(--bn-accent) !important;
   outline: none !important;
 }
 
@@ -178,18 +179,7 @@
   }
 }
 
-/* Active state with badge support */
-.mobile-nav-item.active::after {
-  content: '';
-  position: absolute;
-  top: 4px;
-  right: 4px;
-  width: 6px;
-  height: 6px;
-  background: var(--bn-accent);
-  border-radius: 50%;
-  border: 2px solid var(--bn-white);
-}
+/* Active state: tint + petrol text (no dot). */
 
 /* Notification badge on nav items */
 .mobile-nav-badge {
@@ -283,7 +273,7 @@
 
   .mobile-nav-item > span {
     font-size: 9px !important;
-    letter-spacing: -0.02em !important;
+    letter-spacing: 0 !important;
   }
 
   .mobile-nav-item > svg {

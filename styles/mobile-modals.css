@@ -10,8 +10,7 @@
   left: 0 !important;
   right: 0 !important;
   bottom: 0 !important;
-  background: rgba(10, 22, 40, 0.85) !important;
-  backdrop-filter: blur(8px) !important;
+  background: rgba(28, 25, 23, 0.45) !important;
   z-index: 9999 !important;
   display: flex !important;
   align-items: flex-end !important;
@@ -48,7 +47,7 @@
 /* Modal Content - Mobile Optimized */
 .modal-content {
   background: var(--bn-white) !important;
-  border-radius: var(--bn-radius-2xl) var(--bn-radius-2xl) 0 0 !important;
+  border-radius: 12px 12px 0 0 !important;
   width: 100% !important;
   max-width: 100% !important;
   max-height: 90vh !important;
@@ -56,10 +55,10 @@
   overflow-y: auto !important;
   overflow-x: hidden !important;
   transform: translateY(100%) !important;
-  transition: transform 0.3s ease !important;
+  transition: transform 0.15s ease !important;
   display: flex !important;
   flex-direction: column !important;
-  box-shadow: 0 -4px 24px rgba(0, 0, 0, 0.2) !important;
+  box-shadow: var(--bn-shadow-modal) !important;
   position: relative !important;
   -webkit-overflow-scrolling: touch !important;
 }
@@ -86,7 +85,7 @@
 
 .modal-title {
   font-size: var(--bn-text-lg) !important;
-  font-weight: 700 !important;
+  font-weight: 600 !important;
   color: var(--bn-dark) !important;
   margin: 0 !important;
   flex: 1 !important;
@@ -110,8 +109,8 @@
   align-items: center !important;
   justify-content: center !important;
   font-size: var(--bn-text-xl) !important;
-  color: var(--bn-gray) !important;
-  transition: all var(--bn-transition-fast) !important;
+  color: var(--bn-gray-700) !important;
+  transition: background var(--bn-transition-fast), color var(--bn-transition-fast) !important;
   flex-shrink: 0 !important;
   touch-action: manipulation !important;
 }
@@ -120,7 +119,6 @@
 .modal-close:active {
   background: var(--bn-gray-lighter) !important;
   color: var(--bn-dark) !important;
-  transform: scale(1.05) !important;
 }
 
 /* Modal Body - Scrollable */
@@ -352,11 +350,11 @@ body.modal-open {
   }
 
   .modal-content {
-    border-radius: var(--bn-radius-2xl) !important;
+    border-radius: 12px !important;
     max-width: 600px !important;
     width: 100% !important;
     max-height: 85vh !important;
-    transform: scale(0.95) translateY(20px) !important;
+    transform: scale(0.98) translateY(8px) !important;
   }
 
   .modal-overlay.active .modal-content,

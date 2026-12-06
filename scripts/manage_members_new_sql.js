@@ -42,7 +42,7 @@ import {
   redirectToLogin,
   downloadExport,
 } from "./api.js";
-import { makeStatClickable, scrollToId } from "./ui.js";
+import { getParam, setParam, bindCardLinks, setTabCount, markTabSelected } from "./bn_list_ui.js";
 import { pageStatInfo } from "./card_info.js";
 import { attachColumnHelp } from "./column_help.js";
 // The exit panels show money, and a bare "100000.00" is not a figure anyone
@@ -92,12 +92,19 @@ function setupEventListeners() {
   // Termination / death, and the estate settlement that follows a death.
   setupMemberExit();
 
-  // Headline tiles now take you to the detail they summarise.
-  makeStatClickable("totalMembers", {onClick: scrollToId("membersList"), label: "Show all members"});
-  makeStatClickable("activeMembers", {onClick: scrollToId("membersList"), label: "Show the members list"});
-  makeStatClickable("adminCount", {onClick: scrollToId("membersList"), label: "Show the members list"});
-  makeStatClickable("pendingMembers", {onClick: scrollToId("membersList"), label: "Show the members list"});
+  // Headline figures select the matching tab and scroll to the list; ?tab= does the same on load.
+  const MEMBER_TABS = ["all", "active", "admin", "member", "pending"];
+  const selectMemberTab = (tab) => {
+    currentFilter = MEMBER_TABS.includes(tab) ? tab : "all";
+    syncMemberTabs();
+    filterMembers();
+  };
+  const wantedTab = getParam("tab");
+  if (MEMBER_TABS.includes(wantedTab)) currentFilter = wantedTab;
+  syncMemberTabs();
+  bindCardLinks(".bn-stat-link[data-member-tab]", "member-tab", selectMemberTab, () => document.getElementById("membersTable"));
 
+  // Restored after the UI v2 rewrite dropped them (review 2026-12-07): group switch, export, add/edit/remove.
   const groupSelect = document.getElementById("groupSelect");
   if (groupSelect) {
     groupSelect.addEventListener("change", (e) => {
@@ -141,17 +148,15 @@ function setupEventListeners() {
 
   document.querySelectorAll(".filter-tab").forEach((tab) => {
     tab.addEventListener("click", () => {
-      document.querySelectorAll(".filter-tab").forEach((t) => t.classList.remove("active"));
-      tab.classList.add("active");
       currentFilter = tab.dataset.filter;
+      setParam("tab", currentFilter);
+      syncMemberTabs();
       filterMembers();
-      document.getElementById("membersList")?.closest(".table-container")?.scrollIntoView({ behavior: "smooth", block: "start" });
     });
   });
 
   document.getElementById("searchMembers")?.addEventListener("input", () => {
     filterMembers();
-    document.getElementById("membersList")?.closest(".table-container")?.scrollIntoView({ behavior: "smooth", block: "start" });
   });
 }
 
@@ -224,7 +229,26 @@ async function loadMembers() {
 }
 
 // ── Filter + search ─────────────────────────────────────────────────────────
+/** Selected look on the tabs, and a count pill on each (counts come from the loaded roster). */
+function syncMemberTabs() {
+  const tabs = Array.from(document.querySelectorAll(".filter-tab"));
+  const isAdmin = (m) => m.role === "admin" || m.role === "senior_admin" || m.role === "treasurer";
+  const counts = {
+    all: allMembers.length,
+    active: allMembers.filter((m) => m.status === "active").length,
+    admin: allMembers.filter(isAdmin).length,
+    member: allMembers.filter((m) => m.role === "member" && m.status !== "suspended").length,
+    pending: allMembers.filter((m) => m.status === "pending").length,
+  };
+  tabs.forEach((t) => {
+    t.classList.toggle("active", t.dataset.filter === currentFilter);
+    setTabCount(t, counts[t.dataset.filter] ?? 0);
+  });
+  markTabSelected(tabs, tabs.find((t) => t.dataset.filter === currentFilter) || null);
+}
+
 function filterMembers() {
+  syncMemberTabs();
   const searchTerm = (document.getElementById("searchMembers")?.value || "").toLowerCase();
   let filtered = allMembers;
 
@@ -232,6 +256,10 @@ function filterMembers() {
     filtered = filtered.filter((m) => m.role === "admin" || m.role === "senior_admin" || m.role === "treasurer");
   } else if (currentFilter === "member") {
     filtered = filtered.filter((m) => m.role === "member" && m.status !== "suspended");
+  } else if (currentFilter === "active") {
+    filtered = filtered.filter((m) => m.status === "active");
+  } else if (currentFilter === "pending") {
+    filtered = filtered.filter((m) => m.status === "pending");
   }
 
   if (searchTerm) {
@@ -261,7 +289,7 @@ function updateStats(members) {
     ["adminCount", "Admins", "Members whose role is admin, senior admin or treasurer."],
     ["pendingMembers", "Pending members", "Members whose status is pending, waiting to be activated."],
   ].forEach(([id, title, description]) => {
-    const card = document.getElementById(id)?.closest(".page-stat");
+    const card = document.getElementById(id)?.closest(".page-stat, .bn-stat-link");
     if (card) pageStatInfo(card, { title, description });
   });
   attachColumnHelp(".table-container .table", {
@@ -282,6 +310,10 @@ function displayMembers(members) {
       text = "All current members have admin roles. Switch to 'All' or 'Admins' tab to see them.";
     } else if (allMembers.length > 0 && currentFilter === "admin") {
       text = "No members with admin role found. Switch to 'All' tab to see all members.";
+    } else if (allMembers.length > 0 && (currentFilter === "pending" || currentFilter === "active")) {
+      text = `No ${currentFilter} members right now.`;
+    } else if (allMembers.length > 0 && document.getElementById("searchMembers")?.value) {
+      text = "No members match that search.";
     } else if (!selectedGroupId) {
       text = "Choose a group from the dropdown above to view its members.";
     }

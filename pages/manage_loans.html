@@ -8,7 +8,7 @@
   <title>Manage Loans - Bank Nkhonde</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="../styles/design-system.css">
   <link rel="stylesheet" href="../styles/admin-layout.css">
   <link rel="stylesheet" href="../styles/pages.css">
@@ -205,16 +205,12 @@
       }
     }
 
-    /* Status tabs use the shared .tabs / .tab look (pages.css); this only lets the strip scroll on a phone. */
-    .action-tabs {
-      overflow-x: auto;
-      max-width: 100%;
-      margin-bottom: var(--bn-space-4);
-    }
-    .action-tabs .tab {
-      white-space: nowrap;
-      flex-shrink: 0;
-    }
+    /* Status tabs: shared .bn-tabs / .bn-tab with count pills. */
+    .action-tabs { max-width: 100%; }
+    .loans-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--bn-space-3); margin-bottom: var(--bn-space-5); }
+    .loans-head .group-select { flex: 0 1 260px; }
+    .loans-head .loans-actions { display: flex; flex-wrap: wrap; gap: var(--bn-space-2); margin-left: auto; }
+    @media (max-width: 640px) { .loans-head .group-select { flex-basis: 100%; } .loans-head .loans-actions { margin-left: 0; width: 100%; } .loans-head .loans-actions .btn { flex: 1 1 auto; } }
 
     /* ── Borrower filter bar ──────────────────────────────────────────────
        Replaces the unlabelled two-select row. One labelled control plus a
@@ -338,9 +334,9 @@
       padding: 4px var(--bn-space-3);
     }
 
-    /* Enabled reads gold, matching how the app marks an active setting. */
+    /* Enabled: petrol fill, white text. */
     .admin-tool-summary-state[data-state="on"] {
-      color: var(--bn-dark);
+      color: var(--bn-white);
       background: var(--bn-accent);
     }
 
@@ -519,62 +515,17 @@
       margin-bottom: var(--bn-space-4);
     }
     .acct-banner.caught-up {
-      background: var(--bn-success-light, rgba(22, 163, 74, 0.10));
-      color: var(--bn-success-dark, var(--bn-success));
-      border: 1px solid var(--bn-success);
+      background: var(--bn-success-light);
+      color: var(--bn-success-dark);
+      border: 1px solid var(--bn-success-light);
     }
     .acct-banner.follow-up {
-      background: var(--bn-warning-light, rgba(217, 119, 6, 0.10));
-      color: var(--bn-warning-dark, var(--bn-warning));
-      border: 1px solid var(--bn-warning);
+      background: var(--bn-warning-light);
+      color: var(--bn-warning-dark);
+      border: 1px solid var(--bn-warning-light);
     }
-    .acct-totals {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-      gap: var(--bn-space-3);
-      margin-bottom: var(--bn-space-4);
-    }
-    .acct-total {
-      display: block;
-      width: 100%;
-      background: var(--bn-white);
-      border: 1px solid var(--bn-gray-lighter);
-      border-radius: var(--bn-radius-lg);
-      box-shadow: var(--bn-shadow-xs);
-      padding: var(--bn-space-4);
-      /* Reset so a <button> tile matches a <div> tile exactly. */
-      font: inherit;
-      text-align: left;
-      color: inherit;
-      transition: box-shadow var(--bn-transition-fast), border-color var(--bn-transition-fast);
-    }
-    .acct-total.is-clickable {
-      cursor: pointer;
-    }
-    .acct-total.is-clickable:hover {
-      box-shadow: var(--bn-shadow-sm);
-      border-color: var(--bn-gray-400);
-    }
-    .acct-total.is-clickable:focus-visible {
-      outline: 2px solid var(--bn-accent);
-      outline-offset: 2px;
-    }
-    .acct-total-label {
-      font-size: var(--bn-text-sm);
-      font-weight: 600;
-      color: var(--bn-gray-700);
-      margin-bottom: var(--bn-space-1);
-    }
-    .acct-total-value {
-      font-size: var(--bn-text-xl);
-      font-weight: 700;
-      color: var(--bn-dark);
-      font-variant-numeric: tabular-nums;
-    }
-    .acct-total-value.pos { color: var(--bn-success-dark, var(--bn-success)); }
-    .acct-total-value.neg { color: var(--bn-danger-dark, var(--bn-danger)); }
-    .acct-total-value.warn { color: var(--bn-warning-dark, var(--bn-warning)); }
-
+    .acct-totals { margin-bottom: var(--bn-space-4); }
+    .acct-totals .bn-stat-value { font-size: 1.375rem; }
     .acct-followups-head {
       display: flex;
       align-items: center;
@@ -633,15 +584,14 @@
       background: var(--bn-white);
       border: 1px solid var(--bn-gray-lighter);
       border-radius: var(--bn-radius-lg);
-      box-shadow: var(--bn-shadow-xs);
       text-align: left;
       font: inherit;
       cursor: pointer;
-      transition: box-shadow var(--bn-transition-base), border-color var(--bn-transition-base);
+      transition: border-color var(--bn-transition-fast), box-shadow var(--bn-transition-fast);
     }
     .acct-category:hover {
-      box-shadow: var(--bn-shadow-sm);
-      border-color: var(--bn-gray-400);
+      box-shadow: var(--bn-shadow-hover);
+      border-color: var(--bn-accent);
     }
     .acct-category:focus-visible {
       outline: 2px solid var(--bn-accent);
@@ -738,10 +688,8 @@
     @media (max-width: 480px) {
       .loan-type-name { flex-basis: 88px; }
     }
-      .quick-action-icon svg,
     .empty-state-icon svg { display: block; margin: 0 auto; }
-    .quick-action-icon { color: var(--bn-gray); filter: none; }
-      .section-label {
+    .section-label {
       margin: var(--bn-space-5) 0 var(--bn-space-3);
       font-size: var(--bn-text-sm);
       font-weight: 700;
@@ -759,7 +707,6 @@
       background: var(--bn-white);
       border: 1px solid var(--bn-gray-lighter);
       border-radius: var(--bn-radius-lg);
-      box-shadow: var(--bn-shadow-xs);
     }
     .pending-panel-head {
       display: flex;
@@ -793,30 +740,37 @@
         </div>
       </div>
 
-      <div class="page-group-selector">
-        <select id="groupSelector">
+      <div class="loans-head">
+        <select id="groupSelector" class="form-select group-select" aria-label="Group">
           <option value="">Select a group...</option>
         </select>
-        <button type="button" class="btn btn-secondary btn-sm" id="exportCsvBtn">Export to Excel</button>
+        <div class="loans-actions">
+          <button type="button" class="btn btn-primary btn-sm" id="newLoanBtn">New loan</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="recordPaymentBtn">Record repayment</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="communicationsBtn">Send reminders</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="loanSettingsBtn">Interest &amp; penalties</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="forcedLoansShortcut">Forced loans</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="exportCsvBtn">Export to Excel</button>
+        </div>
       </div>
 
-      <div class="page-stats">
-        <div class="page-stat">
-          <div class="page-stat-value warning" id="pendingCount">0</div>
-          <div class="page-stat-label">Pending</div>
-        </div>
-        <div class="page-stat">
-          <div class="page-stat-value info" id="activeCount">0</div>
-          <div class="page-stat-label">Active</div>
-        </div>
-        <div class="page-stat">
-          <div class="page-stat-value success" id="totalDisbursed">MWK 0</div>
-          <div class="page-stat-label">Disbursed</div>
-        </div>
-        <div class="page-stat">
-          <div class="page-stat-value danger" id="totalOutstanding">MWK 0</div>
-          <div class="page-stat-label">Loan Balance Owed</div>
-        </div>
+      <div class="bn-stat-grid">
+        <button type="button" class="bn-stat-link" data-loan-tab="pending">
+          <span class="bn-stat-label" data-info-label>Pending requests</span>
+          <span class="bn-stat-value is-warning" id="pendingCount">0</span>
+        </button>
+        <button type="button" class="bn-stat-link" data-loan-tab="active">
+          <span class="bn-stat-label" data-info-label>Active loans</span>
+          <span class="bn-stat-value" id="activeCount">0</span>
+        </button>
+        <button type="button" class="bn-stat-link" data-loan-tab="all">
+          <span class="bn-stat-label" data-info-label>Disbursed</span>
+          <span class="bn-stat-value is-success" id="totalDisbursed">MWK 0</span>
+        </button>
+        <button type="button" class="bn-stat-link" data-loan-tab="active">
+          <span class="bn-stat-label" data-info-label>Loan balance owed</span>
+          <span class="bn-stat-value is-danger" id="totalOutstanding">MWK 0</span>
+        </button>
       </div>
 
       <!-- Accounting Summary -->
@@ -835,7 +789,7 @@
           </select>
         </div>
         <div id="acctStatusBanner"></div>
-        <div class="acct-totals" id="acctTotals"></div>
+        <div class="acct-totals bn-stat-grid" id="acctTotals"></div>
         <div class="section-label" id="acctCategoriesLabel" style="display: none;">By loan status</div>
         <div class="acct-categories" id="acctCategories"></div>
         <div class="section-label" id="acctLoanTypesLabel" style="display: none;">By loan type</div>
@@ -843,47 +797,16 @@
         <div id="acctFollowups"></div>
       </section>
 
-    <!-- Quick Actions -->
-    <div class="quick-action-grid">
-      <div class="quick-action-card" id="newLoanBtn">
-        <div class="quick-action-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2"/><path d="M6 12h.01M18 12h.01"/></svg></div>
-        <div class="quick-action-title">New Loan</div>
-        <div class="quick-action-desc">Disburse loan to member</div>
-      </div>
-      <div class="quick-action-card" id="recordPaymentBtn">
-        <div class="quick-action-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2"/><path d="M6 12h.01M18 12h.01"/></svg></div>
-        <div class="quick-action-title">Record Payment</div>
-        <div class="quick-action-desc">Manual loan repayment</div>
-      </div>
-      <div class="quick-action-card" id="loanSettingsBtn">
-        <div class="quick-action-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg></div>
-        <div class="quick-action-title">Loan Settings</div>
-        <div class="quick-action-desc">Interest & penalties</div>
-      </div>
-      <div class="quick-action-card" id="communicationsBtn">
-        <div class="quick-action-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"/><polyline points="22,6 12,13 2,6"/></svg></div>
-        <div class="quick-action-title">Communications</div>
-        <div class="quick-action-desc">Send reminders</div>
-      </div>
-      <!-- Entry point for the relocated Forced Loans panel at the foot of
-           the page: opens it and scrolls to it. -->
-      <div class="quick-action-card" id="forcedLoansShortcut">
-        <div class="quick-action-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg></div>
-        <div class="quick-action-title">Forced Loans</div>
-        <div class="quick-action-desc">Interest deficit rules</div>
-      </div>
-    </div>
-
     <!-- Status tabs. "All Loans" was previously only reachable from the
          removed #loanFilterDropdown; it is a tab now so status filtering
          lives in exactly one control. -->
-    <div class="action-tabs tabs">
-      <button class="action-tab tab" data-tab="all">All Loans</button>
-      <button class="action-tab tab active" data-tab="pending">Pending Requests</button>
-      <button class="action-tab tab" data-tab="active">Active — Still Owing</button>
-      <button class="action-tab tab" data-tab="repaid">Fully Repaid</button>
-      <button class="action-tab tab" data-tab="cancelled">Cancelled</button>
-      <button class="action-tab tab" data-tab="overdue">Overdue</button>
+    <div class="action-tabs bn-tabs" id="loanTabs" role="tablist">
+      <button type="button" role="tab" aria-selected="false" class="action-tab bn-tab" data-tab="all"><span>All loans</span></button>
+      <button type="button" role="tab" aria-selected="true" class="action-tab bn-tab active is-selected" data-tab="pending"><span>Pending requests</span></button>
+      <button type="button" role="tab" aria-selected="false" class="action-tab bn-tab" data-tab="active"><span>Active, still owing</span></button>
+      <button type="button" role="tab" aria-selected="false" class="action-tab bn-tab" data-tab="repaid"><span>Fully repaid</span></button>
+      <button type="button" role="tab" aria-selected="false" class="action-tab bn-tab" data-tab="cancelled"><span>Cancelled</span></button>
+      <button type="button" role="tab" aria-selected="false" class="action-tab bn-tab" data-tab="overdue"><span>Overdue</span></button>
     </div>
 
     <!-- Borrower filter.
@@ -907,7 +830,7 @@
     </div>
 
     <!-- Pending Loan Payments Section -->
-    <div id="pendingLoanPaymentsSection" class="pending-panel">
+    <div id="pendingLoanPaymentsSection" class="pending-panel" hidden>
       <div class="pending-panel-head">
         <div>
           <h3 class="pending-panel-title">Pending loan payments</h3>
@@ -938,7 +861,7 @@
     </div>
 
     <!-- Loans List -->
-    <div class="table-container">
+    <div class="table-container" id="loansListAnchor">
       <table class="table table-responsive" id="loansTable">
         <thead>
           <tr>
@@ -1404,6 +1327,6 @@
 
   <script src="../scripts/modal-utils.js"></script>
   <script type="module" src="../scripts/page-bootstrap.js?v=20261204"></script>
-  <script type="module" src="../scripts/manage_loans_sql.js?v=20261207"></script>
+  <script type="module" src="../scripts/manage_loans_sql.js?v=20261208"></script>
 </body>
 </html>

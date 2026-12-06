@@ -4,146 +4,31 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="description" content="My Analytics - Bank Nkhonde">
-  <meta name="theme-color" content="#0A1628">
+  <meta name="theme-color" content="#0E5E6F">
   <title>My Analytics - Bank Nkhonde</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="../styles/design-system.css">
   <link rel="stylesheet" href="../styles/pages.css">
   <link rel="stylesheet" href="../styles/admin-layout.css">
   <link rel="icon" type="image/png" href="../assets/favicon.png">
   <style>
-    /* ============================================
-       PAGE HEADER + FIGURES
-       Left-aligned title, one context line, the group picker, then six plain
-       figures. Label (with its "?") first, figure second, one detail line.
-       Colour only where it means something (owed = red).
-       ============================================ */
-    .hero-section {
-      margin-bottom: var(--bn-space-4);
-    }
+    /* Shared classes (design-system.css) carry the header, figure cards and sections. */
+    .bn-stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    @media (min-width: 900px) { .bn-stat-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+    .bn-stat-value { white-space: nowrap; }
+    @media (max-width: 560px) { .bn-stat-grid { grid-template-columns: minmax(0, 1fr); } }
+    #heroArrears .bn-stat-value { color: var(--bn-danger-dark); }
+    .page-group-select { min-width: 220px; }
+    @media (max-width: 480px) { .page-group-select { width: 100%; min-width: 0; } }
+    .bn-section { overflow: hidden; scroll-margin-top: 80px; }
+    .bn-section:target { border-color: var(--bn-accent); }
 
-    .hero-top {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: flex-end;
-      justify-content: space-between;
-      gap: var(--bn-space-3);
-      margin-bottom: var(--bn-space-4);
-    }
-
-    .hero-greeting {
-      min-width: 0;
-    }
-
-    .hero-greeting-name {
-      font-size: var(--bn-text-2xl);
-      font-weight: 700;
-      line-height: 1.2;
-      color: var(--bn-dark);
-      margin: 0;
-    }
-
-    .hero-greeting-text {
-      font-size: var(--bn-text-sm);
-      color: var(--bn-gray);
-      margin: var(--bn-space-1) 0 0;
-    }
-
-    .hero-top .page-group-selector {
-      margin: 0;
-      min-width: 220px;
-    }
-
-    .hero-stats {
-      display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: var(--bn-space-3);
-      align-items: stretch;
-    }
-
-    .hero-stat {
-      min-width: 0;
-      background: var(--bn-white);
-      border: 1px solid var(--bn-gray-lighter);
-      border-radius: var(--bn-radius-lg);
-      box-shadow: var(--bn-shadow-xs);
-      padding: var(--bn-space-4);
-      display: flex;
-      flex-direction: column;
-      align-items: stretch;
-      font: inherit;
-      text-align: left;
-      color: inherit;
-      transition: border-color var(--bn-transition-fast), box-shadow var(--bn-transition-fast);
-    }
-
-    .hero-stat:hover {
-      border-color: var(--bn-gray-400);
-      box-shadow: var(--bn-shadow-sm);
-    }
-
-    button.hero-stat { cursor: pointer; width: 100%; text-align: left; }
-    button.hero-stat:focus-visible {
-      outline: 2px solid var(--bn-accent);
-      outline-offset: 2px;
-    }
-
-    /* Markup order is figure, label, detail; show label first. */
-    .hero-stat-label {
-      order: 0;
-      font-size: var(--bn-text-sm);
-      font-weight: 600;
-      color: var(--bn-gray-700);
-    }
-
-    .hero-stat-value {
-      order: 1;
-      font-size: var(--bn-text-2xl);
-      font-weight: 700;
-      color: var(--bn-dark);
-      font-feature-settings: 'tnum' 1;
-      font-variant-numeric: tabular-nums;
-      margin: var(--bn-space-1) 0;
-      overflow-wrap: anywhere;
-    }
-
-    #heroArrears .hero-stat-value { color: var(--bn-danger-dark); }
-
-    .hero-stat-details {
-      order: 2;
-      font-size: var(--bn-text-xs);
-      color: var(--bn-gray);
-      line-height: 1.5;
-    }
-
-    /* Content cards */
-    .content-card {
-      background: var(--bn-white);
-      border-radius: var(--bn-radius-lg);
-      box-shadow: var(--bn-shadow-xs);
-      border: 1px solid var(--bn-gray-lighter);
-      overflow: hidden;
-      margin-bottom: var(--bn-space-4);
-    }
-    .content-card-header {
-      padding: var(--bn-space-4) var(--bn-space-5);
-      border-bottom: 1px solid var(--bn-gray-lighter);
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: var(--bn-space-3);
-    }
-    .content-card-title {
-      font-size: var(--bn-text-base);
-      font-weight: 700;
-      color: var(--bn-dark);
-      margin: 0;
-    }
-    .content-card-body {
-      padding: var(--bn-space-4) var(--bn-space-5);
-    }
+    /* Statement: filter chips, then one ledger per kind. */
+    .ledger-block + .ledger-block { margin-top: var(--bn-space-5); }
+    .ledger-title { margin: 0 0 var(--bn-space-2); font-size: var(--bn-text-base); font-weight: 600; color: var(--bn-dark); }
+    .ledger-block[hidden] { display: none; }
 
     /* ── CONTRIBUTION TREND ────────────────────────────────────────────────
        Each month shows what was PAID against what was OWED, with the amount
@@ -214,7 +99,7 @@
       width: 100%;
       height: 0;
       border-radius: 4px 4px 0 0;
-      transition: height 0.8s var(--bn-ease-out);
+      transition: height 0.15s ease;
       background: var(--bn-gray-400);
     }
 
@@ -233,7 +118,7 @@
       display: flex;
       flex-wrap: wrap;
       gap: var(--bn-space-2) var(--bn-space-4);
-      padding: 0 var(--bn-space-5) var(--bn-space-5);
+      padding: 0 var(--bn-space-4) var(--bn-space-4);
     }
 
     .chart-legend-item {
@@ -268,80 +153,24 @@
       .table-responsive td[data-label="Type"] {
         display: none;
       }
-
-      .hero-stats {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: var(--bn-space-2);
-      }
-      .hero-stat { padding: var(--bn-space-3); }
-      .hero-stat-value { font-size: var(--bn-text-xl); }
-      .hero-top .page-group-selector { width: 100%; }
     }
-    @media (max-width: 480px) {
-      .hero-stat-value { font-size: var(--bn-text-lg); }
-    }
-      .quick-action-icon svg,
-    .empty-state-icon svg { display: block; margin: 0 auto; }
-    .quick-action-icon { color: var(--bn-gray); filter: none; }
   </style>
 </head>
 <body class="user-page" data-nav-variant="user-sidebar" data-nav-active-page="user_analytics" data-nav-page-title="My analytics">
   <main class="main-content" id="mainContent">
    <div class="dashboard-content">
 
-    <!-- Hero Section -->
-    <section class="hero-section">
-      <div class="hero-container">
-        <div class="hero-top">
-          <div class="hero-greeting">
-            <h1 class="hero-greeting-name" id="userName">Your financial summary</h1>
-            <p class="hero-greeting-text">Your own figures in the group selected here.</p>
-            <div class="current-group-display" id="currentGroupDisplay" style="display: none;">
-              <span class="current-group-icon" id="currentGroupIcon"></span>
-              <span class="current-group-name" id="currentGroupName"></span>
-            </div>
-          </div>
-          <div class="page-group-selector">
-            <select id="groupSelector">
-              <option value="">Select a group...</option>
-            </select>
-          </div>
-        </div>
-
-        <div class="hero-stats">
-          <button class="hero-stat" id="heroContributed">
-            <div class="hero-stat-value" id="totalContributed">MWK 0</div>
-            <div class="hero-stat-label">Contributed</div>
-            <div class="hero-stat-details" id="contributedDetail">Money you have paid in</div>
-          </button>
-          <button class="hero-stat" id="heroBorrowed">
-            <div class="hero-stat-value" id="totalBorrowed">MWK 0</div>
-            <div class="hero-stat-label">Borrowed</div>
-            <div class="hero-stat-details" id="borrowedDetail">Total ever lent to you</div>
-          </button>
-          <div class="hero-stat" id="heroOutstanding">
-            <div class="hero-stat-value" id="outstanding">MWK 0</div>
-            <div class="hero-stat-label">Loan balance</div>
-            <div class="hero-stat-details" id="outstandingDetail">Still to repay on your loans</div>
-          </div>
-          <div class="hero-stat" id="heroArrears">
-            <div class="hero-stat-value" id="totalArrears">MWK 0</div>
-            <div class="hero-stat-label">Contributions owed</div>
-            <div class="hero-stat-details" id="arrearsDetail">Late or unpaid contributions</div>
-          </div>
-          <div class="hero-stat" id="heroActiveLoans">
-            <div class="hero-stat-value" id="activeLoans">0</div>
-            <div class="hero-stat-label">Loans taken</div>
-            <div class="hero-stat-details" id="activeLoansDetail">Including loans already repaid</div>
-          </div>
-          <div class="hero-stat" id="heroGroups">
-            <div class="hero-stat-value" id="groupsCount">0</div>
-            <div class="hero-stat-label">Groups</div>
-            <div class="hero-stat-details">You belong to</div>
-          </div>
-        </div>
+    <header class="bn-page-head">
+      <div class="bn-page-head-text">
+        <h1 class="bn-page-title">My analytics</h1>
+        <p class="bn-page-context">Your own figures in the group selected here.</p>
       </div>
-    </section>
+      <div class="bn-page-actions">
+        <select id="groupSelector" class="form-select page-group-select" aria-label="Group">
+          <option value="">Select a group...</option>
+        </select>
+      </div>
+    </header>
 
     <!-- Loading Overlay -->
     <div class="spinner-overlay hidden" id="spinner">
@@ -351,21 +180,50 @@
       </div>
     </div>
 
-    <!-- Contribution Trend -->
-    <section class="content-card">
-      <div class="content-card-header">
-        <h2 class="content-card-title">Contribution trend</h2>
-        <span style="font-size: var(--bn-text-xs); color: var(--bn-gray);" id="trendPeriodLabel">Last 6 months</span>
+    <!-- Figure cards: each opens the rows behind it. Ids are queried by the script. -->
+    <div class="bn-stat-grid">
+      <a class="bn-stat-link" id="heroContributed" href="?view=contributions#statement" data-view="contributions">
+        <span class="bn-stat-label" data-info-label>Contributed</span>
+        <span class="bn-stat-value" id="totalContributed">MWK 0</span>
+        <span class="bn-stat-sub" id="contributedDetail">Money you have paid in</span>
+      </a>
+      <a class="bn-stat-link" id="heroBorrowed" href="?view=loans#statement" data-view="loans">
+        <span class="bn-stat-label" data-info-label>Borrowed</span>
+        <span class="bn-stat-value" id="totalBorrowed">MWK 0</span>
+        <span class="bn-stat-sub" id="borrowedDetail">Total ever lent to you</span>
+      </a>
+      <a class="bn-stat-link" id="heroOutstanding" href="loan_payments.html">
+        <span class="bn-stat-label" data-info-label>Loan balance</span>
+        <span class="bn-stat-value" id="outstanding">MWK 0</span>
+        <span class="bn-stat-sub" id="outstandingDetail">Still to repay on your loans</span>
+      </a>
+      <a class="bn-stat-link" id="heroArrears" href="user_dashboard.html#whatIOweCard">
+        <span class="bn-stat-label" data-info-label>Contributions owed</span>
+        <span class="bn-stat-value" id="totalArrears">MWK 0</span>
+        <span class="bn-stat-sub" id="arrearsDetail">Late or unpaid contributions</span>
+      </a>
+      <a class="bn-stat-link" id="heroActiveLoans" href="loan_payments.html">
+        <span class="bn-stat-label" data-info-label>Loans taken</span>
+        <span class="bn-stat-value" id="activeLoans">0</span>
+        <span class="bn-stat-sub" id="activeLoansDetail">Including loans already repaid</span>
+      </a>
+      <div class="bn-stat" id="heroGroups">
+        <span class="bn-stat-label" data-info-label>Groups</span>
+        <span class="bn-stat-value" id="groupsCount">0</span>
+        <span class="bn-stat-sub">You belong to</span>
       </div>
-      <div class="content-card-body" id="chartContainer">
-        <div class="empty-state">
-          <div class="empty-state-icon" aria-hidden="true"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg></div>
-          <p class="empty-state-text">Select a group to view contribution trends</p>
-        </div>
+    </div>
+
+    <!-- Contribution trend -->
+    <section class="bn-section">
+      <div class="bn-section-head">
+        <h2 class="bn-section-title" data-info-label>Contribution trend</h2>
+        <div class="bn-section-actions"><span class="bn-page-context" id="trendPeriodLabel">Last 6 months</span></div>
       </div>
-      <!-- Legend. Status is encoded by colour AND by the amount printed on each
-           bar; this names the three states so colour is never the only cue.
-           Each swatch carries a text label beside it, per the status rule. -->
+      <div class="bn-section-body" id="chartContainer">
+        <div class="empty-state"><div class="empty-state-icon" aria-hidden="true"></div><p class="empty-state-text">Select a group to view contribution trends</p></div>
+      </div>
+      <!-- Legend: status is encoded by colour AND by the amount printed on each bar. -->
       <div class="chart-legend" id="chartLegend" hidden>
         <span class="chart-legend-item"><i class="chart-swatch is-full"></i>Paid in full</span>
         <span class="chart-legend-item"><i class="chart-swatch is-part"></i>Part paid</span>
@@ -374,58 +232,56 @@
       </div>
     </section>
 
-    <!-- Payment Breakdown -->
-    <section class="content-card">
-      <div class="content-card-header">
-        <h2 class="content-card-title">Payment breakdown</h2>
-      </div>
-      <div class="content-card-body" id="paymentBreakdown">
-        <div class="empty-state">
-          <div class="empty-state-icon" aria-hidden="true"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2"/><path d="M6 12h.01M18 12h.01"/></svg></div>
-          <p class="empty-state-text">Select a group to see your payment breakdown</p>
-        </div>
-      </div>
-    </section>
-
     <!-- Recent loan repayments (repayments.mine only; contributions are in the statement) -->
-    <section class="content-card">
-      <div class="content-card-header">
-        <h2 class="content-card-title">Recent loan repayments</h2>
-        <span style="font-size: var(--bn-text-xs); color: var(--bn-gray);" id="activityCount"></span>
+    <section class="bn-section">
+      <div class="bn-section-head">
+        <h2 class="bn-section-title" data-info-label>Recent loan repayments</h2>
+        <div class="bn-section-actions"><span class="bn-page-context" id="activityCount"></span></div>
       </div>
-      <div class="content-card-body" id="recentActivity">
-        <div class="empty-state">
-          <div class="empty-state-icon" aria-hidden="true"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="16" y2="17"/></svg></div>
-          <p class="empty-state-text">No loan repayments yet</p>
-        </div>
+      <div class="bn-section-body" id="recentActivity">
+        <div class="empty-state"><div class="empty-state-icon" aria-hidden="true"></div><p class="empty-state-text">No loan repayments yet</p></div>
       </div>
     </section>
 
-    <!-- My Account Statement -->
-    <section class="content-card">
-      <div class="content-card-header">
-        <h2 class="content-card-title">My account statement</h2>
-        <select id="statementYearFilter" class="form-select" style="width:auto; min-width:140px;">
-          <option value="">All years</option>
-        </select>
+    <!-- My account statement. ?view=contributions | loans | penalties shows one ledger only. -->
+    <section class="bn-section" id="statement">
+      <div class="bn-section-head">
+        <h2 class="bn-section-title" data-info-label>My account statement</h2>
+        <div class="bn-section-actions">
+          <select id="statementYearFilter" class="form-select" aria-label="Statement year" style="width:auto; min-width:140px;">
+            <option value="">All years</option>
+          </select>
+        </div>
       </div>
-      <div class="content-card-body">
-        <div id="statementContributions"></div>
-        <div id="statementLoanAccount" style="margin-top: var(--bn-space-5);"></div>
-        <div id="statementPenalties" style="margin-top: var(--bn-space-5);"></div>
+      <div class="bn-section-body">
+        <div class="bn-toolbar" id="statementViewChips" role="group" aria-label="Statement view">
+          <button type="button" class="bn-chip is-selected" data-view="all">All</button>
+          <button type="button" class="bn-chip" data-view="contributions">Contributions <span class="bn-chip-count" id="countContributions"></span></button>
+          <button type="button" class="bn-chip" data-view="loans">Loan account <span class="bn-chip-count" id="countLoans"></span></button>
+          <button type="button" class="bn-chip" data-view="penalties">Penalties <span class="bn-chip-count" id="countPenalties"></span></button>
+        </div>
+        <div class="ledger-block" data-ledger="contributions">
+          <h3 class="ledger-title">Contributions</h3>
+          <div id="statementContributions"></div>
+        </div>
+        <div class="ledger-block" data-ledger="loans">
+          <h3 class="ledger-title">Loan account</h3>
+          <div id="statementLoanAccount"></div>
+        </div>
+        <div class="ledger-block" data-ledger="penalties">
+          <h3 class="ledger-title">Penalties</h3>
+          <div id="statementPenalties"></div>
+        </div>
       </div>
     </section>
 
     <!-- Accounting download (scripts/accounting_download.js) -->
-    <section class="content-card" id="accountingDownload">
-      <div class="content-card-header">
-        <h2 class="content-card-title">Accounting download</h2>
+    <section class="bn-section" id="accountingDownload">
+      <div class="bn-section-head">
+        <h2 class="bn-section-title" data-info-label>Accounting download</h2>
       </div>
-      <div class="content-card-body" id="accountingDownloadBody">
-        <div class="empty-state">
-          <div class="empty-state-icon" aria-hidden="true"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="16" y2="17"/></svg></div>
-          <p class="empty-state-text">Select a group to download your accounting workbook</p>
-        </div>
+      <div class="bn-section-body" id="accountingDownloadBody">
+        <div class="empty-state"><div class="empty-state-icon" aria-hidden="true"></div><p class="empty-state-text">Select a group to download your accounting workbook</p></div>
       </div>
     </section>
 

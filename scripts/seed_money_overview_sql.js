@@ -25,7 +25,7 @@
 
 import {apiGet, requireSession, listMyGroups, ApiError, redirectToLogin} from "./api.js";
 import { formatCurrency } from "./utils_financial.js";
-import { makeStatClickable } from "./ui.js";
+import { getParam, setParam, bindCardLinks, setTabCount, markTabSelected } from "./bn_list_ui.js";
 import { pageStatInfo } from "./card_info.js";
 import { attachColumnHelp } from "./column_help.js";
 
@@ -49,7 +49,7 @@ export async function init() {
     ["unpaidCount", "Unpaid", "Members who have paid nothing or only part of their seed money."],
   ];
   tileHelp.forEach(([id, title, description]) => {
-    const tile = document.getElementById(id)?.closest(".page-stat");
+    const tile = document.getElementById(id)?.closest(".page-stat, .bn-stat-link");
     if (tile) pageStatInfo(tile, { title, description });
   });
   attachColumnHelp("#seedMoneyTable", {
@@ -59,35 +59,24 @@ export async function init() {
     "Progress": "Paid as a share of required.",
     "Details": "Shows the live penalty accrued on late seed money, when there is one.",
   });
-  // Headline tiles drill into the matching filter — "Unpaid: 3" should show
-  // those three members, not sit there inert.
-  const applyAndScroll = (filter) => () => {
-    document.querySelectorAll(".tab[data-filter]").forEach((t) => {
-      t.classList.toggle("active", t.dataset.filter === filter);
-    });
+  // Headline figures and tabs: select the matching filter, keep ?tab= in step, scroll to the list.
+  const selectFilter = (filter) => {
+    const tabs = Array.from(document.querySelectorAll(".bn-tab[data-filter]"));
+    tabs.forEach((t) => t.classList.toggle("active", t.dataset.filter === filter));
+    markTabSelected(tabs, tabs.find((t) => t.dataset.filter === filter) || null);
     applyFilter(filter);
-    document.getElementById("seedMoneyTable")
-      ?.scrollIntoView({behavior: "smooth", block: "start"});
   };
-  makeStatClickable("paidCount", {
-    onClick: applyAndScroll("paid"), label: "Show members who have paid seed money",
-  });
-  makeStatClickable("unpaidCount", {
-    onClick: applyAndScroll("pending"), label: "Show members who have not paid seed money",
-  });
-  makeStatClickable("totalCollected", {
-    onClick: applyAndScroll("paid"), label: "Show the payments this total comes from",
-  });
-  makeStatClickable("pendingAmount", {
-    onClick: applyAndScroll("pending"), label: "Show what is still outstanding",
-  });
-
-  document.querySelectorAll(".tab[data-filter]").forEach((tab) => {
+  const wanted = getParam("tab") === "unpaid" ? "pending" : getParam("tab");
+  if (["all", "paid", "pending"].includes(wanted)) {
+    const tabs = Array.from(document.querySelectorAll(".bn-tab[data-filter]"));
+    tabs.forEach((t) => t.classList.toggle("active", t.dataset.filter === wanted));
+    markTabSelected(tabs, tabs.find((t) => t.dataset.filter === wanted) || null);
+  }
+  bindCardLinks(".bn-stat-link[data-seed-tab]", "seed-tab", selectFilter, () => document.getElementById("seedList"));
+  document.querySelectorAll(".bn-tab[data-filter]").forEach((tab) => {
     tab.addEventListener("click", () => {
-      document.querySelectorAll(".tab[data-filter]").forEach((t) => t.classList.remove("active"));
-      tab.classList.add("active");
-      applyFilter(tab.dataset.filter);
-      document.getElementById("seedMoneyTable")?.scrollIntoView({ behavior: "smooth", block: "start" });
+      selectFilter(tab.dataset.filter);
+      setParam("tab", tab.dataset.filter);
     });
   });
 
@@ -183,7 +172,7 @@ async function loadSeedMoneyData() {
     allSeedMoneyData = members.map((member, index) => buildRow(member, results[index]));
     updateStats(allSeedMoneyData);
 
-    const activeFilter = document.querySelector(".tab[data-filter].active")?.dataset.filter || "all";
+    const activeFilter = document.querySelector(".bn-tab[data-filter].active")?.dataset.filter || "all";
     applyFilter(activeFilter);
   } catch (error) {
     handleApiError(error, "Failed to load seed money data");
@@ -233,6 +222,8 @@ function updateStats(rows) {
   setText("pendingAmount", formatCurrency(totalOutstanding));
   setText("paidCount", String(paidCount));
   setText("unpaidCount", String(rows.length - paidCount));
+  const tabCounts = {all: rows.length, paid: paidCount, pending: rows.length - paidCount};
+  document.querySelectorAll(".bn-tab[data-filter]").forEach((t) => setTabCount(t, tabCounts[t.dataset.filter] ?? 0));
 }
 
 function applyFilter(filter) {

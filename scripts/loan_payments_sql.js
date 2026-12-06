@@ -20,6 +20,7 @@
 import {apiGet, apiPost, requireSession, listMyGroups, ApiError, redirectToLogin, logout, apiUrl} from "./api.js";
 import { emptyState as uiEmptyState, skeletonRows, renderQuickAmounts, renderUpcomingInstalments } from "./ui.js";
 import { formatCurrency } from "./utils_financial.js";
+import { getParam, setParam, setTabCount, markTabSelected } from "./bn_list_ui.js";
 
 let currentUser = null;
 let currentGroupId = null;
@@ -85,11 +86,11 @@ export async function init() {
      against the select's own options — an unknown value is ignored rather than
      leaving the control showing a state it is not in. */
   try {
-    const wanted = new URLSearchParams(window.location.search).get("status");
-    const select = document.getElementById("loanStatusFilter");
-    if (wanted && select && Array.from(select.options).some((o) => o.value === wanted)) {
-      select.value = wanted;
+    // ?tab= (new) and ?status= (existing links) both name a tab; unknown values are ignored.
+    const wanted = getParam("tab") || getParam("status");
+    if (wanted && ["active", "pending", "approved", "repaid", "all"].includes(wanted)) {
       currentLoanTab = wanted;
+      syncLoanTabs();
     }
   } catch (e) {
     // A malformed query string must never stop the page loading.
@@ -132,17 +133,10 @@ function setupEventListeners() {
 
   document.querySelectorAll(".action-tab[data-tab]").forEach((tab) => {
     tab.addEventListener("click", (e) => {
-      document.querySelectorAll(".action-tab").forEach((t) => t.classList.remove("active"));
-      const el = e.currentTarget;
-      el.classList.add("active");
-      currentLoanTab = el.dataset.tab;
+      currentLoanTab = e.currentTarget.dataset.tab;
+      setParam("tab", currentLoanTab);
       displayLoansByTab();
-      document.getElementById("loansList")?.scrollIntoView({ behavior: "smooth", block: "start" });
     });
-  });
-
-  document.getElementById("loanStatusFilter")?.addEventListener("change", (e) => {
-    displayLoansByTab(e.target.value);
   });
 }
 
@@ -250,11 +244,29 @@ function updateStats() {
 }
 
 // ── Loans list ──────────────────────────────────────────────────────────────
+/** Tab pills (count per tab) and the selected look. */
+function syncLoanTabs() {
+  const counts = {
+    all: allLoans.length,
+    active: allLoans.filter(isLoanActive).length,
+    repaid: allLoans.filter(isLoanSettled).length,
+    approved: allLoans.filter((l) => l.status === "approved" && !isLoanSettled(l)).length,
+    pending: allLoans.filter((l) => l.status === "pending").length,
+  };
+  const tabs = Array.from(document.querySelectorAll(".action-tab[data-tab]"));
+  tabs.forEach((t) => {
+    setTabCount(t, counts[t.dataset.tab] ?? 0);
+    t.classList.toggle("active", t.dataset.tab === currentLoanTab);
+  });
+  markTabSelected(tabs, tabs.find((t) => t.dataset.tab === currentLoanTab) || null);
+}
+
 function displayLoansByTab(filterValue = null) {
   const loansList = document.getElementById("loansList");
   if (!loansList) return;
 
   const activeFilter = filterValue || currentLoanTab;
+  syncLoanTabs();
 
   let filtered;
   if (activeFilter === "all") {
@@ -652,6 +664,9 @@ function displayPendingPayments() {
   const list = document.getElementById("pendingPaymentsList");
   if (!list) return;
   list.textContent = "";
+  // An empty card is hidden; the loans list above keeps its own empty state.
+  const pendingSection = document.getElementById("pendingPaymentsSection");
+  if (pendingSection) pendingSection.hidden = pendingPayments.length === 0;
 
   if (pendingPayments.length === 0) {
     list.appendChild(uiEmptyState({
@@ -668,6 +683,8 @@ function displayPaymentHistory() {
   const list = document.getElementById("paymentHistoryList");
   if (!list) return;
   list.textContent = "";
+  const historySection = document.getElementById("paymentHistorySection");
+  if (historySection) historySection.hidden = paymentHistory.length === 0;
 
   if (paymentHistory.length === 0) {
     list.appendChild(uiEmptyState({

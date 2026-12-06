@@ -49,6 +49,8 @@
 
 import {apiGet, apiPost, requireSession, listMyGroups, ApiError, redirectToLogin} from "./api.js";
 import {formatCurrency} from "./utils_financial.js";
+import {attachCardInfo, infoContent} from "./card_info.js";
+import {attachColumnHelp} from "./column_help.js";
 
 const SHAREOUT_ADMIN_ROLES = ["admin", "senior_admin", "treasurer"];
 
@@ -406,30 +408,36 @@ function renderPoolSummary(summary, mode) {
     {title: "Member Count", value: String(summary.memberCount ?? 0), meta: "Members included in this cycle"},
   ];
 
+  // Plain figure cards (no rows stand behind a pool figure), each with its "?".
   tiles.forEach((tile) => {
-    const card = el("div", "info-card");
-
-    const header = el("div", "info-card-header");
-    const title = el("span", "info-card-title");
+    const card = el("div", "bn-stat");
+    const title = el("span", "bn-stat-label");
+    title.setAttribute("data-info-label", "");
     title.textContent = tile.title;
-    header.appendChild(title);
-    card.appendChild(header);
-
-    const value = el("div", "info-card-value");
+    const value = el("span", "bn-stat-value");
     value.textContent = tile.value;
-    card.appendChild(value);
-
-    const footer = el("div", "info-card-footer");
-    const meta = el("span", "info-card-meta");
-    meta.textContent = tile.meta;
-    footer.appendChild(meta);
-    card.appendChild(footer);
-
+    card.append(title, value);
     grid.appendChild(card);
+    attachCardInfo(card, {
+      label: `About ${tile.title}`,
+      content: infoContent({title: tile.title, description: tile.meta}),
+    });
+  });
+
+  attachColumnHelp("#payoutTable", {
+    "Contributed": "Everything this member has paid in this cycle (seed money, monthly contributions and fees), from the server.",
+    "Borrowed": "Loan principal paid out to this member this cycle.",
+    "Interest Paid": "Interest this member paid on their own loans this cycle.",
+    "Penalties Paid": "Penalties this member has paid this cycle.",
+    "Interest Refund": "The interest this member personally paid, returned to them at share-out.",
+    "Penalty Share": "An equal slice of the penalty pool, only when the group's rules share penalties out.",
+    "Savings Returned": "The member's contributed capital, returned only when the group's rules say so.",
+    "Payout": "What this member receives at share-out, as worked out by the server.",
   });
 }
 
 /**
+ * The explicit reconciliation line./**
  * The explicit reconciliation line. Renders `summary.balances` exactly as
  * the server sent it — never computed here.
  */
@@ -595,6 +603,8 @@ function showLoadMessage(text) {
   if (msgText) msgText.textContent = text;
   const msg = shareoutMessage();
   if (msg) msg.hidden = false;
+  const msgSection = document.getElementById("shareoutMessageSection");
+  if (msgSection) msgSection.hidden = false;
   const content = shareoutContent();
   if (content) content.hidden = true;
 }
@@ -602,6 +612,8 @@ function showLoadMessage(text) {
 function hideLoadMessage() {
   const msg = shareoutMessage();
   if (msg) msg.hidden = true;
+  const msgSection = document.getElementById("shareoutMessageSection");
+  if (msgSection) msgSection.hidden = true;
 }
 
 // ── Helpers ──────────────────────────────────────────────────────────────

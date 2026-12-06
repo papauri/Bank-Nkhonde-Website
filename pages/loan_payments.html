@@ -8,22 +8,18 @@
   <title>Loan Payments - Bank Nkhonde</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="../styles/design-system.css">
   <link rel="stylesheet" href="../styles/pages.css">
   <link rel="stylesheet" href="../styles/admin-layout.css">
   <link rel="icon" type="image/png" href="../assets/favicon.png">
   <style>
-    /* Tabs use the shared .tabs / .tab look (pages.css); this only lets the strip scroll on a phone. */
-    .action-tabs {
-      overflow-x: auto;
-      max-width: 100%;
-      margin-bottom: var(--bn-space-4);
-    }
-    .action-tabs .tab {
-      white-space: nowrap;
-      flex-shrink: 0;
-    }
+    /* Tabs: shared .bn-tabs / .bn-tab with count pills. */
+    .action-tabs { max-width: 100%; }
+    .lp-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--bn-space-3); margin-bottom: var(--bn-space-5); }
+    .lp-head .group-select { flex: 0 1 260px; }
+    .lp-head .lp-actions { margin-left: auto; }
+    @media (max-width: 640px) { .lp-head .group-select { flex-basis: 100%; } .lp-head .lp-actions { margin-left: 0; width: 100%; } .lp-head .lp-actions .btn { width: 100%; } }
     .content-section-header-flex {
       display: flex;
       justify-content: space-between;
@@ -282,10 +278,13 @@
   <!-- Page Content -->
   <main class="main-content" id="mainContent">
    <div class="dashboard-content">
-    <div class="page-group-selector">
-      <select id="groupSelector">
+    <div class="lp-head">
+      <select id="groupSelector" class="form-select group-select" aria-label="Group">
         <option value="">Select a group...</option>
       </select>
+      <!-- The member's own loans page had no route into borrowing; this links to the existing request
+           modal rather than cloning it, so there stays exactly one origination flow. -->
+      <div class="lp-actions"><a href="user_dashboard.html?open=loan-request" class="btn btn-primary btn-sm" id="requestLoanLink">Request a loan</a></div>
     </div>
     <!-- Loading Overlay -->
     <div class="spinner-overlay hidden" id="spinner">
@@ -294,40 +293,19 @@
         <p class="loading-text">Loading...</p>
       </div>
     </div>
-     <!-- Loan Status Tabs -->
-     <div class="action-tabs tabs">
-       <button class="action-tab tab active" data-tab="active">
-         Still Owing
-       </button>
-       <button class="action-tab tab" data-tab="pending">
-         Pending Requests
-       </button>
-       <button class="action-tab tab" data-tab="approved">
-         Approved
-       </button>
-       <button class="action-tab tab" data-tab="repaid">
-         Fully Repaid
-       </button>
+     <!-- Loan Status Tabs (the old status drop-down repeated these and is gone) -->
+     <div class="action-tabs bn-tabs" role="tablist">
+       <button type="button" role="tab" aria-selected="true" class="action-tab bn-tab active is-selected" data-tab="active"><span>Still owing</span></button>
+       <button type="button" role="tab" aria-selected="false" class="action-tab bn-tab" data-tab="pending"><span>Pending requests</span></button>
+       <button type="button" role="tab" aria-selected="false" class="action-tab bn-tab" data-tab="approved"><span>Approved</span></button>
+       <button type="button" role="tab" aria-selected="false" class="action-tab bn-tab" data-tab="repaid"><span>Fully repaid</span></button>
+       <button type="button" role="tab" aria-selected="false" class="action-tab bn-tab" data-tab="all"><span>All loans</span></button>
      </div>
 
     <!-- Loans Section -->
     <section class="content-section">
       <div class="content-section-header content-section-header-flex">
         <h2 class="content-section-title" id="loansSectionTitle">My Loans</h2>
-        <div class="loans-header-actions">
-         <select id="loanStatusFilter" class="form-select loan-status-filter">
-           <option value="active">Active</option>
-           <option value="all">All Loans</option>
-           <option value="pending">Pending</option>
-           <option value="approved">Approved</option>
-           <option value="repaid">Repaid</option>
-         </select>
-         <!-- The member's own loans page had no route into borrowing: the only
-              way to request a loan was the dashboard's Quick Actions. Links to
-              the existing request modal rather than cloning it here, so there
-              stays exactly one origination flow. -->
-         <a href="user_dashboard.html?open=loan-request" class="btn btn-accent btn-sm" id="requestLoanLink">Request a Loan</a>
-        </div>
       </div>
       <div class="table-container">
         <table class="table table-responsive">
@@ -353,7 +331,7 @@
     </section>
 
     <!-- Pending Payments Section -->
-    <section class="content-section content-section-spaced">
+    <section class="content-section content-section-spaced" id="pendingPaymentsSection" hidden>
       <div class="content-section-header">
         <h2 class="content-section-title">Pending Payments</h2>
         <span class="badge badge-warning" id="pendingPaymentsCount">0</span>
@@ -367,7 +345,7 @@
     </section>
 
     <!-- Payment History Section -->
-    <section class="content-section content-section-spaced">
+    <section class="content-section content-section-spaced" id="paymentHistorySection" hidden>
       <div class="content-section-header">
         <h2 class="content-section-title">Payment History (Approved)</h2>
       </div>
@@ -502,6 +480,6 @@
   </div>
 
   <script type="module" src="../scripts/page-bootstrap.js?v=20261204"></script>
-  <script type="module" src="../scripts/loan_payments_sql.js?v=20261204b"></script>
+  <script type="module" src="../scripts/loan_payments_sql.js?v=20261208"></script>
 </body>
 </html>

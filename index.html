@@ -8,7 +8,7 @@
   <title>Bank Nkhonde | Premium Digital ROSCA Platform</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="styles/design-system.css">
   <link rel="icon" type="image/png" href="assets/favicon.png">
   <style>
@@ -74,28 +74,24 @@
       align-items: center;
       justify-content: center;
       transition: all 0.3s ease;
-      box-shadow: 0 4px 12px rgba(201, 162, 39, 0.25);
     }
 
     .nav-logo:hover .nav-logo-icon {
-      transform: rotate(5deg) scale(1.05);
-      box-shadow: 0 6px 20px rgba(201, 162, 39, 0.35);
     }
 
     .nav-logo-icon svg {
       width: 24px;
       height: 24px;
-      color: var(--bn-dark);
+      color: var(--bn-white);
       transition: transform 0.3s ease;
     }
 
     .nav-logo-text {
       font-size: var(--bn-text-xl);
-      font-weight: 800;
+      font-weight: 700;
       color: var(--bn-white);
       letter-spacing: -0.02em;
       transition: color 0.3s ease;
-      text-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
     }
 
     .nav.scrolled .nav-logo-text {
@@ -250,7 +246,7 @@
 
     .quick-stat-value {
       font-size: var(--bn-text-xl);
-      font-weight: 800;
+      font-weight: 700;
       color: var(--bn-white);
       line-height: 1.2;
     }
@@ -456,8 +452,8 @@
       align-items: center;
       gap: var(--bn-space-2);
       padding: var(--bn-space-2) var(--bn-space-4);
-      background: rgba(201, 162, 39, 0.15);
-      border: 1px solid rgba(201, 162, 39, 0.3);
+      background: rgba(14, 94, 111, 0.15);
+      border: 1px solid rgba(14, 94, 111, 0.3);
       border-radius: var(--bn-radius-full);
       margin-bottom: var(--bn-space-6);
     }
@@ -473,13 +469,12 @@
     .hero-badge-text {
       font-size: var(--bn-text-sm);
       font-weight: 600;
-      color: var(--bn-accent);
-      letter-spacing: var(--bn-tracking-wide);
+      color: var(--bn-accent-border);
     }
 
     .hero-title {
       font-size: clamp(2.5rem, 5vw, 4rem);
-      font-weight: 800;
+      font-weight: 700;
       color: var(--bn-white);
       line-height: 1.1;
       letter-spacing: -0.03em;
@@ -487,7 +482,7 @@
     }
 
     .hero-title-accent {
-      color: var(--bn-accent);
+      color: var(--bn-accent-border);
     }
 
     .hero-description {
@@ -554,7 +549,7 @@
       position: absolute;
       inset: 0;
       border-radius: 50%;
-      border: 2px solid rgba(201, 162, 39, 0.2);
+      border: 2px solid rgba(14, 94, 111, 0.2);
       animation: ring-rotate 30s linear infinite;
     }
 
@@ -562,7 +557,7 @@
       position: absolute;
       inset: 40px;
       border-radius: 50%;
-      border: 2px solid rgba(201, 162, 39, 0.3);
+      border: 2px solid rgba(14, 94, 111, 0.3);
       animation: ring-rotate 25s linear infinite reverse;
     }
 
@@ -570,7 +565,7 @@
       position: absolute;
       inset: 80px;
       border-radius: 50%;
-      background: rgba(201, 162, 39, 0.1);
+      background: rgba(14, 94, 111, 0.1);
       backdrop-filter: blur(20px);
       display: flex;
       align-items: center;
@@ -580,7 +575,7 @@
     .hero-ring-icon {
       width: 120px;
       height: 120px;
-      color: var(--bn-accent);
+      color: var(--bn-accent-border);
       opacity: 0.9;
     }
 
@@ -590,7 +585,6 @@
       height: 12px;
       background: var(--bn-accent);
       border-radius: 50%;
-      box-shadow: 0 0 20px rgba(201, 162, 39, 0.5);
     }
 
     .hero-ring-dot-1 { top: -6px; left: 50%; transform: translateX(-50%); }
@@ -655,8 +649,7 @@
     .notification-btn-icon {
       position: relative;
       z-index: 2;
-      color: var(--bn-dark);
-      animation: notification-bell 2s ease-in-out infinite;
+      color: var(--bn-white);
       transform-origin: top center;
     }
 
@@ -955,8 +948,8 @@
     }
 
     .calendar-day.active {
-      background: var(--bn-gradient-accent);
-      color: var(--bn-dark);
+      background: var(--bn-accent);
+      color: var(--bn-white);
       font-weight: 700;
     }
 
@@ -1186,7 +1179,7 @@
 
     .footer-logo-text {
       font-size: var(--bn-text-xl);
-      font-weight: 800;
+      font-weight: 700;
       letter-spacing: -0.02em;
     }
 
@@ -1220,7 +1213,7 @@
     }
 
     .footer-links a:hover {
-      color: var(--bn-accent);
+      color: var(--bn-accent-border);
     }
 
     .footer-bottom {
@@ -2500,7 +2493,7 @@
       left: 0;
       right: 0;
       bottom: 0;
-      background: rgba(201, 162, 39, 0.08);
+      background: rgba(14, 94, 111, 0.08);
       opacity: 0;
       transition: opacity 0.3s ease;
     }
@@ -2537,7 +2530,7 @@
     }
 
     .mobile-bottom-nav-item:hover .mobile-bottom-nav-icon {
-      background: rgba(201, 162, 39, 0.2);
+      background: rgba(14, 94, 111, 0.2);
       transform: scale(1.1);
     }
 

@@ -8,7 +8,7 @@
   <title>Sign In - Bank Nkhonde</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="styles/design-system.css">
   <link rel="icon" type="image/png" href="assets/favicon.png">
   <style>
@@ -46,7 +46,7 @@
     .brand-logo-icon {
       width: 36px;
       height: 36px;
-      background: var(--bn-primary);
+      background: var(--bn-accent);
       border-radius: var(--bn-radius-sm);
       display: flex;
       align-items: center;
@@ -57,7 +57,7 @@
     .brand-logo-icon svg {
       width: 22px;
       height: 22px;
-      color: var(--bn-accent);
+      color: var(--bn-white);
     }
 
     .brand-logo-text {
@@ -117,12 +117,14 @@
     }
 
     .input-group .form-input:focus {
-      border-color: var(--bn-accent-dark);
-      box-shadow: 0 0 0 3px rgba(201, 162, 39, 0.28);
+      border-color: var(--bn-accent-hover);
+      box-shadow: none;
+      outline: 2px solid var(--bn-accent);
+      outline-offset: 0;
     }
 
     .input-group:focus-within .input-icon {
-      color: var(--bn-accent-dark);
+      color: var(--bn-accent-hover);
     }
 
     .form-options {
@@ -147,7 +149,7 @@
       width: 18px;
       height: 18px;
       cursor: pointer;
-      accent-color: var(--bn-accent-dark);
+      accent-color: var(--bn-accent-hover);
     }
 
     .checkbox-label {
@@ -156,7 +158,7 @@
     }
 
     .link-accent {
-      color: var(--bn-accent-dark);
+      color: var(--bn-accent-hover);
       text-decoration: none;
       font-weight: 600;
       transition: color var(--bn-transition-fast);
@@ -176,7 +178,7 @@
     .link-accent:focus-visible,
     .btn:focus-visible,
     .checkbox-wrapper input:focus-visible {
-      outline: 3px solid rgba(201, 162, 39, 0.55);
+      outline: 3px solid rgba(14, 94, 111, 0.55);
       outline-offset: 2px;
       border-radius: var(--bn-radius-sm);
     }
@@ -190,12 +192,12 @@
       font-size: var(--bn-text-base);
       gap: var(--bn-space-3);
       background: var(--bn-accent);
-      color: var(--bn-dark);
+      color: var(--bn-white);
       box-shadow: none;
     }
 
     .btn-login:hover:not(:disabled) {
-      background: var(--bn-accent-dark);
+      background: var(--bn-accent-hover);
       transform: none;
       box-shadow: none;
     }

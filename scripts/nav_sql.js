@@ -320,8 +320,16 @@ function renderSidebarNav(user, opts, config) {
   const sidebarLogoText = document.createElement("span");
   sidebarLogoText.className = "sidebar-logo-text";
   sidebarLogoText.textContent = "Bank Nkhonde";
+  // Group name under the product name; filled from groups.get by refreshSubscriptionNotice().
+  const sidebarLogoCopy = document.createElement("span");
+  sidebarLogoCopy.className = "sidebar-logo-copy";
+  const sidebarGroupName = document.createElement("span");
+  sidebarGroupName.className = "sidebar-group-name";
+  sidebarGroupName.id = "sidebarGroupName";
+  sidebarLogoCopy.appendChild(sidebarLogoText);
+  sidebarLogoCopy.appendChild(sidebarGroupName);
   sidebarLogo.appendChild(sidebarLogoIcon);
-  sidebarLogo.appendChild(sidebarLogoText);
+  sidebarLogo.appendChild(sidebarLogoCopy);
   sidebarHeader.appendChild(sidebarLogo);
 
   /* Close affordance INSIDE the drawer. The burger that opens the drawer sits
@@ -835,7 +843,7 @@ function renderEmailNotice(user) {
   button.textContent = "Send it again";
   button.style.cssText =
     "min-height: 44px; padding: 0 var(--bn-space-4); border: 0; cursor: pointer; " +
-    "border-radius: var(--bn-radius-md); background: var(--bn-accent); color: var(--bn-dark); " +
+    "border-radius: var(--bn-radius-md); background: var(--bn-accent); color: var(--bn-white); " +
     "font: inherit; font-weight: 600;";
 
   const status = document.createElement("span");
@@ -908,6 +916,18 @@ function renderGroupLogo(logoUrl) {
   holder.insertBefore(img, holder.firstChild);
 }
 
+/**
+ * Show the group's name under the product name in the menu header (display only, textContent).
+ * @param {*} name groups.get groupName; anything that is not a non-empty string clears it.
+ */
+function renderGroupName(name) {
+  const el = document.getElementById("sidebarGroupName");
+  if (!el) return;
+  const text = typeof name === "string" ? name.trim() : "";
+  el.textContent = text;
+  el.title = text;
+}
+
 /* ============================================================
    TRIAL / READ-ONLY NOTICE (LAUNCH_PLAN P3-8)
    ============================================================ */
@@ -973,6 +993,7 @@ export async function refreshSubscriptionNotice(groupIdOverride) {
   // Drop the previous group's notice first, so it never outlives a switch.
   renderSubscriptionNotice(null);
   renderGroupLogo("");
+  renderGroupName("");
   if (!groupId) return;
   try {
     const group = await apiGet("groups.get", {groupId});
@@ -980,6 +1001,7 @@ export async function refreshSubscriptionNotice(groupIdOverride) {
     if (token === noticeToken) {
       renderSubscriptionNotice(group && group.subscription);
       renderGroupLogo(group && group.logoUrl);
+      renderGroupName(group && group.groupName);
     }
   } catch (error) {
     // No notice rather than a stale one; allow a retry on the next change.

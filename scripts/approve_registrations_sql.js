@@ -28,7 +28,8 @@ import {
   ApiError,
   redirectToLogin,
 } from "./api.js";
-import {makeStatClickable, statusPill} from "./ui.js";
+import {statusPill} from "./ui.js";
+import {getParam, setParam, bindCardLinks, setTabCount, markTabSelected} from "./bn_list_ui.js";
 import {pageStatInfo} from "./card_info.js";
 
 // ── Global state ────────────────────────────────────────────────────────────
@@ -70,21 +71,32 @@ if (!window.__bnSpa) {
 }
 
 // ── Event listeners ─────────────────────────────────────────────────────────
+function syncInviteTabs() {
+  const tabs = Array.from(document.querySelectorAll(".filter-tab"));
+  const counts = {
+    all: allInvitations.length,
+    pending: allInvitations.filter((i) => i.status === "pending").length,
+    accepted: allInvitations.filter((i) => i.status === "accepted").length,
+    rejected: allInvitations.filter((i) => i.status === "rejected").length,
+  };
+  tabs.forEach((tab) => {
+    tab.classList.toggle("active", tab.dataset.filter === currentFilter);
+    setTabCount(tab, counts[tab.dataset.filter] ?? 0);
+  });
+  markTabSelected(tabs, tabs.find((t) => t.dataset.filter === currentFilter) || null);
+}
+
 function setFilter(filter) {
   currentFilter = filter;
   page = 1;
-  document.querySelectorAll(".filter-tab").forEach((tab) => {
-    tab.classList.toggle("active", tab.dataset.filter === filter);
-  });
   filterAndDisplay();
-  $("invitationsSection")?.scrollIntoView({behavior: "smooth", block: "start"});
 }
 
 function setupEventListeners() {
-  // Headline tiles take you to the rows they count.
-  makeStatClickable("pendingCount", {onClick: () => setFilter("pending"), label: "Show pending invitations"});
-  makeStatClickable("approvedCount", {onClick: () => setFilter("accepted"), label: "Show accepted invitations"});
-  makeStatClickable("rejectedCount", {onClick: () => setFilter("rejected"), label: "Show declined invitations"});
+  // Headline figures select the matching tab and scroll to the list; ?tab= does the same on load.
+  const wanted = getParam("tab");
+  if (["all", "pending", "accepted", "rejected"].includes(wanted)) currentFilter = wanted;
+  bindCardLinks(".bn-stat-link[data-inv-tab]", "inv-tab", setFilter, () => $("invitationsSection"));
 
   const groupSelect = $("groupSelector") || $("groupSelect");
   if (groupSelect) {
@@ -100,7 +112,7 @@ function setupEventListeners() {
   }
 
   document.querySelectorAll(".filter-tab").forEach((tab) => {
-    tab.addEventListener("click", () => setFilter(tab.dataset.filter));
+    tab.addEventListener("click", () => { setFilter(tab.dataset.filter); setParam("tab", tab.dataset.filter); });
   });
 
   $("getLinkBtn")?.addEventListener("click", handleGetLink);
@@ -200,7 +212,7 @@ function setupHelpers() {
     ["rejectedCount", "Declined", "Invitations where the person said no. Counted from this group's invitation list."],
   ];
   stats.forEach(([id, title, description]) => {
-    const card = $(id)?.closest(".page-stat");
+    const card = $(id)?.closest(".page-stat, .bn-stat-link");
     if (card) pageStatInfo(card, {title, description});
   });
 
@@ -403,6 +415,7 @@ function updateStats(invitations) {
 }
 
 function filterAndDisplay() {
+  syncInviteTabs();
   let filtered = allInvitations;
   if (currentFilter !== "all") {
     filtered = filtered.filter((i) => i.status === currentFilter);

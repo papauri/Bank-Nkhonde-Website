@@ -50,6 +50,8 @@
 import {apiGet, apiPost, requireSession, listMyGroups, ApiError, redirectToLogin} from "./api.js";
 import { formatCurrency } from "./utils_financial.js";
 import { owedMonths } from "./obligation_months.js";
+import { attachCardInfo, infoContent } from "./card_info.js";
+import { attachColumnHelp } from "./column_help.js";
 
 const RATES_ADMIN_ROLES = ["admin", "senior_admin", "treasurer"];
 
@@ -69,9 +71,14 @@ const modalForm = () => document.getElementById("modalForm");
 const modalTitle = () => document.getElementById("modalTitle");
 
 export async function init() {
-  const backButton = document.querySelector(".page-back-btn");
-  backButton?.addEventListener("click", () => {
-    window.location.href = "admin_dashboard.html";
+  // "?" on the three rate figures: what each is and where it comes from.
+  [
+    ["rateCardLoan", "Loan interest rate", "The monthly interest rate the group charges on loans, for month 1, month 2 and month 3 onward. From the group's rules; change it with Edit rates."],
+    ["rateCardPenalty", "Late payment penalty", "What a late contribution is charged, from the group's rules. Applies after the grace period."],
+    ["rateCardGrace", "Grace period", "Days after a due date before a late-payment penalty starts, from the group's rules."],
+  ].forEach(([id, title, description]) => {
+    const card = document.getElementById(id);
+    if (card) attachCardInfo(card, { label: `About ${title}`, content: infoContent({ title, description }) });
   });
 
   document.getElementById("closeModal")?.addEventListener("click", closeEditRatesModal);
@@ -323,6 +330,12 @@ function renderPendingPenalties(rows) {
   table.appendChild(tbody);
 
   container.appendChild(table);
+  attachColumnHelp(table, {
+    "Amount": "What this member still owes on that item, from the server's own balance. Penalties accrue on top and show under Details.",
+    "Due Date": "The date the payment was due, from the group's rules.",
+    "Details": "The live penalty accrued on a late item, when there is one.",
+    "Status": "Penalty accruing: late and past the grace period. Outstanding: owed, not yet at penalty.",
+  });
 }
 
 /**
@@ -445,6 +458,11 @@ function renderCollectedInterest(loans) {
   table.appendChild(tbody);
 
   container.appendChild(table);
+  attachColumnHelp(table, {
+    "Loan Amount": "The principal paid out on this loan.",
+    "Interest": "Interest set on this loan when it was priced, repaid or not.",
+    "Disbursed": "The date the money was paid out to the borrower.",
+  });
 }
 
 /**

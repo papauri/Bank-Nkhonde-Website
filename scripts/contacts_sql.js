@@ -307,8 +307,8 @@ function createMemberCard(member) {
   nameEl.textContent = member.fullName || "Unknown";
   const badge = el("span", "member-badge");
   badge.style.cssText = isAdminRole
-    ? "background: rgba(201, 162, 39, 0.12); color: #A68B1F;"
-    : "background: rgba(5, 150, 105, 0.1); color: #047857;";
+    ? "background: var(--bn-accent-tint); color: var(--bn-accent-hover);"
+    : "background: var(--bn-success-light); color: var(--bn-success-dark);";
   badge.textContent = isAdminRole ? "Admin" : "Member";
   nameRow.append(nameEl, badge);
 

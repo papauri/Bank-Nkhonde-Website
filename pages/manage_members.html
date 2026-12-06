@@ -8,7 +8,7 @@
   <title>Manage Members - Bank Nkhonde</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="../styles/design-system.css">
   <link rel="stylesheet" href="../styles/admin-layout.css">
   <link rel="stylesheet" href="../styles/pages.css">
@@ -141,15 +141,16 @@
       font-size: var(--bn-text-xs);
     }
 
-    .add-member-btn {
-      margin: var(--bn-space-4) 0;
-    }
+    .mm-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--bn-space-3); margin-bottom: var(--bn-space-5); }
+    .mm-head .group-select { flex: 0 1 260px; }
+    .mm-head .mm-actions { display: flex; flex-wrap: wrap; gap: var(--bn-space-2); margin-left: auto; }
+    @media (max-width: 640px) { .mm-head .group-select { flex-basis: 100%; } .mm-head .mm-actions { margin-left: 0; width: 100%; } .mm-head .mm-actions .btn { flex: 1 1 auto; } }
 
     /* Filter tabs use the shared .filter-tabs / .filter-tab look (pages.css). */
 
     /* Search Bar */
     .search-bar {
-      margin-bottom: var(--bn-space-6);
+      margin-bottom: var(--bn-space-3);
     }
 
     .search-input {
@@ -166,7 +167,7 @@
     .search-input:focus {
       outline: none;
       border-color: var(--bn-accent);
-      box-shadow: 0 0 0 3px rgba(201, 162, 39, 0.1);
+      box-shadow: none;
     }
 
     .search-input:focus-visible {
@@ -427,8 +428,8 @@
     .toast.show { transform: translateX(0); }
     .toast-success { border-left: 4px solid var(--bn-success, #22c55e); }
     .toast-error { border-left: 4px solid var(--bn-danger, #ef4444); }
-    .toast-warning { border-left: 4px solid var(--bn-warning, #f59e0b); }
-    .toast-info { border-left: 4px solid var(--bn-accent, #C9A227); }
+    .toast-warning { border-left: 4px solid var(--bn-warning, #B45309); }
+    .toast-info { border-left: 4px solid var(--bn-accent); }
     .toast span { flex: 1; }
     .toast-close {
       background: none; border: none; color: inherit; font-size: 18px;
@@ -509,53 +510,50 @@
         </div>
       </div>
 
-      <div class="page-group-selector">
-        <select id="groupSelect">
+      <div class="mm-head">
+        <select id="groupSelect" class="form-select group-select" aria-label="Group">
           <option value="">Select a group...</option>
         </select>
-        <button type="button" class="btn btn-secondary btn-sm" id="exportCsvBtn">Export to Excel</button>
-      </div>
-
-      <div class="page-stats">
-        <div class="page-stat">
-          <div class="page-stat-value" id="totalMembers">0</div>
-          <div class="page-stat-label">Total</div>
-        </div>
-        <div class="page-stat">
-          <div class="page-stat-value success" id="activeMembers">0</div>
-          <div class="page-stat-label">Active</div>
-        </div>
-        <div class="page-stat">
-          <div class="page-stat-value warning" id="adminCount">0</div>
-          <div class="page-stat-label">Admins</div>
-        </div>
-        <div class="page-stat">
-          <div class="page-stat-value info" id="pendingMembers">0</div>
-          <div class="page-stat-label">Pending</div>
+        <div class="mm-actions">
+          <button class="btn btn-primary btn-sm add-member-btn" id="addMemberBtn" type="button">Add new member</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="exportCsvBtn">Export to Excel</button>
         </div>
       </div>
 
-    <button class="btn btn-accent add-member-btn" id="addMemberBtn">
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
-        <line x1="12" y1="5" x2="12" y2="19"/>
-        <line x1="5" y1="12" x2="19" y2="12"/>
-      </svg>
-      Add New Member
-    </button>
+      <div class="bn-stat-grid">
+        <a class="bn-stat-link" href="?tab=all#membersTable" data-member-tab="all">
+          <span class="bn-stat-label" data-info-label>Total</span>
+          <span class="bn-stat-value" id="totalMembers">0</span>
+        </a>
+        <a class="bn-stat-link" href="?tab=active#membersTable" data-member-tab="active">
+          <span class="bn-stat-label" data-info-label>Active</span>
+          <span class="bn-stat-value is-success" id="activeMembers">0</span>
+        </a>
+        <a class="bn-stat-link" href="?tab=admin#membersTable" data-member-tab="admin">
+          <span class="bn-stat-label" data-info-label>Admins</span>
+          <span class="bn-stat-value" id="adminCount">0</span>
+        </a>
+        <a class="bn-stat-link" href="?tab=pending#membersTable" data-member-tab="pending">
+          <span class="bn-stat-label" data-info-label>Pending</span>
+          <span class="bn-stat-value is-warning" id="pendingMembers">0</span>
+        </a>
+      </div>
 
     <!-- Search and Filter -->
     <div class="search-bar">
       <input type="text" class="search-input" id="searchMembers" placeholder="Search members by name, email, or phone...">
     </div>
 
-    <div class="filter-tabs">
-      <button class="filter-tab active" data-filter="all">All</button>
-      <button class="filter-tab" data-filter="admin">Admins</button>
-      <button class="filter-tab" data-filter="member">Members</button>
+    <div class="bn-tabs" id="memberTabs" role="tablist">
+      <button type="button" role="tab" aria-selected="true" class="filter-tab bn-tab active is-selected" data-filter="all"><span>All</span></button>
+      <button type="button" role="tab" aria-selected="false" class="filter-tab bn-tab" data-filter="active"><span>Active</span></button>
+      <button type="button" role="tab" aria-selected="false" class="filter-tab bn-tab" data-filter="admin"><span>Admins</span></button>
+      <button type="button" role="tab" aria-selected="false" class="filter-tab bn-tab" data-filter="member"><span>Members</span></button>
+      <button type="button" role="tab" aria-selected="false" class="filter-tab bn-tab" data-filter="pending"><span>Pending</span></button>
     </div>
 
     <!-- Members Table -->
-    <div class="table-container">
+    <div class="table-container" id="membersTable">
       <table class="table table-responsive">
         <thead>
           <tr>
@@ -901,6 +899,6 @@
   <script src="../scripts/dob-validation.js"></script>
   <script src="../scripts/modal-utils.js"></script>
   <script type="module" src="../scripts/page-bootstrap.js?v=20261204"></script>
-  <script type="module" src="../scripts/manage_members_new_sql.js?v=20261204"></script>
+  <script type="module" src="../scripts/manage_members_new_sql.js?v=20261208"></script>
 </body>
 </html>

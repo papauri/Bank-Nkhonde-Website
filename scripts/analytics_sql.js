@@ -53,7 +53,6 @@
  */
 
 import {apiGet, requireSession, listMyGroups, ApiError, redirectToLogin} from "./api.js";
-import { makeStatClickable, scrollToId } from "./ui.js";
 import { formatCurrency } from "./utils_financial.js";
 import { attachCardInfo, infoContent } from "./card_info.js";
 import { attachColumnHelp } from "./column_help.js";
@@ -133,12 +132,6 @@ if (!window.__bnSpa) {
 }
 
 function setupEventListeners() {
-  // Headline tiles now take you to the detail they summarise.
-  makeStatClickable("totalIncome", {onClick: scrollToId("accountingFiguresBlock"), label: "Show the accounting breakdown"});
-  makeStatClickable("totalExpenses", {onClick: scrollToId("accountingFiguresBlock"), label: "Show the accounting breakdown"});
-  makeStatClickable("netProfit", {onClick: scrollToId("accountingFiguresBlock"), label: "Show the accounting breakdown"});
-  makeStatClickable("loanInterest", {onClick: scrollToId("accountingFiguresBlock"), label: "Show the accounting breakdown"});
-
   groupSelector()?.addEventListener("change", async (e) => {
     currentGroupId = e.target.value;
     if (currentGroupId) {
@@ -209,6 +202,7 @@ async function loadAdminGroups() {
 
 async function loadAnalytics() {
   if (!currentGroupId) return;
+  patchGroupLinks();
   showSpinner(true);
   try {
     await loadMembers();
@@ -576,16 +570,17 @@ function renderChartContainer() {
  *   (see attachCardPopover) explaining the figure. Optional — existing 2-arg
  *   callers are unaffected.
  */
-function statCard(label, value, field, summary) {
-  const card = el("div", "breakdown-card");
-  const header = el("div", "breakdown-card-header");
-  const title = el("span", "breakdown-card-title");
+function statCard(label, value, field, summary, href) {
+  // A link when a page lists the rows behind the figure; otherwise a plain card (or, for the
+  // flow figures, a button that opens the period panel: see renderAccountingFigures).
+  const card = href ? el("a", "bn-stat-link") : el("div", "bn-stat");
+  if (href) card.href = href;
+  const title = el("span", "bn-stat-label");
   title.textContent = label;
   title.setAttribute("data-info-label", "");
-  header.appendChild(title);
-  const valueEl = el("div", "breakdown-card-value");
+  const valueEl = el("span", "bn-stat-value");
   valueEl.textContent = value;
-  card.append(header, valueEl);
+  card.append(title, valueEl);
 
   // Standardized info toggle using infoContent() builder — same shape as
   // every other "i" button in the app: what, what it means, derivation.
@@ -684,6 +679,29 @@ const ACCOUNTING_FIGURES = [
   ["cashPosition", "Cash Position", "Total contributed and repaid minus loans disbursed and money paid out to members (share-outs, estates) — the group's net cash on hand."],
 ];
 
+/** Where each figure that is not a period drill-down lists its rows. */
+const ACCOUNTING_LINKS = {
+  seedMoneyContributed: "seed_money_overview.html",
+  monthlyContributionContributed: "contributions_overview.html",
+  serviceFeeContributed: "manage_payments.html?tab=recent",
+  outstandingLoanPrincipal: "manage_loans.html?tab=active",
+  penaltiesCharged: "interest_penalties.html",
+  penaltiesCollected: "interest_penalties.html",
+  penaltiesWaived: "interest_penalties.html",
+  penaltiesOutstanding: "interest_penalties.html",
+  cashPosition: "financial_reports.html",
+};
+
+/** Give the Group health cards the selected group in their links. */
+function patchGroupLinks() {
+  if (!currentGroupId) return;
+  document.querySelectorAll("a[data-group-link]").forEach((a) => {
+    const url = new URL(a.getAttribute("href"), window.location.href);
+    url.searchParams.set("groupId", currentGroupId);
+    a.setAttribute("href", url.pathname.split("/").pop() + url.search);
+  });
+}
+
 function renderAccountingFigures(summary) {
   const block = document.getElementById("accountingFiguresBlock");
   if (!block) return;
@@ -699,7 +717,10 @@ function renderAccountingFigures(summary) {
   block.appendChild(titleEl);
 
   ACCOUNTING_FIGURES.forEach(([field, label]) => {
-    const card = statCard(label, formatCurrency(summary[field]), field, summary);
+    const gid = encodeURIComponent(currentGroupId || "");
+    const link = ACCOUNTING_LINKS[field];
+    const card = statCard(label, formatCurrency(summary[field]), field, summary,
+      !DRILLABLE_FIGURES[field] && link ? `${link}${link.includes("?") ? "&" : "?"}groupId=${gid}` : null);
 
     // FLOW figures only (J3 D1). A flow is money that MOVED in a period, so
     // "what made this up in March" is a real question with real rows behind it.
@@ -707,7 +728,8 @@ function renderAccountingFigures(summary) {
     // cash position — are point-in-time; inventing "March's outstanding
     // principal" would be fabricating a number, so those stay display-only.
     if (DRILLABLE_FIGURES[field]) {
-      card.classList.add("is-drillable");
+      card.classList.remove("bn-stat");
+      card.classList.add("bn-stat-link", "is-drillable");
       card.tabIndex = 0;
       card.setAttribute("role", "button");
       card.setAttribute("aria-label", `${label} — see the payments behind this figure`);

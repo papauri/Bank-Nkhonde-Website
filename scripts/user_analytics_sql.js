@@ -107,6 +107,7 @@ function attachFigureHelp() {
 export async function init() {
   setupEventListeners();
   attachFigureHelp();
+  setupStatementView();
 
   try {
     currentUser = await requireSession(); // redirects to login on 401
@@ -119,6 +120,42 @@ export async function init() {
 }
 if (!window.__bnSpa) {
   document.addEventListener("DOMContentLoaded", () => { init(); });
+}
+
+/**
+ * Statement view: which ledger(s) show. ?view=contributions | loans | penalties (and #statement)
+ * is honoured on load; the figure cards on this page set it in place; the chips change it.
+ */
+const STATEMENT_VIEWS = ["all", "contributions", "loans", "penalties"];
+function setStatementView(view, scroll) {
+  const v = STATEMENT_VIEWS.includes(view) ? view : "all";
+  document.querySelectorAll("#statementViewChips .bn-chip").forEach((chip) => {
+    chip.classList.toggle("is-selected", chip.dataset.view === v);
+    chip.setAttribute("aria-pressed", chip.dataset.view === v ? "true" : "false");
+  });
+  document.querySelectorAll(".ledger-block").forEach((block) => {
+    block.hidden = v !== "all" && block.dataset.ledger !== v;
+  });
+  const url = new URL(window.location.href);
+  if (v === "all") url.searchParams.delete("view");
+  else url.searchParams.set("view", v);
+  window.history.replaceState({}, "", url.pathname + url.search + (scroll ? "#statement" : url.hash));
+  if (scroll) document.getElementById("statement")?.scrollIntoView({behavior: "smooth", block: "start"});
+}
+
+function setupStatementView() {
+  document.querySelectorAll("#statementViewChips .bn-chip").forEach((chip) => {
+    chip.addEventListener("click", () => setStatementView(chip.dataset.view, false));
+  });
+  // The Contributed and Borrowed cards open this page's own statement, filtered.
+  document.querySelectorAll("a.bn-stat-link[data-view]").forEach((a) => {
+    a.addEventListener("click", (e) => {
+      e.preventDefault();
+      setStatementView(a.dataset.view, true);
+    });
+  });
+  const wanted = new URLSearchParams(window.location.search).get("view");
+  setStatementView(wanted || "all", false);
 }
 
 function setupEventListeners() {
@@ -434,7 +471,7 @@ function renderBreakdownPopovers() {
      `userTotalArrears` no longer exist at all; the two live ids are enough, and
      attachBreakdown no-ops safely on a missing one.) Listing every card shell
      this app uses keeps the attach working through the next re-skin. */
-  const CARD = ".hero-stat, .page-stat, .stat-card";
+  const CARD = ".bn-stat-link, .bn-stat, .hero-stat, .page-stat, .stat-card";
   attachBreakdown("totalContributed", CARD, "Contributions breakdown", contributedRows, contributedInfo);
   attachBreakdown("userTotalContributed", CARD, "Contributions breakdown", contributedRows, contributedInfo);
   attachBreakdown("totalArrears", CARD, "Arrears breakdown", arrearsRows, arrearsInfo);
@@ -757,6 +794,10 @@ async function loadAccountStatement() {
     renderContributionsLedger(data?.contributions);
     renderLoanAccountLedger(data?.loanAccount);
     renderPenaltiesLedger(data?.penalties);
+    const count = (id, lines) => setText(document.getElementById(id), Array.isArray(lines) ? String(lines.length) : "0");
+    count("countContributions", data?.contributions?.lines);
+    count("countLoans", data?.loanAccount?.lines);
+    count("countPenalties", data?.penalties?.lines);
   } catch (error) {
     clearStatementSections();
     handleApiError(error, "Failed to load your account statement");

@@ -79,6 +79,7 @@ import {
 import { formatCurrency, formatCurrencyFromMinor } from "./utils_financial.js";
 import { isOutOfCycleMonth } from "./obligation_months.js";
 import { attachCardInfo, infoContent, pageStatInfo } from "./card_info.js";
+import { setTabCount, markTabSelected, setParam } from "./bn_list_ui.js";
 import { emptyState, skeletonRows, renderQuickAmounts } from "./ui.js";
 
 // ── Global state ────────────────────────────────────────────────────────────
@@ -98,6 +99,7 @@ function activateTab(tabName) {
   tabs.forEach((t) => t.classList.remove("active"));
   const target = Array.from(tabs).find((t) => t.dataset.tab === tabName);
   if (target) target.classList.add("active");
+  markTabSelected(Array.from(tabs), target || null);
   currentTab = tabName || "pending";
   renderCurrentTab();
 }
@@ -249,12 +251,6 @@ function setupEventListeners() {
   document.getElementById("sendRemindersBtn")?.addEventListener("click", openSendRemindersModal);
   document.getElementById("viewAllPaymentDetailsBtn")?.addEventListener("click", openAllPaymentDetailsModal);
 
-  // Apply Penalty: penalties are computed live by the server on every read —
-  // there is no "apply" endpoint and nothing to persist. See file header.
-  document.getElementById("applyPenaltyBtn")?.addEventListener("click", () => {
-    showToast("Penalties are calculated automatically whenever a balance is shown — there is nothing to apply manually.", "info");
-  });
-
   setupModalCloseHandlers("recordPaymentModal", "closeRecordPaymentModal", "cancelRecordPayment");
   setupModalCloseHandlers("paymentSettingsModal", "closePaymentSettingsModal", "cancelPaymentSettings");
   setupModalCloseHandlers("sendRemindersModal", "closeSendRemindersModal", "cancelSendReminders");
@@ -267,55 +263,9 @@ function setupEventListeners() {
   document.querySelectorAll(".payment-tab").forEach((tab) => {
     tab.addEventListener("click", () => {
       activateTab(tab.dataset.tab || "pending");
-      document.getElementById("pendingPaymentsList")?.scrollIntoView({ behavior: "smooth", block: "start" });
+      setParam("tab", tab.dataset.tab || "pending");
     });
   });
-
-  // Stat tiles: click switches to the related tab. "approved" and "collected"
-  // have no dedicated tab predicate, so both map to "recent" (sorted activity,
-  // no filter) as the closest match.
-  document.getElementById("pendingStat")?.addEventListener("click", () => activateTab("pending"));
-  document.getElementById("arrearsStat")?.addEventListener("click", () => activateTab("arrears"));
-  document.getElementById("approvedStat")?.addEventListener("click", () => activateTab("recent"));
-  document.getElementById("collectedStat")?.addEventListener("click", () => activateTab("recent"));
-
-  // Standardized info toggles on the four headline stat cards
-  // Rows are lazy (see attachPageStatInfo) so they show the CURRENT data, and
-  // "go and look at it" is an action button rather than a pretend row.
-  const jumpTo = (tab, label) => ({
-    label,
-    onClick: () => {
-      activateTab(tab);
-      document.getElementById("pendingPaymentsList")
-        ?.scrollIntoView({ behavior: "smooth", block: "start" });
-    },
-  });
-
-  attachPageStatInfo("pendingCount", "Pending Payments",
-    "Payments members have submitted that are waiting for an admin to approve or reject. None of this money is counted as received yet.",
-    () => pendingByMemberRows(),
-    jumpTo("pending", "See pending payments →"));
-  attachPageStatInfo("approvedCount", "Approved Payments",
-    "Payments an admin has verified — the money has been received and counted toward the member's standing.",
-    () => recordedByStatusRows(),
-    jumpTo("recent", "See recent activity →"));
-  attachPageStatInfo("totalCollected", "Total Collected",
-    "Total verified money received from members — seed money, monthly contributions and service fees combined.",
-    () => collectedByTypeRows(),
-    jumpTo("recent", "See recent activity →"));
-  attachPageStatInfo("totalArrears", "Outstanding Arrears",
-    "What members still owe the group right now. This is today's live position — contributions not yet paid plus any penalties.",
-    () => {
-      const d = complianceData;
-      if (!d || !d.toDate) return undefined;
-      return [
-        ["Already overdue", formatCurrency(d.toDate.overdue)],
-        ["Not yet due", formatCurrency(d.toDate.notYetDue)],
-        ["Total outstanding", formatCurrency(d.toDate.outstanding)],
-        ["Members behind", String(d.membersBehind ?? 0)],
-      ];
-    },
-    jumpTo("arrears", "See members in arrears →"));
 
   document.getElementById("filterByMember")?.addEventListener("change", renderCurrentTab);
   document.getElementById("filterByPaymentType")?.addEventListener("change", renderCurrentTab);
@@ -484,7 +434,6 @@ async function loadGroupData() {
     await loadMembers();
     await loadPayments();
     await loadGroupRules();
-    updateStats();
     // Load compliance BEFORE rendering the accountant summary, so the "All
     // caught up" banner can use the server's complete picture (including seed
     // money) rather than just the payments list (which only has rows for
@@ -609,34 +558,6 @@ async function loadGroupRules() {
   }
 }
 
-// ── Stats (sums of server-provided figures only — no new arithmetic) ───────
-function updateStats() {
-  const pending = allPayments.filter((p) => p.approvalStatus === "pending").length;
-  const approved = allPayments.filter((p) => SETTLED_STATUSES.includes(p.approvalStatus)).length;
-
-  let totalCollected = 0;
-  allPayments.forEach((p) => {
-    if (SETTLED_STATUSES.includes(p.approvalStatus)) {
-      totalCollected += numberOf(p.amountPaid);
-    }
-  });
-
-  setText("pendingCount", pending);
-  setText("approvedCount", approved);
-  setText("totalCollected", formatCurrency(totalCollected));
-
-  /* The Arrears headline reads the SERVER's group figure, matching the Arrears
-     tile on the admin dashboard so the same word means the same money on both
-     screens. It used to sum the persisted `payments.arrears` column here and
-     showed MWK 204,900.00 while the server's position was 135,000.00 overdue +
-     258,200.00 penalties = 393,200.00 — a figure that matched nothing, and the
-     source of the contradiction the owner saw inside the Accounting Summary.
-     Left blank rather than guessed if the endpoint has not answered yet. */
-  if (groupArrearsData && groupArrearsData.totalArrears != null) {
-    setText("totalArrears", formatCurrency(groupArrearsData.totalArrears));
-  }
-}
-
 // ── Accounting summary (status banner + period totals + follow-up list) ──────
 // Whether a payment's actual date (paidAt, falling back to createdAt) falls in
 // the selected reporting period. Relative periods (month/quarter/year) are
@@ -674,18 +595,18 @@ function acctTotalTile(label, value, cls, opts = {}) {
   // A tile that drills down is a real <button> so it is keyboard-operable and
   // announced as interactive — not a div with a click handler.
   const tile = document.createElement(opts.onClick ? "button" : "div");
-  tile.className = "acct-total" + (opts.onClick ? " is-clickable" : "");
+  tile.className = opts.onClick ? "bn-stat-link" : "bn-stat";
   if (opts.onClick) {
     tile.type = "button";
     tile.addEventListener("click", opts.onClick);
   }
 
   const l = document.createElement("div");
-  l.className = "acct-total-label";
+  l.className = "bn-stat-label";
   l.setAttribute("data-info-label", "");
   l.textContent = label;
   const v = document.createElement("div");
-  v.className = "acct-total-value" + (cls ? " " + cls : "");
+  v.className = "bn-stat-value" + (cls === "pos" ? " is-success" : cls === "neg" ? " is-danger" : cls === "warn" ? " is-warning" : "");
   v.textContent = value;
   tile.append(l, v);
 
@@ -741,7 +662,6 @@ async function loadCompliance() {
   groupArrearsData = arrears && arrears.totalArrears != null ? arrears : null;
   renderCompliance();
   // The Arrears headline waits on groupArrears, so refresh it once that lands.
-  updateStats();
   // The Accounting Summary quotes both of these, so it has to re-render once
   // they land — otherwise it shows its first-paint figures forever.
   renderAccountantSummary();
@@ -1339,6 +1259,7 @@ function renderAccountantSummary() {
     totals.textContent = "";
     const jump = (tab) => () => {
       activateTab(tab);
+      setParam("tab", tab);
       document.getElementById("pendingPaymentsList")
         ?.scrollIntoView({behavior: "smooth", block: "start"});
     };
@@ -1746,9 +1667,23 @@ function emptyStateRow(tab) {
   return tr;
 }
 
+/** Count pills on the tabs: every row behind each tab, before the member/type/month filters. */
+function updateTabCounts() {
+  const counts = {
+    pending: allPayments.filter((p) => p.approvalStatus === "pending").length,
+    seed: allPayments.filter((p) => p.paymentType === "seed_money").length,
+    monthly: allPayments.filter((p) => p.paymentType === "monthly_contribution").length,
+    servicefee: allPayments.filter((p) => p.paymentType === "service_fee").length,
+    arrears: allPayments.filter((p) => numberOf(p.arrears) > 0).length,
+    recent: allPayments.length,
+  };
+  document.querySelectorAll(".payment-tab").forEach((t) => setTabCount(t, counts[t.dataset.tab] ?? 0));
+}
+
 function renderCurrentTab() {
   const container = pendingPaymentsList();
   if (!container) return;
+  updateTabCounts();
 
   const filtered = filteredPayments();
   container.textContent = "";
@@ -2905,32 +2840,6 @@ function promptForReason(opts) {
     if (e.target === overlay) overlay.remove();
   });
   textarea.focus();
-}
-
-// ── Page-stat info toggles ──────────────────────────────────────────────────
-/**
- * Attach a standardized "i" info toggle to a `.page-stat` card identified by
- * the id of its value element (e.g. "pendingCount").
- */
-function attachPageStatInfo(valueElId, title, description, rows, action) {
-  const valueEl = document.getElementById(valueElId);
-  const card = valueEl?.closest(".page-stat");
-  if (!card) return;
-  /* Rows may be a FUNCTION, resolved when the panel opens. These toggles are
-     attached during init, before any payment data has loaded, so a plain array
-     could only ever hold placeholders — which is exactly what they held: a fake
-     row reading "Click the card / to see pending payments". That is an action,
-     not a derivation, and it left all four panels with no figures at all. */
-  attachCardInfo(card, {
-    label: `About ${title}`,
-    content: (host) =>
-      infoContent({
-        title,
-        description,
-        rows: typeof rows === "function" ? rows() : rows,
-        action,
-      })(host),
-  });
 }
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
