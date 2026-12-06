@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Sheet view - Bank Nkhonde">
+  <meta name="theme-color" content="#0A1628">
+  <title>Sheet view - Bank Nkhonde</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../styles/design-system.css">
+  <link rel="stylesheet" href="../styles/admin-layout.css">
+  <link rel="stylesheet" href="../styles/pages.css">
+  <link rel="icon" type="image/png" href="../assets/favicon.png">
+  <style>
+    /* Page-scoped, plain surfaces, one accent (--bn-accent). Status colours
+       always come with words, never colour alone. */
+    #gsMain, .gs-panel, .gs-panel .content-section-body, .gs-grid { min-width: 0; max-width: 100%; }
+    .gs-controls { display: flex; flex-wrap: wrap; gap: 12px 16px; align-items: flex-end; margin-bottom: 16px; }
+    .gs-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; font-weight: 600; font-size: 14px; color: var(--bn-gray-900); }
+    .gs-field select, .gs-field input { min-height: 44px; padding: 0 10px; border: 1px solid var(--bn-gray-lighter); border-radius: 6px; background: #fff; color: var(--bn-gray-900); font: inherit; font-weight: 400; max-width: 100%; }
+    .gs-field select:focus-visible, .gs-field input:focus-visible { outline: 2px solid var(--bn-accent); outline-offset: 1px; }
+    #groupSelector { min-width: 220px; }
+    .gs-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--bn-gray-lighter); margin-bottom: 16px; }
+    .gs-tab { min-height: 44px; padding: 0 16px; border: 0; border-bottom: 3px solid transparent; background: none; color: var(--bn-gray-700); font: inherit; font-weight: 600; cursor: pointer; }
+    .gs-tab[aria-selected="true"] { color: var(--bn-gray-900); border-bottom-color: var(--bn-accent); }
+    .gs-tab:focus-visible { outline: 2px solid var(--bn-accent); outline-offset: -2px; }
+    .gs-intro { margin: 0 0 12px; color: var(--bn-gray-700); font-size: 14px; }
+    .gs-figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin-bottom: 12px; }
+    .gs-figure { border: 1px solid var(--bn-gray-lighter); border-radius: 6px; background: #fff; padding: 10px 12px; min-width: 0; }
+    .gs-figure-label { font-size: 13px; color: var(--bn-gray-700); }
+    .gs-figure-value { font-size: 18px; font-weight: 700; color: var(--bn-gray-900); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+    .gs-help { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; margin-left: 6px; padding: 0; border: 1px solid var(--bn-gray); border-radius: 50%; background: #fff; color: var(--bn-gray-700); font: 700 12px/1 inherit; cursor: help; vertical-align: middle; }
+    .gs-help:focus-visible { outline: 2px solid var(--bn-accent); outline-offset: 1px; }
+    .gs-tip { display: block; margin-top: 4px; font-size: 13px; font-weight: 400; color: var(--bn-gray-700); }
+    .gs-status { min-height: 20px; margin: 0 0 8px; font-size: 14px; color: var(--bn-gray-700); }
+    .gs-bad { color: var(--bn-danger-dark) !important; }
+    .gs-good { color: var(--bn-success-dark); }
+    .gs-footnote { margin: 8px 0 0; font-size: 13px; color: var(--bn-gray-700); }
+    .gs-savebar { display: flex; flex-wrap: wrap; gap: 12px 16px; align-items: flex-end; margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--bn-gray-lighter); }
+    .gs-savebar .gs-field { flex: 1 1 200px; }
+    .gs-btn { min-height: 44px; padding: 0 18px; border: 1px solid var(--bn-primary); border-radius: 6px; background: var(--bn-primary); color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+    .gs-btn.gs-btn-plain { background: #fff; color: var(--bn-gray-900); border-color: var(--bn-gray-lighter); }
+    .gs-btn:disabled { opacity: .5; cursor: default; }
+    .gs-btn:focus-visible { outline: 2px solid var(--bn-accent); outline-offset: 2px; }
+    .gs-review { margin-top: 16px; border: 1px solid var(--bn-gray-lighter); border-radius: 6px; background: #fff; padding: 12px 14px; }
+    .gs-review h3 { margin: 0 0 6px; font-size: 16px; }
+    .gs-review-list { list-style: none; margin: 10px 0; padding: 0; }
+    .gs-review-list li { padding: 8px 0; border-top: 1px solid var(--bn-gray-lighter); overflow-wrap: anywhere; }
+    .gs-review-list .gs-row-title { font-weight: 600; }
+    .gs-review-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+    .gs-pending { margin-top: 12px; }
+    .gs-pending h3 { margin: 0 0 6px; font-size: 15px; }
+    .gs-pending ul { margin: 0; padding-left: 18px; }
+    .gs-pending li { margin: 4px 0; overflow-wrap: anywhere; }
+    .gs-pending a { color: var(--bn-primary); font-weight: 600; }
+    .gs-notice { border: 1px solid var(--bn-gray-lighter); border-radius: 6px; background: #fff; padding: 16px; font-weight: 600; }
+    .hidden { display: none !important; }
+    /* Cell states (sheet_grid.js cellView classNames). More specific than the
+       grid's own rules so the colour survives "locked" shading. */
+    .gs-grid .bnsg-cell.gs-c-paid { color: var(--bn-success-dark); background: #ECFDF5; }
+    .gs-grid .bnsg-cell.gs-c-pending { color: var(--bn-warning-dark); background: #FFFBEB; }
+    .gs-grid .bnsg-cell.gs-c-owed { color: var(--bn-danger-dark); }
+    .gs-grid .bnsg-cell.gs-c-part { color: var(--bn-warning-dark); }
+    .gs-grid .bnsg-cell.gs-c-off { color: var(--bn-gray); }
+    .gs-grid .bnsg-cell.gs-c-new { color: var(--bn-gray-900); font-weight: 700; }
+    @media (max-width: 640px) {
+      .gs-controls .gs-field, #groupSelector { width: 100%; min-width: 0; }
+      .gs-savebar .gs-field { flex-basis: 100%; }
+      .gs-savebar .gs-btn { width: 100%; }
+      .gs-grid .bnsg { --bnsg-max-height: 60vh; }
+    }
+  </style>
+</head>
+<body data-nav-variant="admin" data-nav-active-page="sheet" data-nav-page-title="Sheet view">
+  <!-- Sidebar, topbar, and mobile nav injected by nav_sql.js -->
+  <main class="main-content" id="mainContent">
+    <div class="dashboard-content">
+      <div class="gs-notice hidden" id="gsAdminsOnly" role="alert">Admins only. The Sheet view is for a group's admins, senior admins and treasurers.</div>
+      <p class="gs-status" id="gsPageStatus" role="status" aria-live="polite">Loading...</p>
+
+      <div id="gsMain" class="hidden">
+        <div class="gs-controls">
+          <label class="gs-field" for="groupSelector">Group
+            <select id="groupSelector"></select>
+          </label>
+          <label class="gs-field" for="gsYear" id="gsYearField">Year
+            <select id="gsYear"></select>
+          </label>
+        </div>
+
+        <div class="gs-tabs" role="tablist" aria-label="Sheet view">
+          <button type="button" class="gs-tab" role="tab" id="gsTabContrib" aria-controls="gsPanelContrib" aria-selected="true" data-tab="contrib">Contributions</button>
+          <button type="button" class="gs-tab" role="tab" id="gsTabMembers" aria-controls="gsPanelMembers" aria-selected="false" data-tab="members" tabindex="-1">Members</button>
+        </div>
+
+        <section class="content-section gs-panel" id="gsPanelContrib" role="tabpanel" aria-labelledby="gsTabContrib">
+          <div class="content-section-body">
+            <p class="gs-intro">Turn off "View only", then type or paste the amount each member paid now. It is added to what is already recorded, never replacing it, and every entry waits for approval in Payments.</p>
+            <div class="gs-figures" id="gsFigures"></div>
+            <p class="gs-status" id="gsContribStatus" role="status" aria-live="polite"></p>
+            <div class="gs-grid" id="gsContribGrid"></div>
+            <p class="gs-footnote" id="gsContribFootnote"></p>
+            <div class="gs-pending hidden" id="gsPendingList"></div>
+            <div class="gs-savebar">
+              <label class="gs-field" for="gsMethod">Payment method (required)
+                <select id="gsMethod" required>
+                  <option value="">Choose how it was paid...</option>
+                  <option value="cash">Cash</option>
+                  <option value="bank_transfer">Bank transfer</option>
+                  <option value="mobile_money">Mobile money</option>
+                </select>
+              </label>
+              <label class="gs-field" for="gsNote">Note (optional)
+                <input type="text" id="gsNote" maxlength="500" autocomplete="off">
+              </label>
+              <button type="button" class="gs-btn" id="gsReviewBtn" disabled>Review changes</button>
+            </div>
+            <div class="gs-review hidden" id="gsReview" aria-live="polite"></div>
+          </div>
+        </section>
+
+        <section class="content-section gs-panel hidden" id="gsPanelMembers" role="tabpanel" aria-labelledby="gsTabMembers">
+          <div class="content-section-body">
+            <p class="gs-intro">Contact details only: phone, WhatsApp number and next of kin. Next-of-kin details belong to the person, so a change shows in every group they are in.</p>
+            <p class="gs-status" id="gsMembersStatus" role="status" aria-live="polite"></p>
+            <div class="gs-grid" id="gsMembersGrid"></div>
+            <div class="gs-savebar">
+              <button type="button" class="gs-btn" id="gsMembersReviewBtn" disabled>Review changes</button>
+            </div>
+            <div class="gs-review hidden" id="gsMembersReview" aria-live="polite"></div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <script type="module" src="../scripts/page-bootstrap.js?v=20261204"></script>
+  <script type="module" src="../scripts/group_sheet_sql.js?v=20261204"></script>
+</body>
+</html>

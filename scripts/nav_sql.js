@@ -76,6 +76,7 @@ const ADMIN_NAV_ITEMS = [
 
   {section: "Money"},
   {nav: "payments", label: "Payments", href: "manage_payments.html", icon: ICONS.payments},
+  {nav: "sheet", label: "Sheet view", href: "group_sheet.html", icon: ICONS.payments},
   {nav: "loans", label: "Manage Loans", href: "manage_loans.html", icon: ICONS.loans},
   {nav: "contributions", label: "Contributions", href: "contributions_overview.html", icon: ICONS.payments},
   {nav: "seed-money", label: "Seed Money", href: "seed_money_overview.html", icon: ICONS.payments},

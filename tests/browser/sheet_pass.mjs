@@ -166,11 +166,255 @@ async function downloadsFlow(ctx) {
   await step('downloads', 'member: panel fits at 375px', () => checkNarrow(mem));
 }
 
+// ---------------------------------------------------------------------------------------------------------------
+// Task 10: the admin Sheet view (pages/group_sheet.html). Keys go through CDP Input.dispatchKeyEvent so the grid's
+// real keyboard handlers run; a paste is a real ClipboardEvent on the focused cell.
+// ---------------------------------------------------------------------------------------------------------------
+const SHEET_PAGE = '/pages/group_sheet.html';
+const CYCLE_YEAR = '2027';            // full_pass makes the group with cycleStartDate 2027-01-01 (Money Masters: to 12-10)
+const MONTHLY_DUE = '5000.00';        // set by the fixture below (the preset has no monthly contribution)
+const CHAIR_NAME = 'Test Browser Chair', MEMBER_NAME = 'Test Browser Member';
+const CP = '#gsPanelContrib', MP = '#gsPanelMembers';
+
+const KEYS = { ArrowRight: 39, ArrowLeft: 37, ArrowUp: 38, ArrowDown: 40, Enter: 13, Escape: 27 };
+async function press(ctx, tab, key, modifiers = 0) {
+  let p;
+  if (KEYS[key]) p = { key, code: key, windowsVirtualKeyCode: KEYS[key], nativeVirtualKeyCode: KEYS[key] };
+  else {
+    const vk = key.toUpperCase().charCodeAt(0);
+    p = { key, code: /\d/.test(key) ? 'Digit' + key : 'Key' + key.toUpperCase(), windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk };
+  }
+  const printable = !KEYS[key] && !modifiers;
+  await tab.send('Input.dispatchKeyEvent', { type: printable ? 'keyDown' : 'rawKeyDown', modifiers, ...p, ...(printable ? { text: key } : {}) });
+  await tab.send('Input.dispatchKeyEvent', { type: 'keyUp', modifiers, ...p });
+  await ctx.sleep(120);
+}
+/** Type into the selected cell: the first key starts the editor, the rest is inserted; returns the editor's value. */
+async function typeCell(ctx, tab, text) {
+  await press(ctx, tab, text[0]);
+  if (text.length > 1) await tab.send('Input.insertText', { text: text.slice(1) });
+  await ctx.sleep(100);
+  return tab.js(`(()=>{const e=document.querySelector('.bnsg-editor');return e?e.value:null})()`);
+}
+const cellText = (tab, panel, r, c) => tab.js(`(()=>{const t=document.querySelector(${JSON.stringify(panel)}+' td.bnsg-cell[data-r="${r}"][data-c="${c}"]');return t?t.textContent:null})()`);
+const colIndex = (tab, panel, key) => tab.js(`[...document.querySelectorAll(${JSON.stringify(panel)}+' thead tr:first-child th')].findIndex(th=>th.dataset.key===${JSON.stringify(key)})`);
+const rowIndex = (tab, panel, name) => tab.js(`[...document.querySelectorAll(${JSON.stringify(panel)}+' tbody td.bnsg-cell[data-c="0"]')].findIndex(td=>td.textContent.startsWith(${JSON.stringify(name)}))`);
+const unsavedText = (tab, panel) => tab.text(panel + ' .bnsg-count');
+const saveCalls = (tab, action) => tab.js(`performance.getEntriesByType('resource').filter(e=>/action=${action}\\b/.test(e.name)).length`);
+
+/** View only off for one panel's grid (the toggle is per grid). */
+async function editingOn(tab, panel) {
+  return tab.js(`(()=>{const b=document.querySelector(${JSON.stringify(panel)}+' .bnsg-toggle input');if(!b)return 'MISSING';if(b.checked)b.click();return b.checked?'still on':'ok';})()`);
+}
+
+/** At 375px: no page-level sideways scroll, and the grid scrolls inside its own box. */
+async function narrowCheck(tab, panel) {
+  return tab.js(`(()=>{const s=document.querySelector(${JSON.stringify(panel)}+' .bnsg-scroll');const r=s?s.getBoundingClientRect():null;
+    return {scrollWidth:document.documentElement.scrollWidth, gridScrolls:!!s&&s.scrollWidth>s.clientWidth, gridRight:r?Math.round(r.right):null};})()`);
+}
+
+async function pendingMonthly(tab, gid, uids) {
+  const r = await tab.js(`fetch('/api/index.php?action=payments.list&groupId='+encodeURIComponent(${JSON.stringify(gid)})+'&year=${CYCLE_YEAR}',{credentials:'same-origin'}).then(r=>r.json())`);
+  const list = (r && r.data && r.data.payments) || [];
+  return list.filter(p => p.paymentType === 'monthly_contribution' && p.approvalStatus === 'pending' && uids.includes(p.uid)).length;
+}
+
+async function openSheet(tab, year) {
+  await tab.nav(SHEET_PAGE);
+  await tab.waitFor(`!!document.querySelector('${CP} .bnsg-table tbody td.bnsg-cell')`, 30000, 'contributions grid');
+  if (year) {
+    await tab.setVal('gsYear', year);
+    await tab.waitFor(`(()=>{const t=document.querySelector('${CP} tbody td.bnsg-cell[data-r="0"][data-c="2"]');return !!t&&/^(Due|Owes|Paid|Pending)/.test(t.textContent)&&!/Not in cycle/.test(t.textContent);})()`, 20000, 'year ' + year + ' loaded');
+  }
+}
+
+async function sheetFlow(ctx) {
+  const { step, main } = ctx;
+  ctx.setPhase('sheet-grid');
+  const api = (action, body) => main.js(`fetch('/api/index.php?action=${action}',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(${JSON.stringify(body)})}).then(async r=>({status:r.status,body:await r.text()}))`);
+  let uids = {};
+
+  await step('sheet', 'fixture: monthly contribution of 5000.00 set through rules.update', async () => {
+    const r = await api('rules.update', { groupId: ctx.gid, monthlyContributionRequired: true, monthlyContributionAmount: MONTHLY_DUE });
+    return { ok: r.status === 200, detail: `rules.update=${r.status} ${r.status === 200 ? '' : r.body.slice(0, 200)}` };
+  });
+  await step('sheet', `fixture: ${CYCLE_YEAR} January-April cells editable for both people; a validate row is accepted`, async () => {
+    const g = await main.js(`fetch('/api/index.php?action=sheet.contributions&groupId='+encodeURIComponent(${JSON.stringify(ctx.gid)})+'&year=${CYCLE_YEAR}',{credentials:'same-origin'}).then(r=>r.json())`);
+    const rows = (g.data && g.data.rows) || [];
+    for (const r of rows) { if (r.fullName === CHAIR_NAME) uids.chair = r.uid; if (r.fullName === MEMBER_NAME) uids.member = r.uid; }
+    const months = ['January', 'February', 'March', 'April'];
+    const locked = rows.flatMap(r => months.filter(m => !(r.cells[m] && r.cells[m].editable)).map(m => `${r.fullName}/${m}:${r.cells[m] && r.cells[m].lockReason}`));
+    const v = await api('sheet.saveContributions', { groupId: ctx.gid, mode: 'validate', idempotencyKey: '00000000-0000-4000-8000-000000000001', paymentMethod: 'cash',
+      changes: [{ uid: uids.chair, paymentType: 'monthly_contribution', year: Number(CYCLE_YEAR), month: 'January', amount: MONTHLY_DUE }] });
+    const vb = JSON.parse(v.body); const row = vb.data && vb.data.rows && vb.data.rows[0];
+    return { ok: rows.length === 2 && !!uids.chair && !!uids.member && locked.length === 0 && v.status === 200 && row && row.status === 'ok' && vb.data.saved === false,
+      detail: `rows=${rows.length}; locked=${locked.join(',') || 'none'}; validate=${v.status} ${row ? row.status + ' ' + (row.reason || '') : v.body.slice(0, 160)}` };
+  });
+
+  let jan = -1, chairR = -1, memberR = -1;
+  await step('sheet', 'Sheet view opens from the nav; cells show status words; locked seed cells link to Payments', async () => {
+    await main.nav('/pages/admin_dashboard.html');
+    await main.waitFor(`!!document.querySelector('a[href$="group_sheet.html"]')`, 20000, 'nav item');
+    const navLabel = await main.js(`document.querySelector('a[href$="group_sheet.html"]').textContent.trim()`);
+    await openSheet(main, CYCLE_YEAR);
+    jan = await colIndex(main, CP, 'January'); chairR = await rowIndex(main, CP, CHAIR_NAME); memberR = await rowIndex(main, CP, MEMBER_NAME);
+    const seed = await colIndex(main, CP, 'seed_money');
+    const info = await main.js(`(()=>{const a=[...document.querySelectorAll('#gsPendingList a')];return {links:a.length, hrefOk:a.every(x=>/manage_payments\\.html\\?groupId=.+&tab=pending&paymentId=.+/.test(x.getAttribute('href'))), helps:document.querySelectorAll('${CP} thead .bnsg-help').length, cols:document.querySelectorAll('${CP} thead tr:first-child th').length, figureHelps:document.querySelectorAll('#gsFigures .gs-help').length}})()`);
+    const seedText = await cellText(main, CP, chairR, seed); const janText = await cellText(main, CP, chairR, jan);
+    await main.shot('10_sheet_loaded');
+    const ok = /Sheet view/.test(navLabel) && chairR === 0 && memberR === 1 && jan > 0 && /^Pending 100\.00/.test(seedText) && janText === 'Due 5,000.00'
+      && info.links >= 2 && info.hrefOk && info.helps === info.cols - 0 && info.figureHelps === 4;
+    return { ok, detail: `nav="${navLabel}"; rows chair=${chairR} member=${memberR}; seed="${seedText}"; jan="${janText}"; ${JSON.stringify(info)}` };
+  });
+
+  await step('sheet', 'arrows + type 2 cells (View only off)', async () => {
+    const t = await editingOn(main, CP);
+    await main.click(`${CP} td.bnsg-cell[data-r="${chairR}"][data-c="0"]`);
+    for (let i = 0; i < jan; i++) await press(ctx, main, 'ArrowRight');
+    const ed1 = await typeCell(ctx, main, '5000');
+    await press(ctx, main, 'Enter');                 // saves and moves down to the member's January
+    const ed2 = await typeCell(ctx, main, '5000');
+    await press(ctx, main, 'Enter');
+    const a = await cellText(main, CP, chairR, jan), b = await cellText(main, CP, memberR, jan), n = await unsavedText(main, CP);
+    return { ok: t === 'ok' && ed1 === '5000' && ed2 === '5000' && a === '+5,000.00 new' && b === '+5,000.00 new' && n === '2 unsaved changes',
+      detail: `toggle=${t}; editors=${ed1},${ed2}; cells="${a}","${b}"; count="${n}"` };
+  });
+
+  await step('sheet', 'paste a 2x2 TSV block (February-March, both people)', async () => {
+    await press(ctx, main, 'ArrowUp'); await press(ctx, main, 'ArrowRight');   // to the chair's February
+    const r = await main.js(`(()=>{const td=document.activeElement;if(!td||!td.classList.contains('bnsg-cell'))return 'no focused cell: '+(td&&td.tagName);
+      const dt=new DataTransfer();dt.setData('text/plain','5,000.00\\t5000\\r\\n5000\\t5000.00\\r\\n');
+      td.dispatchEvent(new ClipboardEvent('paste',{clipboardData:dt,bubbles:true,cancelable:true}));return 'ok';})()`);
+    await ctx.sleep(300);
+    const cells = [];
+    for (const rr of [chairR, memberR]) for (const cc of [jan + 1, jan + 2]) cells.push(await cellText(main, CP, rr, cc));
+    const note = await main.text(`${CP} .bnsg-note`), n = await unsavedText(main, CP);
+    return { ok: r === 'ok' && cells.every(c => c === '+5,000.00 new') && /Pasted 4 cells/.test(note) && n === '6 unsaved changes',
+      detail: `dispatch=${r}; cells=${cells.join('|')}; note="${note}"; count="${n}"` };
+  });
+
+  await step('sheet', 'Esc cancels an edit; Ctrl+Z undoes the last one', async () => {
+    await press(ctx, main, 'ArrowRight'); await press(ctx, main, 'ArrowRight');  // chair's April
+    const apr = jan + 3;
+    const ed = await typeCell(ctx, main, '1000');
+    await press(ctx, main, 'Escape');
+    const afterEsc = { editor: await main.js(`!!document.querySelector('.bnsg-editor')`), cell: await cellText(main, CP, chairR, apr), n: await unsavedText(main, CP) };
+    await typeCell(ctx, main, '1000');
+    await press(ctx, main, 'Enter');
+    const afterEnter = await unsavedText(main, CP);
+    await press(ctx, main, 'z', 2);                    // Ctrl+Z
+    const afterUndo = { cell: await cellText(main, CP, chairR, apr), n: await unsavedText(main, CP) };
+    return { ok: ed === '1000' && !afterEsc.editor && afterEsc.cell === 'Due 5,000.00' && afterEsc.n === '6 unsaved changes' && afterEnter === '7 unsaved changes' && afterUndo.cell === 'Due 5,000.00' && afterUndo.n === '6 unsaved changes',
+      detail: `afterEsc=${JSON.stringify(afterEsc)}; afterEnter="${afterEnter}"; afterUndo=${JSON.stringify(afterUndo)}` };
+  });
+
+  let before = 0;
+  await step('sheet', 'Review lists the 6 rows with "verified + adding = of due" and server totals; writes nothing', async () => {
+    before = await pendingMonthly(main, ctx.gid, [uids.chair, uids.member]);
+    await main.click('#gsReviewBtn');               // no method chosen yet: refused on the client
+    const noMethod = await main.text('#gsContribStatus');
+    await main.setVal('gsMethod', 'cash');
+    await main.click('#gsReviewBtn');
+    await main.waitFor(`document.querySelectorAll('#gsReview .gs-review-list li').length===6`, 20000, '6 review rows');
+    const info = await main.js(`({h:document.querySelector('#gsReview h3').textContent, tot:document.querySelector('#gsReview .gs-review-totals').textContent,
+      rows:[...document.querySelectorAll('#gsReview .gs-review-list li')].map(li=>li.textContent), confirm:!!document.querySelector('#gsReview .gs-confirm:not(:disabled)'), methodLocked:document.getElementById('gsMethod').disabled})`);
+    const after = await pendingMonthly(main, ctx.gid, [uids.chair, uids.member]);
+    await main.shot('10_sheet_review');
+    const rowsOk = info.rows.every(t => /Verified 0\.00 \+ adding 5,000\.00 = 5,000\.00 of due 5,000\.00, pending approval in Payments\./.test(t))
+      && info.rows.filter(t => t.startsWith(CHAIR_NAME)).length === 3 && info.rows.some(t => t.includes('January ' + CYCLE_YEAR));
+    return { ok: /payment method/i.test(noMethod) && /nothing is saved/.test(info.h) && /6 change\(s\): 6 accepted, 0 refused/.test(info.tot) && /30,000\.00/.test(info.tot) && rowsOk && info.confirm && info.methodLocked && after === before,
+      detail: `noMethod="${noMethod}"; totals="${info.tot}"; first="${info.rows[0]}"; pendingBefore=${before} after=${after}` };
+  });
+
+  await step('sheet', 'Confirm (double-clicked) -> one save call, 6 pending rows in the DB, results stay, grid reloads', async () => {
+    const calls0 = await saveCalls(main, 'sheet\\.saveContributions');
+    const r = await main.js(`(()=>{const b=document.querySelector('#gsReview .gs-confirm');if(!b)return 'MISSING';b.click();b.click();b.dispatchEvent(new MouseEvent('dblclick',{bubbles:true}));return 'ok';})()`);
+    await main.waitFor(`/^Saved$/.test((document.querySelector('#gsReview h3')||{}).textContent||'')`, 30000, 'Saved heading');
+    await main.waitFor(`/reloaded/.test(document.querySelector('#gsReview .gs-review-msg').textContent)`, 20000, 'grid reloaded');
+    const calls1 = await saveCalls(main, 'sheet\\.saveContributions');
+    const after = await pendingMonthly(main, ctx.gid, [uids.chair, uids.member]);
+    const info = await main.js(`({rows:[...document.querySelectorAll('#gsReview .gs-review-list li')].filter(li=>/Saved\\./.test(li.textContent)).length, msg:document.querySelector('#gsReview .gs-review-msg').textContent, confirmLeft:!!document.querySelector('#gsReview .gs-confirm')})`);
+    const jt = await cellText(main, CP, chairR, jan), n = await unsavedText(main, CP);
+    await main.shot('10_sheet_saved');
+    return { ok: r === 'ok' && calls1 - calls0 === 1 && after - before === 6 && info.rows === 6 && !info.confirmLeft && /^Pending 5,000\.00/.test(jt) && n === 'No unsaved changes',
+      detail: `saveCalls=+${calls1 - calls0}; pending ${before}->${after}; savedRows=${info.rows}; msg="${info.msg}"; chairJan="${jt}"; count="${n}"` };
+  });
+
+  await step('sheet', 'after the save, clicking again records nothing more (still 6)', async () => {
+    const r = await main.click('#gsReview .gs-confirm');
+    await ctx.sleep(1500);
+    const after = await pendingMonthly(main, ctx.gid, [uids.chair, uids.member]);
+    return { ok: r === 'MISSING' && after - before === 6, detail: `confirm=${r}; pending ${before}->${after}` };
+  });
+
+  await step('sheet', 'contributions tab at 375px: no page sideways scroll, grid scrolls in its box', async () => {
+    await main.emulate(375, 812, true);
+    await openSheet(main, CYCLE_YEAR);
+    const info = await narrowCheck(main, CP);
+    await main.shot('10_sheet_375');
+    await main.emulate(1280, 900, false);
+    return { ok: info.scrollWidth <= 375 && info.gridScrolls && info.gridRight <= 376, detail: JSON.stringify(info) };
+  });
+}
+
+async function membersFlow(ctx) {
+  const { step, main } = ctx;
+  ctx.setPhase('sheet-members');
+  const phone = '0881' + String(Math.floor(Math.random() * 1e6)).padStart(6, '0');
+  let r = -1, c = -1;
+
+  await step('members', 'Members tab: edit one phone -> Review -> Confirm -> saved', async () => {
+    await main.nav(SHEET_PAGE);
+    await main.waitFor(`!!document.querySelector('${CP} .bnsg-table')`, 30000, 'page');
+    await main.click('#gsTabMembers');
+    await main.waitFor(`!!document.querySelector('${MP} .bnsg-table tbody td.bnsg-cell')`, 20000, 'members grid');
+    r = await rowIndex(main, MP, MEMBER_NAME); c = await colIndex(main, MP, 'phone');
+    const helps = await main.js(`document.querySelectorAll('${MP} thead .bnsg-help').length`);
+    const t = await editingOn(main, MP);
+    await main.click(`${MP} td.bnsg-cell[data-r="${r}"][data-c="0"]`);
+    for (let i = 0; i < c; i++) await press(ctx, main, 'ArrowRight');
+    const ed = await typeCell(ctx, main, phone);
+    // F2-free full replace: the first key replaced the old text, so the editor holds exactly the new phone
+    await press(ctx, main, 'Enter');
+    await main.click('#gsMembersReviewBtn');
+    await main.waitFor(`document.querySelectorAll('#gsMembersReview .gs-review-list li').length===1`, 20000, 'members review row');
+    const rv = await main.text('#gsMembersReview .gs-review-list li');
+    await main.click('#gsMembersReview .gs-confirm');
+    await main.waitFor(`/^Saved$/.test((document.querySelector('#gsMembersReview h3')||{}).textContent||'')`, 20000, 'members Saved');
+    const res = await main.text('#gsMembersReview .gs-review-list li');
+    await main.shot('10_members_saved');
+    return { ok: t === 'ok' && r >= 0 && c > 0 && helps === 6 && ed === phone && rv.includes(`becomes "${phone}"`) && /Saved\./.test(res),
+      detail: `row=${r} col=${c} helps=${helps}; editor=${ed}; review="${rv}"; result="${res}"` };
+  });
+
+  await step('members', 'the new phone is shown after a reload', async () => {
+    await main.nav(SHEET_PAGE);
+    await main.waitFor(`!!document.querySelector('${CP} .bnsg-table')`, 30000, 'page');
+    await main.click('#gsTabMembers');
+    await main.waitFor(`!!document.querySelector('${MP} .bnsg-table tbody td.bnsg-cell')`, 20000, 'members grid');
+    const rr = await rowIndex(main, MP, MEMBER_NAME), cc = await colIndex(main, MP, 'phone');
+    const shown = await cellText(main, MP, rr, cc);
+    return { ok: shown === phone, detail: `shown="${shown}" expected="${phone}"` };
+  });
+
+  await step('members', 'members tab at 375px: no page sideways scroll, grid scrolls in its box', async () => {
+    await main.emulate(375, 812, true);
+    await main.nav(SHEET_PAGE);
+    await main.waitFor(`!!document.querySelector('${CP} .bnsg-table')`, 30000, 'page');
+    await main.click('#gsTabMembers');
+    await main.waitFor(`!!document.querySelector('${MP} .bnsg-table tbody td.bnsg-cell')`, 20000, 'members grid');
+    const info = await narrowCheck(main, MP);
+    await main.shot('10_members_375');
+    await main.emulate(1280, 900, false);
+    return { ok: info.scrollWidth <= 375 && info.gridScrolls && info.gridRight <= 376, detail: JSON.stringify(info) };
+  });
+}
+
 export async function runSheetFlows(ctx) {
   await downloadsFlow(ctx);
 
   // ======== TASK 10 appends its flows here: ========
-  // await sheetFlow(ctx);    // flow "sheet"   (contribution sheet grid)
-  // await membersFlow(ctx);  // flow "members" (members screen)
+  await sheetFlow(ctx);    // flow "sheet"   (contribution sheet grid)
+  await membersFlow(ctx);  // flow "members" (members screen)
   // =================================================
 }

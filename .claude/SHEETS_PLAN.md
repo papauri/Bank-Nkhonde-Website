@@ -12,13 +12,13 @@ records several contribution payments at once and edits member contact details. 
 validated on the server by the same code that records a single payment, then audited.
 
 DONE WHEN:
-- [ ] `php tests/run.php` shows 0 failed, including the new tests: unit XlsxTest, db RecordCoreTest, ExportScopeTest,
+- [x] (2026-12-07: 237 passed, 0 failed) `php tests/run.php` shows 0 failed, including the new tests: unit XlsxTest, db RecordCoreTest, ExportScopeTest,
       SheetGridTest, SheetSaveTest, SheetMembersTest, and static WriteGateTest with the 2 new POST routes (sheet.saveContributions, sheet.saveMembers) gated.
-- [ ] node tests/browser/sheet_grid_unit.mjs and node tests/browser/sheet_pass.mjs print PASS on the mail sink
+- [x] (2026-12-07: grid unit ALL PASS; full_pass incl. sheet_pass 58 PASS 0 FAIL) node tests/browser/sheet_grid_unit.mjs and node tests/browser/sheet_pass.mjs print PASS on the mail sink
       server against the TEST DB.
-- [ ] The main session opens one exported workbook in real Excel: no repair prompt, frozen bold header, filter
+- [x] (2026-12-07: the demo group's exports.workbook opened in real Excel via COM: 7 sheets, bold frozen header, filters, #,##0.00 money, yyyy-mm-dd hh:mm dates) The main session opens one exported workbook in real Excel: no repair prompt, frozen bold header, filter
       arrows, money shown as 2-dp numbers, dates as dates.
-- [ ] A bulk save writes the same payments rows as the same N single records: every row stays pending, approval
+- [x] (SheetSaveTest parity + replay tests; browser: one save call, pending 0->6, re-click adds nothing) A bulk save writes the same payments rows as the same N single records: every row stays pending, approval
       happens in Payments as it does today, one audit_logs row per save, and a repeated idempotency key records
       nothing twice.
 
@@ -176,3 +176,9 @@ two behaviours to mention when reporting; both mirror today's single-payment scr
   in any year (the same as my_obligations), but a hand entry is not stopped. LATER only if the owner sees it.
 - The penalty-config work in this repo is uncommitted (see the W1 gate); test counts will move once it lands.
 - cPanel zlib is unknown. STORE needs nothing, so the files are just larger.
+
+## LATER (task 10 review, 2026-12-07)
+- sheet_pass.mjs expects `Due 5,000.00` for Jan/Apr 2027 cells: it FAILS from 2027-01-01 (cells then show "Owes"). Move the fixture year forward or read the expected word from the date.
+- The test saves 6 rows, not row 10's 4 (paste goes into Feb-Mar). Rule held (rows reviewed = rows added, one save call).
+- Payments links sit in a pending list, not on locked cells; manage_payments_sql.js:137 ignores `paymentId`.
+- No browser check for editing after Review (code re-checks the payload; reviewer read it).

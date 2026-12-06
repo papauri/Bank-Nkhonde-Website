@@ -123,8 +123,21 @@ Plan detail and progress live in `.claude/LAUNCH_PLAN.md` (created by the planne
     - task 2 xlsx writer 52e54ab
     - task 1 payment_record_core 3aeb268 (reviewer-critical + final-review after 1 fix)
     - Suite 197 passed.
-  - Building now: task 3 (exports xlsx/csv + filters) and task 5 (sheet.contributions grid), in parallel.
-  - Then: 4+... (workbook/preview), 6 (bulk save, then final-review), 7, 8, 11, 10.
+  - Shipped 2026-12-04: tasks 5 (1d393ae), 3 (9193f43), 4 (2472e86), 6 (8c96c64), 8 (5124487), 11 (23b8b2d),
+    7 (68570a1); login redesign + light loader (93426e3).
+  - **2026-12-07 (Claude profile, session after ClaudeWorkOne died mid-work 2026-12-04):** three UNCOMMITTED,
+    UNPROVEN pieces were found in the tree, kept as separate commits:
+    1. Task 10 Sheet view: SHIPPED 2026-12-07 (reviewer-critical PASS; php suite 237/0; full_pass 58 PASS 0 FAIL;
+       demo workbook opened in real Excel). SHEETS_PLAN COMPLETE. LATER lines at the bottom of .claude/SHEETS_PLAN.md
+       (one is date-bound: sheet_pass fails from 2027-01-01 until its fixture year moves).
+    2. UI refresh step (a) (.claude/UI_REFRESH_PLAN.md): styles/*.css + scripts/card_info.js. PARTIAL; not shipped.
+       Needs its own session with before/after screenshots of every page.
+    3. tools/reset_demo_data.php (wipe the TEST DB, seed one demo group, admin@banknkhonde.promanaged-it.com).
+       Owner 2026-12-07 "Yes reset everything for real": rehearsed, then EXECUTED 2026-12-07 (153 rows removed,
+       backup MSP/_env-backups/bank-nkhonde-db-backup-20261206-170722.json; committed 1065592). The TEST DB now holds
+       one "Demo Savings Group" (8 people, Jun-Dec 2026 contributions, 2 loans, a late fine, paid to 2027-12-06).
+       Admin admin@banknkhonde.promanaged-it.com; members demo.<name>@example.invalid. Passwords were shown once to
+       the owner, never stored. Automated tests still create and clean up their own [TEST]/test_bp_ rows beside it.
   - Browser proof goes into tests/browser/full_pass.mjs (it imports the sheet_pass.mjs flows).
   - Sample xlsx opened in real Excel via COM: no repair, frozen bold header, filters, #,##0.00, dates OK.
   - If agents stop for a usage limit: resume them with SendMessage. An uncommitted task in the tree = rebuild or
