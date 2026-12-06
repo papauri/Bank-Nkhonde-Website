@@ -16,6 +16,8 @@ import { runSheetFlows } from './sheet_pass.mjs';
 
 const PROJECT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const PROJECT_ABS = PROJECT.replace(/\\/g, '/');
+// The test group's cycle starts on 1 January of NEXT year, so January-April are never past due on the run day.
+export const CYCLE_START = `${new Date().getFullYear() + 1}-01-01`;
 const SINK = `${PROJECT_ABS}/tests/browser/mail_sink.php`;
 const OUTBOX = join(PROJECT, 'tests', 'out', 'outbox');
 const here = join(tmpdir(), 'bn-full-pass');
@@ -215,7 +217,7 @@ try {
   await sleep(800);
   await main.setVal('password', PW); await main.setVal('confirmPassword', PW);
   await main.click('#nextBtn'); await sleep(500);
-  await main.setVal('groupName', GROUP); await main.setVal('cycleStartDate', '2027-01-01');
+  await main.setVal('groupName', GROUP); await main.setVal('cycleStartDate', CYCLE_START);
   await main.click('#nextBtn'); await sleep(500);
   await main.click('#presetCards .preset-card[data-preset="money_masters"]'); await sleep(700);
   await main.shot('1_preset');
@@ -459,7 +461,7 @@ try {
     await anon.setVal('password', PW); await anon.setVal('confirmPassword', PW);
     for (let n = 1; n <= 4; n++) {
       await anon.click('#nextBtn'); await sleep(400);
-      if (n === 1) { await anon.setVal('groupName', 'x'); await anon.setVal('cycleStartDate', '2027-01-01'); }
+      if (n === 1) { await anon.setVal('groupName', 'x'); await anon.setVal('cycleStartDate', CYCLE_START); }
       if (n === 2) await anon.click('#presetCards .preset-card[data-preset="money_masters"]');
     }
     const b = await anon.scrollW();

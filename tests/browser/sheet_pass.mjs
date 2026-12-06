@@ -171,7 +171,7 @@ async function downloadsFlow(ctx) {
 // real keyboard handlers run; a paste is a real ClipboardEvent on the focused cell.
 // ---------------------------------------------------------------------------------------------------------------
 const SHEET_PAGE = '/pages/group_sheet.html';
-const CYCLE_YEAR = '2027';            // full_pass makes the group with cycleStartDate 2027-01-01 (Money Masters: to 12-10)
+const CYCLE_YEAR = String(new Date().getFullYear() + 1); // full_pass makes the group with cycleStartDate = 1 January next year (CYCLE_START)
 const MONTHLY_DUE = '5000.00';        // set by the fixture below (the preset has no monthly contribution)
 const CHAIR_NAME = 'Test Browser Chair', MEMBER_NAME = 'Test Browser Member';
 const CP = '#gsPanelContrib', MP = '#gsPanelMembers';
@@ -326,6 +326,22 @@ async function sheetFlow(ctx) {
       detail: `noMethod="${noMethod}"; totals="${info.tot}"; first="${info.rows[0]}"; pendingBefore=${before} after=${after}` };
   });
 
+  await step('sheet', 'an edit after Review makes it stale (Confirm off, nothing saved); Cancel + Review again restores it', async () => {
+    const apr = jan + 3;
+    await main.click(`${CP} td.bnsg-cell[data-r="${chairR}"][data-c="${apr}"]`);
+    await typeCell(ctx, main, '1000');
+    await press(ctx, main, 'Enter');
+    const stale = await main.js(`({confirmOff:!!document.querySelector('#gsReview .gs-confirm:disabled'), msg:document.querySelector('#gsReview .gs-review-msg').textContent})`);
+    await press(ctx, main, 'z', 2);                    // Ctrl+Z: back to the 6 reviewed changes
+    const n = await unsavedText(main, CP);
+    const stillOff = await main.js(`!!document.querySelector('#gsReview .gs-confirm:disabled')`);
+    const mid = await pendingMonthly(main, ctx.gid, [uids.chair, uids.member]);
+    await main.click('#gsReview .gs-review-close');   // Cancel
+    await main.click('#gsReviewBtn');                 // Review again
+    await main.waitFor(`document.querySelectorAll('#gsReview .gs-review-list li').length===6 && !!document.querySelector('#gsReview .gs-confirm:not(:disabled)')`, 20000, 'fresh review');
+    return { ok: stale.confirmOff && /changed after this review/.test(stale.msg) && n === '6 unsaved changes' && stillOff && mid === before,
+      detail: `stale=${JSON.stringify(stale)}; afterUndo="${n}"; stillOff=${stillOff}; pending ${before}->${mid}` };
+  });
   await step('sheet', 'Confirm (double-clicked) -> one save call, 6 pending rows in the DB, results stay, grid reloads', async () => {
     const calls0 = await saveCalls(main, 'sheet\\.saveContributions');
     const r = await main.js(`(()=>{const b=document.querySelector('#gsReview .gs-confirm');if(!b)return 'MISSING';b.click();b.click();b.dispatchEvent(new MouseEvent('dblclick',{bubbles:true}));return 'ok';})()`);
@@ -354,6 +370,18 @@ async function sheetFlow(ctx) {
     await main.shot('10_sheet_375');
     await main.emulate(1280, 900, false);
     return { ok: info.scrollWidth <= 375 && info.gridScrolls && info.gridRight <= 376, detail: JSON.stringify(info) };
+  });
+
+  await step('sheet', 'a pending-list link opens Payments on that exact payment (row marked)', async () => {
+    await openSheet(main, CYCLE_YEAR);
+    const href = await main.js(`(()=>{const a=document.querySelector('#gsPendingList a');return a?a.getAttribute('href'):null})()`);
+    if (!href) return { ok: false, detail: 'no pending link' };
+    const want = new URLSearchParams(href.split('?')[1] || '').get('paymentId');
+    await main.nav('/pages/' + href);
+    await main.waitFor(`!!document.querySelector('#pendingPaymentsList tr.row-focus')`, 30000, 'focused payment row');
+    const got = await main.js(`(()=>{const r=document.querySelector('#pendingPaymentsList tr.row-focus');return {id:r.dataset.paymentId, marked:document.querySelectorAll('#pendingPaymentsList tr.row-focus').length, active:document.activeElement===r}})()`);
+    await main.shot('10_payments_deeplink');
+    return { ok: got.id === want && got.marked === 1 && got.active, detail: `want=${want}; ${JSON.stringify(got)}` };
   });
 }
 
@@ -407,6 +435,18 @@ async function membersFlow(ctx) {
     await main.shot('10_members_375');
     await main.emulate(1280, 900, false);
     return { ok: info.scrollWidth <= 375 && info.gridScrolls && info.gridRight <= 376, detail: JSON.stringify(info) };
+  });
+
+  await step('sheet', 'a pending-list link opens Payments on that exact payment (row marked)', async () => {
+    await openSheet(main, CYCLE_YEAR);
+    const href = await main.js(`(()=>{const a=document.querySelector('#gsPendingList a');return a?a.getAttribute('href'):null})()`);
+    if (!href) return { ok: false, detail: 'no pending link' };
+    const want = new URLSearchParams(href.split('?')[1] || '').get('paymentId');
+    await main.nav('/pages/' + href);
+    await main.waitFor(`!!document.querySelector('#pendingPaymentsList tr.row-focus')`, 30000, 'focused payment row');
+    const got = await main.js(`(()=>{const r=document.querySelector('#pendingPaymentsList tr.row-focus');return {id:r.dataset.paymentId, marked:document.querySelectorAll('#pendingPaymentsList tr.row-focus').length, active:document.activeElement===r}})()`);
+    await main.shot('10_payments_deeplink');
+    return { ok: got.id === want && got.marked === 1 && got.active, detail: `want=${want}; ${JSON.stringify(got)}` };
   });
 }
 

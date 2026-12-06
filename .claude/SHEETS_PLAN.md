@@ -178,7 +178,7 @@ two behaviours to mention when reporting; both mirror today's single-payment scr
 - cPanel zlib is unknown. STORE needs nothing, so the files are just larger.
 
 ## LATER (task 10 review, 2026-12-07)
-- sheet_pass.mjs expects `Due 5,000.00` for Jan/Apr 2027 cells: it FAILS from 2027-01-01 (cells then show "Owes"). Move the fixture year forward or read the expected word from the date.
-- The test saves 6 rows, not row 10's 4 (paste goes into Feb-Mar). Rule held (rows reviewed = rows added, one save call).
-- Payments links sit in a pending list, not on locked cells; manage_payments_sql.js:137 ignores `paymentId`.
-- No browser check for editing after Review (code re-checks the payload; reviewer read it).
+- DONE 2026-12-07: the browser test group now starts 1 January NEXT year (full_pass CYCLE_START, sheet_pass CYCLE_YEAR), so the run date never makes January past due.
+- Accepted 2026-12-07: the test saves 6 rows, not row 10's 4 (2 typed + a 2x2 paste into Feb-Mar). Same rule proven: rows reviewed = rows added, one save call.
+- DONE 2026-12-07: manage_payments honours ?paymentId= (row marked + focused) and a ?groupId= for another group now reloads that group's rows; browser step proves it. (Links stay in the pending list under the grid.)
+- DONE 2026-12-07: browser step: an edit after Review turns Confirm off with a message and saves nothing; Cancel + Review again restores it.

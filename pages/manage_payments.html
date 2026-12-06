@@ -602,6 +602,14 @@
       font-weight: 700;
       color: var(--bn-success-dark);
     }
+    /* The payment a deep link (?paymentId=) points at, e.g. from the Sheet view. */
+    #pendingPaymentsList tr.row-focus > td {
+      background: var(--bn-warning-light);
+    }
+    #pendingPaymentsList tr.row-focus:focus {
+      outline: 2px solid var(--bn-accent);
+      outline-offset: -2px;
+    }
   </style>
 </head>
 <body data-nav-variant="admin" data-nav-active-page="payments" data-nav-page-title="Manage Payments">

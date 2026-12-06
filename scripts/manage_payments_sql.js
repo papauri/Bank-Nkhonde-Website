@@ -122,7 +122,7 @@ export async function init() {
   // Deep-link support: the admin dashboard's due-payment "Pay" buttons land
   // here with ?groupId=...&memberId=...&tab=record&paymentType=...&month=...
   // so the record modal opens pre-selected for the exact obligation.
-  applyUrlDeepLink();
+  await applyUrlDeepLink();
 }
 if (!window.__bnSpa) {
   document.addEventListener("DOMContentLoaded", () => { init(); });
@@ -134,7 +134,7 @@ if (!window.__bnSpa) {
  * record modal opens pre-selected for the exact obligation. Runs after
  * loadAdminGroups() so the group selector and member list are populated.
  */
-function applyUrlDeepLink() {
+async function applyUrlDeepLink() {
   const params = new URLSearchParams(window.location.search);
   const groupId = params.get("groupId");
   const memberId = params.get("memberId");
@@ -157,11 +157,15 @@ function applyUrlDeepLink() {
     const group = adminGroups.find((g) => (g.groupId || g.id) === groupId);
     if (!group) return;
 
-    // Switch the group selector to the deep-linked group.
+    // Switch the group selector to the deep-linked group, and load THAT group's
+    // data when it is not the one already on screen (the selector alone did not
+    // reload, so a link for an admin's second group showed the first group's rows).
+    const switching = selectedGroupId !== groupId;
     selectedGroupId = groupId;
     sessionStorage.setItem("selectedGroupId", groupId);
     const selector = groupSelector();
     if (selector) selector.value = groupId;
+    if (switching) await loadGroupData();
   }
 
   /* `tab` was READ HERE AND NEVER USED — the variable was assigned and then
@@ -170,6 +174,11 @@ function applyUrlDeepLink() {
   if (tab && document.querySelector(`.payment-tab[data-tab="${CSS.escape(tab)}"]`)) {
     activateTab(tab);
   }
+
+  // ?paymentId=... (from the Sheet view's pending list): scroll to that row and
+  // mark it, so the admin lands on the exact payment to approve or reject.
+  const paymentId = params.get("paymentId");
+  if (paymentId) focusPaymentRow(paymentId);
 
   if (!memberId) return;
 
@@ -1756,8 +1765,19 @@ const PAYMENT_TYPE_LABELS = {
  * "Details" cell that stays empty (and hides itself, per the existing
  * `td[data-label=""]` / `td:empty` mobile rule) when none apply.
  */
+function focusPaymentRow(paymentId) {
+  const rows = pendingPaymentsList()?.querySelectorAll("tr[data-payment-id]") || [];
+  const row = Array.from(rows).find((r) => r.dataset.paymentId === paymentId);
+  if (!row) return;
+  row.classList.add("row-focus");
+  row.setAttribute("tabindex", "-1");
+  row.scrollIntoView({behavior: "smooth", block: "center"});
+  row.focus({preventScroll: true});
+}
+
 function createPaymentRow(payment, showActions = true) {
   const row = el("tr");
+  if (payment.paymentId != null) row.dataset.paymentId = String(payment.paymentId);
 
   const memberCell = el("td");
   memberCell.dataset.label = "Member";
