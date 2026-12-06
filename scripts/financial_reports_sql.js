@@ -48,6 +48,7 @@
 
 import {apiGet, requireSession, listMyGroups, ApiError, redirectToLogin, downloadExport} from "./api.js";
 import { formatCurrency } from "./utils_financial.js";
+import { owedMonths } from "./obligation_months.js";
 import { mountAccountingDownload } from "./accounting_download.js";
 import { attachCardInfo, infoContent } from "./card_info.js";
 
@@ -327,12 +328,10 @@ function liveArrearsFor(uid) {
   const obligations = obligationsByUid.get(uid);
   if (!obligations) return 0;
   let total = numberOf(obligations.seedMoney?.arrears) + numberOf(obligations.serviceFee?.arrears);
-  const months = obligations.monthlyContributions?.months;
-  if (Array.isArray(months)) {
-    months.forEach((m) => {
-      total += numberOf(m.arrears);
-    });
-  }
+  // Owed months only — a month outside the cycle (or not begun) owes nothing.
+  owedMonths(obligations).forEach((m) => {
+    total += numberOf(m.arrears);
+  });
   return total;
 }
 

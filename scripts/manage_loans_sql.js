@@ -1125,10 +1125,15 @@ function renderAccountantSummary() {
          omits what the lending actually EARNED is not a summary. It is the
          server's own total, and it is the group's real income from lending
          (principal coming back is just the group's own money returning). */
-      acctTotalTile("Interest earned · all time", formatCurrency(loansSummaryData?.totalInterest ?? "0.00"), "pos", {
+      /* CHARGED, not received: loans.list sums each loan's scheduled
+         totalInterest, repaid or not. The dashboard's "Interest received" is
+         the interest part of approved repayments only; the gap between the
+         two is interest still to be repaid. */
+      acctTotalTile("Interest charged · all time", formatCurrency(loansSummaryData?.totalInterest ?? "0.00"), "pos", {
         onClick: jump("active"),
-        info: "Interest charged across this group's loans — the group's actual earnings from "
-          + "lending. Principal repaid is not earnings; it is the group's own money coming back.",
+        info: "Interest set on every loan this group has issued, all time, whether or not it has been "
+          + "repaid yet. Interest members have actually paid is shown on the dashboard as Interest received. "
+          + "Principal repaid is not earnings; it is the group's own money coming back.",
         rows: () => {
           const s = loansSummaryData;
           if (!s) return undefined;

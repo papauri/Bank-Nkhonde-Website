@@ -84,6 +84,8 @@ let loans = [];
  * client-side sum's filter scope genuinely matches it. */
 let loansSummary = null;
 let cycleEquity = null;
+/** payments.compliance toDate block (cycle-to-date expected vs collected), or null. */
+let complianceToDate = null;
 /** Sum of live arrears across all members, current year — no client math beyond +=. */
 let liveArrearsTotal = 0;
 /** uid -> that member's own OVERDUE arrears, captured in the same pass as the total. */
@@ -210,7 +212,7 @@ async function loadAnalytics() {
   showSpinner(true);
   try {
     await loadMembers();
-    await Promise.all([loadPayments(), loadLoans(), loadCycleEquity(), loadLiveArrears()]);
+    await Promise.all([loadPayments(), loadLoans(), loadCycleEquity(), loadLiveArrears(), loadCompliance()]);
 
     renderMonthlyTrendChart();
     renderMemberParticipation();
@@ -263,6 +265,17 @@ async function loadLoans() {
     loans = [];
     loansSummary = null;
     handleApiError(error, "Failed to load loans");
+  }
+}
+
+/** Cycle-to-date collection figures (the Collection rate card), server-computed. */
+async function loadCompliance() {
+  try {
+    const data = await apiGet("payments.compliance", {groupId: currentGroupId});
+    complianceToDate = data && data.toDate ? data.toDate : null;
+  } catch (error) {
+    complianceToDate = null;
+    console.error("Failed to load collection figures", error);
   }
 }
 
@@ -1037,14 +1050,15 @@ function renderGroupHealth(summary) {
   const penaltiesCharged = numberOf(summary.penaltiesCharged);
   const penaltiesCollected = numberOf(summary.penaltiesCollected);
   const memberCount = members.filter((m) => String(m.status) !== "inactive").length;
-  const monthsCounted = Math.max(1, new Date().getMonth() + 1);
 
-  // Collection rate: % of expected contributions that have actually been collected
-  // (seed + monthly dues × months × members). Estimated expected = actual + outstanding.
-  const totalExpectedMinor = contributed * 100 + numberOf(summary.outstandingLoanPrincipal) * 100; // approximation
-  const collectionRate = memberCount > 0 && contributed > 0
-    ? Math.min(100, Math.round((contributed / (contributed + numberOf(summary.outstandingLoanPrincipal || "0"))) * 100))
-    : 0;
+  /* Collection rate: the server's payments.compliance toDate.percentCollected —
+     verified seed money, service fee and contributions for every cycle month
+     begun so far, as a share of what members were due by today. It used to be
+     contributed / (contributed + outstanding loan principal), which is not a
+     collection rate at all: a loan repayment moved it. null = not loaded. */
+  const collectionRate = complianceToDate && complianceToDate.percentCollected != null
+    ? Number(complianceToDate.percentCollected)
+    : null;
 
   // Members paying: count members with at least one settled payment
   const payingUids = new Set();
@@ -1067,7 +1081,7 @@ function renderGroupHealth(summary) {
     ? Math.round((penaltiesCollected / penaltiesCharged) * 100)
     : 0;
 
-  setText(document.getElementById("healthCollectionRate"), `${collectionRate}%`);
+  setText(document.getElementById("healthCollectionRate"), collectionRate === null ? "—" : `${collectionRate}%`);
   setText(document.getElementById("healthMembersPaying"), `${membersPaying}/${memberCount}`);
   setText(document.getElementById("healthAvgContribution"), formatCurrency(avgContribution));
   setText(document.getElementById("healthLoanUtilisation"), `${loanUtilisation}%`);
@@ -1076,7 +1090,10 @@ function renderGroupHealth(summary) {
 
   // Color-code: green for healthy, red for concerning
   const rateEl = document.getElementById("healthCollectionRate");
-  if (rateEl) rateEl.className = collectionRate >= 80 ? "health-card-value pos" : collectionRate >= 50 ? "health-card-value warn" : "health-card-value neg";
+  if (rateEl) {
+    rateEl.className = collectionRate === null ? "health-card-value"
+      : collectionRate >= 80 ? "health-card-value pos" : collectionRate >= 50 ? "health-card-value warn" : "health-card-value neg";
+  }
 
   const loanEl = document.getElementById("healthLoanUtilisation");
   if (loanEl) loanEl.className = loanUtilisation <= 100 ? "health-card-value pos" : "health-card-value neg";
@@ -1288,7 +1305,7 @@ function attachCardPopover(cardEl, infoText, ariaLabel, cardTitle, rowsProvider)
  */
 // "?" helpers for the Group health cards: what each percentage divides by what (from renderGroupHealth).
 const HEALTH_HELP = [
-  ["healthCollectionRate", "Collection rate", "Contributions received as a share of contributions plus the loan principal members still owe. It is an estimate from group totals, not a comparison with what the rules expected. All time."],
+  ["healthCollectionRate", "Collection rate", "Money members have paid (approved only) as a share of what the group's rules asked of them so far this cycle: seed money, the service fee if required, and the monthly contribution for every cycle month that has begun, for every member. Worked out by the server, this year's cycle to date."],
   ["healthMembersPaying", "Members paying", "Members with at least one approved or completed payment, out of all members in the group."],
   ["healthAvgContribution", "Average contribution", "Total contributed divided by the number of members. All time."],
   ["healthLoanUtilisation", "Loan utilisation", "Loans paid out as a percentage of contributions collected. All time."],

@@ -77,6 +77,7 @@ import {
   downloadExport,
 } from "./api.js";
 import { formatCurrency, formatCurrencyFromMinor } from "./utils_financial.js";
+import { isOutOfCycleMonth } from "./obligation_months.js";
 import { attachCardInfo, infoContent, pageStatInfo } from "./card_info.js";
 import { emptyState, skeletonRows, renderQuickAmounts } from "./ui.js";
 
@@ -2084,9 +2085,13 @@ function populateMonthSelect() {
       // record_payment refuses a second claim while one is un-adjudicated.
       option.textContent = `${m.month} — awaiting approval`;
       option.disabled = true;
+    } else if (isOutOfCycleMonth(m)) {
+      // Outside the group's cycle: never owed, so not a month to collect for.
+      option.textContent = `${m.month} — not in cycle`;
+      option.disabled = true;
     } else if (m.counts === false) {
-      // Outside the group's cycle, or a month that has not begun: payable in
-      // advance, but nothing is owed for it yet.
+      // A later cycle month that has not begun: payable in advance, but
+      // nothing is owed for it yet.
       option.textContent = `${m.month} — not yet due (advance)`;
     } else {
       option.textContent = `${m.month} — ${outstanding} outstanding`
@@ -2367,6 +2372,15 @@ async function updatePaymentOwedInfo() {
   if (!row || row.configured === false || monthlyNotConfigured) {
     const note = el("p", "text-muted");
     note.textContent = `No ${notConfiguredLabel} due.`;
+    container.appendChild(note);
+    appendTotalsLine(container, obligations);
+    return;
+  }
+
+  // Outside the group's cycle: never owed, so no "Outstanding" figure.
+  if (paymentType === "monthly_contribution" && isOutOfCycleMonth(row)) {
+    const note = el("p", "text-muted");
+    note.textContent = `Not in cycle: ${month} is outside this group's cycle, so nothing is owed for it.`;
     container.appendChild(note);
     appendTotalsLine(container, obligations);
     return;

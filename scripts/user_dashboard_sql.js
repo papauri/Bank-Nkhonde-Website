@@ -30,6 +30,7 @@ import { requireSession, apiGet, apiPost, logout, ApiError, redirectToLogin, lis
 import { attachCardInfo, infoContent } from "./card_info.js";
 import { renderQuickAmounts } from "./ui.js";
 import { formatCurrency } from "./utils_financial.js";
+import { owedMonths, cycleMonths, isCycleMonth, isOutOfCycleMonth } from "./obligation_months.js";
 
 // Admin-equivalent roles: decide the admin toggle and the admin-switch button.
 const ADMIN_ROLES = ["admin", "senior_admin", "treasurer"];
@@ -536,6 +537,47 @@ let fetchFailureWarned = false;
 
 /** Last loans.eligibility payload, for the Borrowing Power drill-down. */
 let lastEligibility = null;
+/** Whether the last loans.eligibility call failed (badge says so, never guesses). */
+let eligibilityCheckFailed = false;
+
+/**
+ * The My standing badge and its "Why" line, from loans.eligibility — the same
+ * answer the Borrowing power card shows and request_loan enforces. Called by
+ * renderMyStanding() (which may run first) and again when the answer arrives.
+ */
+function renderStandingEligibility() {
+  const badge = document.getElementById("myStandingBadge");
+  const body = document.getElementById("myStandingBody");
+  const old = document.getElementById("myStandingWhy");
+  if (old) old.remove();
+
+  const data = lastEligibility;
+  if (!data) {
+    if (badge) {
+      badge.textContent = eligibilityCheckFailed ? "Not checked" : "Checking...";
+      badge.className = "badge";
+    }
+    return;
+  }
+
+  const eligible = data.eligible === true;
+  if (badge) {
+    badge.textContent = eligible ? "Can borrow" : "Cannot borrow";
+    badge.className = "badge " + (eligible ? "badge-success" : "badge-danger");
+  }
+
+  // Say WHY, in the gate's own words. "Cannot borrow" with no reason leaves a
+  // member no way to know what to fix.
+  const reasons = Array.isArray(data.reasons) ? data.reasons : [];
+  if (!eligible && reasons.length && body) {
+    const why = document.createElement("p");
+    why.id = "myStandingWhy";
+    why.style.cssText =
+      "margin: 0 0 var(--bn-space-3); color: var(--bn-gray); font-size: var(--bn-text-sm);";
+    why.textContent = `Why: ${reasons.join(" · ")}`;
+    body.prepend(why);
+  }
+}
 
 /** Which hero card's drill-down is currently open, or null. */
 let openDrilldown = null;
@@ -1059,8 +1101,9 @@ function renderWhatIOwe(ob, summary) {
     });
   }
 
-  // Monthly contributions, in calendar order.
-  for (const m of monthsOf(ob)) {
+  // Monthly contributions, in calendar order. Owed months only: a month the
+  // cycle never raised (or has not begun) owes nothing, whatever its arrears.
+  for (const m of owedMonths(ob)) {
     if (toMinor(m.arrears) <= 0) continue;
     rows.push({
       type: "monthly_contribution",
@@ -1158,7 +1201,6 @@ function renderWhatIOwe(ob, summary) {
 function renderMyStanding(ob, loans, loansSummary, obligationsSummary) {
   const card = document.getElementById("myStandingCard");
   const body = document.getElementById("myStandingBody");
-  const badge = document.getElementById("myStandingBadge");
   if (!card || !body) return;
 
   card.hidden = false;
@@ -1167,36 +1209,13 @@ function renderMyStanding(ob, loans, loansSummary, obligationsSummary) {
   const active = loans.filter((l) => isActiveLoan(l.status));
   const summary = obligationsSummary || {};
 
-  /* Eligibility badge.
-     Reads ob.standing.eligibleForLoan — the field the server actually sends.
-     It previously tested `summary.eligibleForLoan === 1`, and the obligations
-     summary carries NO such key (verified live: 'eligibleForLoan' in summary
-     === false), so the badge was pinned to "Not eligible" for everyone. It read
-     correctly only by coincidence whenever the member genuinely was ineligible;
-     a member who qualified was still told they did not. */
-  const standing = (ob && ob.standing) || {};
-  const eligible = standing.eligibleForLoan === true || standing.eligibleForLoan === 1;
-  if (badge) {
-    badge.textContent = eligible ? "Eligible" : "Not eligible";
-    badge.className = "badge " + (eligible ? "badge-success" : "badge-danger");
-  }
-
-  // Say WHY, from the server's own two standing flags. "Not eligible" with no
-  // reason leaves a member no way to know what to fix.
-  if (!eligible) {
-    const blockers = [];
-    if (standing.seedMoneyPaid === false) blockers.push("seed money not fully paid");
-    if (standing.monthlyContributionsCurrent === false) {
-      blockers.push("monthly contributions behind");
-    }
-    if (blockers.length) {
-      const why = document.createElement("p");
-      why.style.cssText =
-        "margin: 0 0 var(--bn-space-3); color: var(--bn-gray); font-size: var(--bn-text-sm);";
-      why.textContent = `Why: ${blockers.join(" · ")}.`;
-      body.appendChild(why);
-    }
-  }
+  /* Eligibility badge: the loans.eligibility answer (the same
+     loan_eligibility_check request_loan enforces), NOT ob.standing.eligibleForLoan.
+     That stored flag is strict seed-paid AND contributions-current, and no
+     server gate reads it, so it said "Not eligible" next to a Borrowing power
+     card the real gate had cleared. Filled in by renderStandingEligibility()
+     once renderBorrowingPower() has the answer. */
+  renderStandingEligibility();
 
   /* Overdue and not-yet-due are shown SEPARATELY, matching the arrears modal.
      A single "Arrears" line here meant the same word named a different figure
@@ -1535,7 +1554,9 @@ function renderNextMonthlyPayment(ob) {
   let nextFuture = null;  // first UNPAID obligation due in the future
   let hasOverdue = false; // whether ANY unpaid obligation has already passed
 
-  for (const m of monthsOf(ob)) {
+  // Cycle months only: past ones are owed (counts), later ones are the next
+  // payments. A month outside the cycle is neither.
+  for (const m of cycleMonths(ob)) {
     const owed = toMinor(m.arrears) > 0;
     const unsettled = ["unpaid", "pending", "rejected"].includes(
       String(m.approvalStatus),
@@ -1758,7 +1779,7 @@ function upcomingObligationItems(ob, windowDays) {
   if (ob.seedMoney && ob.seedMoney.configured) {
     consider("Seed Money", "Seed Money", ob.seedMoney);
   }
-  for (const m of monthsOf(ob)) consider("Monthly Contribution", m.month, m);
+  for (const m of cycleMonths(ob)) consider("Monthly Contribution", m.month, m);
   if (ob.serviceFee) consider("Service Fee", "Service Fee", ob.serviceFee);
 
   items.sort((a, b) => a.due - b.due);
@@ -2066,6 +2087,9 @@ async function renderBorrowingPower(groupId) {
   const popoverEl = document.getElementById("borrowingPowerPopover");
   if (!valueEl || !detailsEl) return;
 
+  // A previous group's answer must never stand in for this one's.
+  lastEligibility = null;
+  eligibilityCheckFailed = false;
   let data;
   try {
     data = await apiGet("loans.eligibility", { groupId });
@@ -2074,6 +2098,8 @@ async function renderBorrowingPower(groupId) {
     valueEl.textContent = "—";
     detailsEl.textContent = "We could not check your borrowing power just now.";
     if (popoverEl) popoverEl.textContent = "Please refresh to try again.";
+    eligibilityCheckFailed = true;
+    renderStandingEligibility();
     return;
   }
 
@@ -2082,6 +2108,7 @@ async function renderBorrowingPower(groupId) {
   // Kept so the Borrowing Power drill-down can explain the answer without
   // asking the server the same question a second time.
   lastEligibility = data;
+  renderStandingEligibility();
   renderGuarantorFields(data.guarantors);
 
   /* THE QUICK ACTION FOLLOWS THE SAME ANSWER.
@@ -2283,7 +2310,8 @@ function buildCalendarEvents(ob, loanSchedules) {
   if (ob.seedMoney && ob.seedMoney.configured) {
     considerObligation("seed", "Seed Money", ob.seedMoney);
   }
-  for (const m of monthsOf(ob)) {
+  // Months outside the cycle were never due, so they get no calendar event.
+  for (const m of cycleMonths(ob)) {
     considerObligation("monthly", `Monthly Contribution - ${m.month}`, m);
   }
   if (ob.serviceFee) considerObligation("servicefee", "Service Fee", ob.serviceFee);
@@ -3776,7 +3804,8 @@ function refreshContributionQuickAmounts() {
     }
   }
 
-  if (!row) {
+  // A month outside the cycle owes nothing: no amount to suggest.
+  if (!row || (type === "monthly_contribution" && isOutOfCycleMonth(row))) {
     renderQuickAmounts(container, [], input);
     return;
   }
@@ -3831,8 +3860,7 @@ function renderSeedMoneyFirstNote(container, ob, type) {
   note.className = "quick-amount-note";
   note.textContent =
     `Seed money of ${formatCurrency(seed.arrears)} is still outstanding. `
-    + "Seed money is normally settled first — it is what capitalises the group, "
-    + "and it must be cleared before you can borrow.";
+    + "Seed money is normally settled first — it is what capitalises the group.";
   container.appendChild(note);
 }
 
@@ -3873,7 +3901,8 @@ function isFutureContributionMonth(month) {
       ? data.obligations.monthlyContributions.months || []
       : [];
   const obl = months.find((m) => m.month === month);
-  if (!obl) return false;
+  // Paying ahead is for a later CYCLE month, never one the cycle leaves out.
+  if (!obl || !isCycleMonth(obl)) return false;
   const due = parseServerDate(obl.dueDate);
   return due ? due > startOfToday() : false;
 }
@@ -3949,6 +3978,12 @@ function updatePaymentDueInfo() {
 
   if (!obl || obl.configured === false) {
     panel.appendChild(buildDueInfoHint(`No ${typeLabel} due`));
+    return;
+  }
+
+  // Outside the group's cycle: never owed, so no "Outstanding" figure.
+  if (type === "monthly_contribution" && isOutOfCycleMonth(obl)) {
+    panel.appendChild(buildDueInfoHint(`Not in cycle: ${month} is outside this group's cycle, so nothing is owed for it`));
     return;
   }
 

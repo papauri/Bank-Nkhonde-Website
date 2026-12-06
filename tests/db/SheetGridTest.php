@@ -221,6 +221,10 @@ bn_test('sheet_grid_parity_with_my_obligations', function () use ($bnSg) {
             bn_assert_same($m['arrears'], $cell['arrears'], "{$l} arrears");
             bn_assert_same($m['approvalStatus'], $cell['status'], "{$l} status");
             bn_assert_same($m['counts'], $cell['counts'], "{$l} counts");
+            // inCycle = the March..October window; counts implies inCycle.
+            $window = in_array($m['month'], array_slice(PAYMENT_MONTHS, 2, 8), true);
+            bn_assert_same($window, $m['inCycle'], "{$l} inCycle");
+            bn_assert_true(!$m['counts'] || $m['inCycle'], "{$l} counts implies inCycle");
         }
 
         bn_assert_true($o['serviceFee'] !== null, 'fee is required in this fixture');
@@ -403,6 +407,14 @@ bn_test('sheet_grid_advance_and_not_configured', function () use ($bnSg) {
     $x = bn_sg_row($grid, $chair)['cells']['January'];
     bn_assert_same([true, true, false], [$x['advance'], $x['editable'], $x['counts']], 'next January: advance');
     bn_assert_same('0.00', $grid['grandTotals']['due'], 'a future year owes nothing yet');
+
+    // payments.obligations for that future year: January is a later cycle
+    // month (inCycle, payable ahead) yet owes nothing (counts false).
+    $o = bn_call('my_obligations', $chair, ['groupId' => $groupId, 'year' => (string) ($y + 1)], [], 200, 'obligations next year');
+    $jan = $o['monthlyContributions']['months'][0];
+    bn_assert_same(['January', true, false, false], [$jan['month'], $jan['inCycle'], $jan['counts'], $jan['overdue']],
+        'next January: in cycle, not owed, not late');
+    bn_assert_same('0.00', $o['summary']['arrears'], 'a future year: obligations owe nothing yet');
 
     // Year defaults to the current year.
     $grid = bn_call('sheet_contributions', $chair, ['groupId' => $groupId], [], 200, 'grid default year');

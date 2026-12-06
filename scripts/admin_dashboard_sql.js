@@ -40,6 +40,7 @@
 // stat-modal button was a link to a management page.
 import { requireSession, apiGet, apiPost, logout, ApiError, redirectToLogin } from "./api.js";
 import { formatCurrency, formatCurrencyFromMinor } from "./utils_financial.js";
+import { cycleMonths } from "./obligation_months.js";
 import { attachCardInfo, infoContent, closeInfoPanel } from "./card_info.js";
 
 // Admin-equivalent roles: who may see the admin dashboard for a group.
@@ -2001,7 +2002,13 @@ async function renderGroupHealth(groupId, scope) {
       rows.push(["Cash position", formatCurrency(accounting.cashPosition)]);
     }
     if (accounting.interestEarned != null) {
-      rows.push(["Interest earned", formatCurrency(accounting.interestEarned)]);
+      /* RECEIVED, not charged: payments.accountingSummary sums the interest
+         part of approved loan repayments only. Manage Loans' "Interest
+         charged" is the interest set on every issued loan, paid or not, so
+         the two differ by the interest still to be repaid. */
+      rows.push(["Interest received", formatCurrency(accounting.interestEarned),
+        "Interest members have actually paid on their loans: the interest part of every approved loan repayment, all time. "
+        + "Interest still to be repaid is not included (Manage Loans shows the interest charged on all loans)."]);
     }
     if (accounting.penaltiesOutstanding != null) {
       rows.push(["Penalties outstanding", formatCurrency(accounting.penaltiesOutstanding)]);
@@ -2011,7 +2018,7 @@ async function renderGroupHealth(groupId, scope) {
   if (rows.length) {
     host.appendChild(healthSectionTitle("Position", ""));
   }
-  for (const [label, value] of rows) {
+  for (const [label, value, help] of rows) {
     const row = document.createElement("div");
     row.className = "health-figure-row";
     const l = document.createElement("span");
@@ -2022,6 +2029,13 @@ async function renderGroupHealth(groupId, scope) {
     v.textContent = value;
     row.append(l, v);
     host.appendChild(row);
+    if (help) {
+      l.setAttribute("data-info-label", "");
+      attachCardInfo(row, {
+        label: `About ${label}`,
+        content: infoContent({ title: label, description: help }),
+      });
+    }
   }
 
   // Drill-through: the two figures with a dedicated page behind them.
@@ -2449,11 +2463,9 @@ function recordPaymentOptions(data) {
   // monthly contributions run (section 6, "the basics").
   push(d.seedMoney, "seed_money", "Seed Money", null);
   push(d.serviceFee, "service_fee", "Service Fee", null);
-  const months =
-    d.monthlyContributions && Array.isArray(d.monthlyContributions.months)
-      ? d.monthlyContributions.months
-      : [];
-  for (const m of months) {
+  // Cycle months only (owed now, or a later cycle month paid ahead): a month
+  // outside the group's cycle was never owed, whatever its arrears field says.
+  for (const m of cycleMonths(d)) {
     push(m, "monthly_contribution", `Monthly Contribution — ${m.month}`, m.month);
   }
   return rows;

@@ -49,6 +49,7 @@
 
 import {apiGet, apiPost, requireSession, listMyGroups, ApiError, redirectToLogin} from "./api.js";
 import { formatCurrency } from "./utils_financial.js";
+import { owedMonths } from "./obligation_months.js";
 
 const RATES_ADMIN_ROLES = ["admin", "senior_admin", "treasurer"];
 
@@ -256,8 +257,9 @@ async function loadPendingPenalties() {
         });
       }
 
-      const months = obligations.monthlyContributions?.months;
-      if (Array.isArray(months)) {
+      // Owed months only — a month outside the cycle (or not begun) owes nothing.
+      const months = owedMonths(obligations);
+      if (months.length) {
         months.forEach((month) => {
           const arrears = numberOf(month.arrears);
           if (arrears > 0) {

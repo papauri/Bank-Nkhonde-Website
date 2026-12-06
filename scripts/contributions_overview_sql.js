@@ -40,6 +40,7 @@
 
 import {apiGet, requireSession, listMyGroups, ApiError, redirectToLogin} from "./api.js";
 import { formatCurrency } from "./utils_financial.js";
+import { isOutOfCycleMonth } from "./obligation_months.js";
 import { attachCardInfo, infoContent, pageStatInfo } from "./card_info.js";
 
 const CONTRIBUTION_ADMIN_ROLES = ["admin", "senior_admin", "treasurer"];
@@ -295,14 +296,20 @@ function buildMonthRows(month) {
     const obligations = obligationsByUid.get(member.uid);
     const monthEntry = obligations?.monthlyContributions?.months?.find((m) => m.month === month) || null;
 
-    const totalAmount = numberOf(monthEntry?.totalAmount);
+    // A month outside the group's cycle was never owed: nothing expected,
+    // nothing outstanding, whatever the row's arrears field says. Money paid
+    // against it is still real and still shown.
+    const outOfCycle = isOutOfCycleMonth(monthEntry);
+    const totalAmount = outOfCycle ? 0 : numberOf(monthEntry?.totalAmount);
     const amountPaid = numberOf(monthEntry?.amountPaid);
-    const arrears = numberOf(monthEntry?.arrears);
+    const arrears = outOfCycle ? 0 : numberOf(monthEntry?.arrears);
     const approvalStatus = monthEntry?.approvalStatus || "unpaid";
     const penaltyAccrued = numberOf(monthEntry?.penalty?.amountAccrued);
 
     let status = "unpaid";
-    if (approvalStatus === "approved" || approvalStatus === "completed") {
+    if (outOfCycle && !["approved", "completed", "pending"].includes(approvalStatus)) {
+      status = "not_in_cycle";
+    } else if (approvalStatus === "approved" || approvalStatus === "completed") {
       status = arrears > 0 ? "partial" : "completed";
     } else if (approvalStatus === "pending") {
       status = "pending";
@@ -417,12 +424,12 @@ const COLUMN_HELP = {
   "Expected (MWK)": "What the group's rules ask this member to pay for the month selected above.",
   "Paid (MWK)": "What this member has paid for that month (approved or completed payments).",
   "Arrears (MWK)": "What this member still owes for that month, from their own balance. Penalties are shown beside the status, not added here.",
-  "Status": "Completed: paid in full. Partial: some paid. Pending: waiting for an admin to approve. Upcoming: not yet due. Unpaid: past due and nothing paid.",
+  "Status": "Completed: paid in full. Partial: some paid. Pending: waiting for an admin to approve. Upcoming: not yet due. Unpaid: past due and nothing paid. Not in cycle: the group's cycle does not include this month, so nothing is owed for it.",
 };
 
 const STATUS_LABELS = {
   completed: "Completed", partial: "Partial", pending: "Pending",
-  unpaid: "Unpaid", upcoming: "Upcoming",
+  unpaid: "Unpaid", upcoming: "Upcoming", not_in_cycle: "Not in cycle",
 };
 
 function renderContributionsList(rows) {

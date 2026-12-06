@@ -1459,6 +1459,10 @@ if (!function_exists('my_obligations')) {
         $months = [];
         $cycleMonths = payment_cycle_months_to_date($rules, $year);
         $overdueMonths = payment_overdue_months($rules, $year);
+        // The cycle window with no today bound. `counts` alone cannot tell a
+        // month the cycle never raised from one it raises later (both false),
+        // and the screens need that for "next payment" and paying ahead.
+        $windowMonths = payment_cycle_months_in_year($rules, $year);
 
         foreach (PAYMENT_MONTHS as $month) {
             $paidMinor = payment_settled_minor(
@@ -1479,6 +1483,10 @@ if (!function_exists('my_obligations')) {
                 // Whether this month is inside the group's cycle and has begun.
                 // A false row is shown but owes nothing — see the summary.
                 'counts' => in_array($month, $cycleMonths, true),
+                // Whether the month is inside the cycle window at all, begun
+                // or not. False = never owed ("Not in cycle"); true with
+                // counts false = a later cycle month (may be paid ahead).
+                'inCycle' => in_array($month, $windowMonths, true),
                 // Whether it is also past its due date, i.e. genuinely late.
                 'overdue' => in_array($month, $overdueMonths, true),
                 'totalAmount' => money_from_minor($monthlyDueMinor ?? 0),

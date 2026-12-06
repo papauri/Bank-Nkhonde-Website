@@ -53,6 +53,7 @@
 
 import {apiGet, requireSession, listMyGroups, ApiError, redirectToLogin, logout, downloadExport} from "./api.js";
 import { formatCurrency } from "./utils_financial.js";
+import { isOwedMonth, isCycleMonth } from "./obligation_months.js";
 import { emptyState as uiEmptyState } from "./ui.js";
 import { attachCardInfo, infoContent } from "./card_info.js";
 import { mountAccountingDownload } from "./accounting_download.js";
@@ -396,9 +397,10 @@ function renderBreakdownPopovers() {
     {
       label: "Contribution arrears",
       value: formatCurrency(numberOf(summary.arrears)),
+      // Owed months only: summary.arrears above counts nothing else.
       detail: () =>
         months
-          .filter((m) => numberOf(m.arrears) > 0)
+          .filter((m) => isOwedMonth(m) && numberOf(m.arrears) > 0)
           .map((m) => [m.month, formatCurrency(numberOf(m.arrears))]),
       detailLabel: "Show which months are short",
     },
@@ -488,7 +490,9 @@ function renderContributionTrendChart() {
     return;
   }
 
-  const monthsWithData = months.filter((m) => numberOf(m.amountPaid) > 0 || numberOf(m.totalAmount) > 0);
+  // The cycle's months, plus any other month that actually took money. A
+  // month outside the cycle has no target: nothing was ever owed for it.
+  const monthsWithData = months.filter((m) => isCycleMonth(m) || numberOf(m.amountPaid) > 0);
   const source = monthsWithData.length > 0 ? monthsWithData : months;
   const monthsToShow = showAllChartMonths ? source : source.slice(-6);
 
@@ -503,7 +507,8 @@ function renderContributionTrendChart() {
 
   monthsToShow.forEach((month) => {
     const paid = numberOf(month.amountPaid);
-    const expected = numberOf(month.totalAmount);
+    const inCycle = isCycleMonth(month);
+    const expected = inCycle ? numberOf(month.totalAmount) : 0;
     const barHeight = maxAmount > 0 ? (paid / maxAmount) * 100 : 0;
     // The TARGET drawn behind the paid bar, so "how much of what I owed did I
     // actually pay" is visible as a shape rather than inferred from a tooltip.
@@ -518,7 +523,8 @@ function renderContributionTrendChart() {
        never be carried by colour alone, and a tooltip is unreachable on touch —
        which is why every bar is labelled instead of hover-only. */
     let state = "none";
-    if (paid > 0 && expected > 0 && paid + 0.001 >= expected) state = "full";
+    // Out of cycle: nothing was owed, so any money paid is not "part" of anything.
+    if (paid > 0 && (!inCycle || (expected > 0 && paid + 0.001 >= expected))) state = "full";
     else if (paid > 0) state = "part";
 
     const wrapper = el("div", "chart-bar-wrapper");
@@ -542,7 +548,9 @@ function renderContributionTrendChart() {
     // Screen readers and hover both get the full figures; sighted touch users
     // already have the number printed above the bar.
     const state_word = state === "full" ? "fully paid" : state === "part" ? "part paid" : "nothing paid";
-    wrapper.title = `${month.month}: ${formatCurrency(paid)} of ${formatCurrency(expected)} — ${state_word}`;
+    wrapper.title = inCycle
+      ? `${month.month}: ${formatCurrency(paid)} of ${formatCurrency(expected)} — ${state_word}`
+      : `${month.month}: not in cycle — ${formatCurrency(paid)} paid`;
     wrapper.setAttribute("aria-label", wrapper.title);
 
     wrapper.append(value, track, label);
@@ -680,10 +688,13 @@ function renderRepaymentHistory() {
     return;
   }
 
+  /* This card lists LOAN REPAYMENTS only (repayments.mine). It used to say
+     "No activity yet ... your payments and loan repayments will appear here"
+     to a member whose contributions fill the statement below. */
   if (myRepayments.length === 0) {
     container.appendChild(uiEmptyState({
-      title: "No activity yet",
-      description: "Your payments and loan repayments will appear here as you make them.",
+      title: "No loan repayments yet",
+      description: "Repayments you make on a loan will appear here. Your contributions are listed in the account statement below.",
     }));
     return;
   }
