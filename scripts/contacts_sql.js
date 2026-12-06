@@ -184,7 +184,7 @@ async function loadUserGroups() {
         sessionStorage.setItem("selectedGroupId", currentGroupId);
         await loadMembers(currentGroupId);
       } else {
-        renderEmptyContactsList("👥", "Select a group to view members");
+        renderEmptyContactsList("", "Select a group to view members");
       }
     }
   } catch (error) {
@@ -213,7 +213,7 @@ async function loadMembers(groupId) {
     filterAndRender();
   } catch (error) {
     handleApiError(error, "Error loading members");
-    renderEmptyContactsList("❌", "Error loading members");
+    renderEmptyContactsList("", "Error loading members");
   }
 }
 
@@ -240,7 +240,7 @@ function renderMembers(members) {
 
   if (members.length === 0) {
     const message = allMembers.length > 0 ? "No members match your search" : "No members found";
-    renderEmptyContactsList("👥", message);
+    renderEmptyContactsList("", message);
     return;
   }
 
@@ -256,11 +256,9 @@ function renderEmptyContactsList(icon, text) {
 
 function emptyState(icon, text) {
   const wrap = el("div", "empty-state");
-  const iconEl = el("div", "empty-state-icon");
-  iconEl.textContent = icon;
   const textEl = el("p", "empty-state-text");
   textEl.textContent = text;
-  wrap.append(iconEl, textEl);
+  wrap.append(textEl);
   return wrap;
 }
 
@@ -326,7 +324,7 @@ function createMemberCard(member) {
     const contacts = el("div", "member-contacts");
 
     if (member.phone) {
-      contacts.appendChild(contactRow("📞", () => {
+      contacts.appendChild(contactRow("phone", () => {
         const a = document.createElement("a");
         a.href = `tel:${member.phone}`;
         a.textContent = member.phone;
@@ -335,7 +333,7 @@ function createMemberCard(member) {
       }));
     }
     if (member.email) {
-      contacts.appendChild(contactRow("✉️", () => {
+      contacts.appendChild(contactRow("mail", () => {
         const a = document.createElement("a");
         a.href = `mailto:${member.email}`;
         a.textContent = member.email;
@@ -344,7 +342,7 @@ function createMemberCard(member) {
       }));
     }
     if (member.whatsappNumber) {
-      contacts.appendChild(contactRow("💬", () => {
+      contacts.appendChild(contactRow("chat", () => {
         const digits = member.whatsappNumber.replace(/\D/g, "");
         const a = document.createElement("a");
         a.href = `https://wa.me/${digits}`;
@@ -363,7 +361,7 @@ function createMemberCard(member) {
 
   if (isAdminRole && member.uid !== currentUser?.uid) {
     const msgBtn = el("button", "member-action-btn primary");
-    msgBtn.textContent = "💬 Message";
+    msgBtn.textContent = "Message";
     msgBtn.addEventListener("click", (e) => {
       e.stopPropagation();
       openMessageModal(member.fullName || "Admin");
@@ -374,7 +372,7 @@ function createMemberCard(member) {
     // only opens a thread the group's admins see, not the target member. See
     // the DEFERRED note at the top of this file.
     const msgBtn = el("button", "member-action-btn");
-    msgBtn.textContent = "💬 Message";
+    msgBtn.textContent = "Message";
     msgBtn.addEventListener("click", (e) => {
       e.stopPropagation();
       showToast(
@@ -389,7 +387,7 @@ function createMemberCard(member) {
     const call = document.createElement("a");
     call.href = `tel:${member.phone}`;
     call.className = "member-action-btn";
-    call.textContent = "📞 Call";
+    call.textContent = "Call";
     call.addEventListener("click", (e) => e.stopPropagation());
     actions.appendChild(call);
   }
@@ -400,7 +398,7 @@ function createMemberCard(member) {
     wa.target = "_blank";
     wa.rel = "noopener noreferrer";
     wa.className = "member-action-btn";
-    wa.textContent = "💬 WhatsApp";
+    wa.textContent = "WhatsApp";
     wa.addEventListener("click", (e) => e.stopPropagation());
     actions.appendChild(wa);
   }
@@ -408,7 +406,7 @@ function createMemberCard(member) {
     const mail = document.createElement("a");
     mail.href = `mailto:${member.email}`;
     mail.className = "member-action-btn";
-    mail.textContent = "✉️ Email";
+    mail.textContent = "Email";
     mail.addEventListener("click", (e) => e.stopPropagation());
     actions.appendChild(mail);
   }
@@ -417,10 +415,34 @@ function createMemberCard(member) {
   return card;
 }
 
+const CONTACT_ICON_PATHS = {
+  phone: "M22 16.92v3a2 2 0 0 1-2.18 2 19.8 19.8 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.12 4.18 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z",
+  mail: "M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM22 6l-10 7L2 6",
+  chat: "M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z",
+};
+
+function contactIcon(name) {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("width", "16");
+  svg.setAttribute("height", "16");
+  svg.setAttribute("fill", "none");
+  svg.setAttribute("stroke", "currentColor");
+  svg.setAttribute("stroke-width", "2");
+  svg.setAttribute("stroke-linecap", "round");
+  svg.setAttribute("stroke-linejoin", "round");
+  svg.setAttribute("aria-hidden", "true");
+  const path = document.createElementNS(ns, "path");
+  path.setAttribute("d", CONTACT_ICON_PATHS[name] || CONTACT_ICON_PATHS.chat);
+  svg.appendChild(path);
+  return svg;
+}
+
 function contactRow(icon, buildLink) {
   const row = el("div", "contact-item");
   const iconEl = el("div", "contact-icon");
-  iconEl.textContent = icon;
+  iconEl.appendChild(contactIcon(icon));
   row.append(iconEl, buildLink());
   return row;
 }

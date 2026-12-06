@@ -56,6 +56,7 @@ import {apiGet, requireSession, listMyGroups, ApiError, redirectToLogin} from ".
 import { makeStatClickable, scrollToId } from "./ui.js";
 import { formatCurrency } from "./utils_financial.js";
 import { attachCardInfo, infoContent } from "./card_info.js";
+import { attachColumnHelp } from "./column_help.js";
 
 const ANALYTICS_ADMIN_ROLES = ["admin", "senior_admin", "treasurer"];
 const MONTH_NAMES = [
@@ -110,6 +111,8 @@ const spinner = () => document.getElementById("spinner");
 export async function init() {
   setupEventListeners();
   initStaticStatPopovers();
+  initHealthHelp();
+  attachColumnHelp("#memberPerformanceTable", MEMBER_COLUMN_HELP);
 
   try {
     currentUser = await requireSession(); // redirects to login on 401
@@ -410,12 +413,12 @@ function renderMonthlyTrendChart() {
   const net = totalCollected - totalDisbursed;
 
   const card = el("div", "content-section-body");
-  const title = el("h3");
-  title.textContent = "Monthly Contributions Collected vs Loans Disbursed";
+  const title = el("h3", "fin-title");
+  title.textContent = "Monthly contributions collected vs loans disbursed";
   card.appendChild(title);
 
   if (totalCollected === 0 && totalDisbursed === 0) {
-    card.appendChild(emptyState("📊", "No contributions or disbursements recorded yet"));
+    card.appendChild(emptyState("", "No contributions or disbursements recorded yet"));
     container.appendChild(card);
     return;
   }
@@ -525,7 +528,7 @@ function renderChartContainer() {
     .reduce((sum, l) => sum + numberOf(l.principalAmount ?? l.approvedAmount), 0);
 
   if (collected === 0 && disbursed === 0) {
-    container.appendChild(emptyState("📊", "No financial data available yet"));
+    container.appendChild(emptyState("", "No financial data available yet"));
     return;
   }
 
@@ -565,6 +568,7 @@ function statCard(label, value, field, summary) {
   const header = el("div", "breakdown-card-header");
   const title = el("span", "breakdown-card-title");
   title.textContent = label;
+  title.setAttribute("data-info-label", "");
   header.appendChild(title);
   const valueEl = el("div", "breakdown-card-value");
   valueEl.textContent = value;
@@ -673,12 +677,12 @@ function renderAccountingFigures(summary) {
   block.textContent = "";
 
   if (!summary) {
-    block.appendChild(emptyState("📊", "No accounting data available"));
+    block.appendChild(emptyState("", "No accounting data available"));
     return;
   }
 
   const titleEl = el("h3");
-  titleEl.textContent = "Group Accounting Position";
+  titleEl.textContent = "Group accounting position";
   block.appendChild(titleEl);
 
   ACCOUNTING_FIGURES.forEach(([field, label]) => {
@@ -898,7 +902,7 @@ function renderAccountingDrillResult(host, field, data) {
   }
 
   if (!rows.length) {
-    host.appendChild(emptyState("📭", "Nothing recorded for this period"));
+    host.appendChild(emptyState("", "Nothing recorded for this period"));
     return;
   }
 
@@ -1105,7 +1109,7 @@ function renderFollowUpList() {
 
   if (!cycleEquity?.members?.length) {
     container.textContent = "";
-    container.appendChild(emptyState("📊", "No member data available"));
+    container.appendChild(emptyState("", "No member data available"));
     if (countEl) countEl.textContent = "0";
     return;
   }
@@ -1133,7 +1137,7 @@ function renderFollowUpList() {
   if (countEl) countEl.textContent = String(flagged.length);
 
   if (flagged.length === 0) {
-    container.appendChild(emptyState("✅", "All members are up to date — nothing to follow up"));
+    container.appendChild(emptyState("", "All members are up to date — nothing to follow up"));
     return;
   }
 
@@ -1282,6 +1286,30 @@ function attachCardPopover(cardEl, infoText, ariaLabel, cardTitle, rowsProvider)
  * tiles. Display/affordance only — no data dependency, safe to run before
  * any group is selected.
  */
+// "?" helpers for the Group health cards: what each percentage divides by what (from renderGroupHealth).
+const HEALTH_HELP = [
+  ["healthCollectionRate", "Collection rate", "Contributions received as a share of contributions plus the loan principal members still owe. It is an estimate from group totals, not a comparison with what the rules expected. All time."],
+  ["healthMembersPaying", "Members paying", "Members with at least one approved or completed payment, out of all members in the group."],
+  ["healthAvgContribution", "Average contribution", "Total contributed divided by the number of members. All time."],
+  ["healthLoanUtilisation", "Loan utilisation", "Loans paid out as a percentage of contributions collected. All time."],
+  ["healthInterestYield", "Interest yield", "Interest earned as a percentage of loan principal paid out. All time."],
+  ["healthPenaltyRate", "Penalty recovery", "Penalties collected as a percentage of penalties charged. All time."],
+];
+function initHealthHelp() {
+  HEALTH_HELP.forEach(([id, title, description]) => {
+    const card = document.getElementById(id)?.closest(".health-card");
+    if (card) attachCardInfo(card, { label: `About ${title}`, content: infoContent({ title, description }) });
+  });
+}
+
+const MEMBER_COLUMN_HELP = {
+  "Contributed": "What this member has paid into the group in the current cycle, from the cycle equity report.",
+  "Borrowed": "Loan principal this member has taken in the current cycle.",
+  "Interest Paid": "Loan interest this member has already paid.",
+  "Interest Owed": "Loan interest this member has agreed to pay but not yet paid.",
+  "Status": "On target, or needs a forced loan when the member has borrowed less than the group's per-cycle borrowing target.",
+};
+
 function initStaticStatPopovers() {
   STATIC_TILE_INFO.forEach(([id, label, infoText]) => {
     const valueEl = document.getElementById(id);
@@ -1356,11 +1384,9 @@ function el(tag, className) {
 
 function emptyState(icon, text) {
   const wrap = el("div", "empty-state");
-  const i = el("div", "empty-state-icon");
-  i.textContent = icon;
   const p = el("p", "empty-state-text");
   p.textContent = text;
-  wrap.append(i, p);
+  wrap.append(p);
   return wrap;
 }
 

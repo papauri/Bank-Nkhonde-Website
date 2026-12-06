@@ -36,6 +36,9 @@
       opacity: 0.45;
       cursor: not-allowed;
     }
+      .quick-action-icon svg,
+    .empty-state-icon svg { display: block; margin: 0 auto; }
+    .quick-action-icon { color: var(--bn-gray); filter: none; }
   </style>
 </head>
 <body data-nav-variant="admin" data-nav-active-page="reports" data-nav-page-title="Financial Reports">
@@ -70,8 +73,7 @@
         <div class="card-grid">
           <div class="info-card">
             <div class="info-card-header">
-              <span class="info-card-title">Total Income</span>
-              <span class="badge badge-success">+12%</span>
+              <span class="info-card-title">Total income</span>
             </div>
             <div class="info-card-value" id="totalIncome">MWK 0</div>
             <div class="info-card-footer">
@@ -80,7 +82,7 @@
           </div>
           <div class="info-card">
             <div class="info-card-header">
-              <span class="info-card-title">Total Disbursements</span>
+              <span class="info-card-title">Total disbursements</span>
             </div>
             <div class="info-card-value" id="totalDisbursements">MWK 0</div>
             <div class="info-card-footer">
@@ -89,7 +91,7 @@
           </div>
           <div class="info-card">
             <div class="info-card-header">
-              <span class="info-card-title">Net Position</span>
+              <span class="info-card-title">Net position</span>
             </div>
             <div class="info-card-value" id="netPosition">MWK 0</div>
             <div class="info-card-footer">
@@ -98,7 +100,7 @@
           </div>
           <div class="info-card">
             <div class="info-card-header">
-              <span class="info-card-title">Outstanding Loans</span>
+              <span class="info-card-title">Outstanding loans</span>
             </div>
             <div class="info-card-value" id="outstandingLoans">MWK 0</div>
             <div class="info-card-footer">
@@ -112,7 +114,7 @@
     <!-- Group Accounting (server-accurate, no client-side money math) -->
     <section class="content-section">
       <div class="content-section-header">
-        <h2 class="content-section-title">Group Accounting</h2>
+        <h2 class="content-section-title">Group accounting</h2>
       </div>
       <div class="content-section-body">
         <div class="table-container">
@@ -129,7 +131,7 @@
               <tr>
                 <td colspan="2">
                   <div class="empty-state">
-                    <div class="empty-state-icon">📊</div>
+                    <div class="empty-state-icon" aria-hidden="true"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg></div>
                     <p class="empty-state-text">Select a group to view the accounting summary</p>
                   </div>
                 </td>
@@ -143,7 +145,7 @@
     <!-- Detailed Report -->
     <section class="content-section">
       <div class="content-section-header">
-        <h2 class="content-section-title">Detailed Report</h2>
+        <h2 class="content-section-title">Detailed report</h2>
         <button class="btn btn-secondary btn-sm" id="exportBtn">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
@@ -155,7 +157,7 @@
       </div>
       <div class="content-section-body" id="detailedReport">
         <div class="empty-state">
-          <div class="empty-state-icon">📋</div>
+          <div class="empty-state-icon" aria-hidden="true"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="16" y2="17"/></svg></div>
           <p class="empty-state-text">Select a group to generate reports</p>
         </div>
       </div>
@@ -168,7 +170,7 @@
       </div>
       <div class="content-section-body" id="accountingDownloadBody">
         <div class="empty-state">
-          <div class="empty-state-icon">📥</div>
+          <div class="empty-state-icon" aria-hidden="true"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="16" y2="17"/></svg></div>
           <p class="empty-state-text">Select a group to download its accounting workbook</p>
         </div>
       </div>
@@ -177,7 +179,7 @@
     <!-- Account Statement (admin: any member) -->
     <section class="content-section">
       <div class="content-section-header">
-        <h2 class="content-section-title">Account Statement</h2>
+        <h2 class="content-section-title">Account statement</h2>
         <div class="page-group-selector">
           <select id="statementMemberSelect">
             <option value="">Select a member…</option>
@@ -195,7 +197,7 @@
       <div class="content-section-body">
         <div id="statementContributions">
           <div class="empty-state">
-            <div class="empty-state-icon">📄</div>
+            <div class="empty-state-icon" aria-hidden="true"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="16" y2="17"/></svg></div>
             <p class="empty-state-text">Select a member to view their statement</p>
           </div>
         </div>

@@ -16,131 +16,14 @@
   <style>
     /* Quick action grid now uses shared styles from pages.css */
 
+    /* Tabs use the shared .tabs / .tab look (pages.css); this only lets the strip scroll on a phone. */
     .payment-tabs {
-      display: flex;
-      gap: var(--bn-space-2);
-      margin-bottom: var(--bn-space-6);
-      padding: var(--bn-space-2);
-      background: var(--bn-gray-100);
-      border-radius: var(--bn-radius-full);
       overflow-x: auto;
-    }
-
-    .payment-tab {
-      padding: var(--bn-space-3) var(--bn-space-5);
-      min-height: 44px;
-      border: none;
-      background: transparent;
-      border-radius: var(--bn-radius-full);
-      font-size: var(--bn-text-sm);
-      font-weight: 600;
-      color: var(--bn-gray);
-      cursor: pointer;
-      transition: all var(--bn-transition-fast);
-      white-space: nowrap;
-    }
-
-    .payment-tab:hover:not(.active) {
-      color: var(--bn-dark);
-      background: var(--bn-white);
-    }
-
-    .payment-tab:focus-visible {
-      outline: 2px solid var(--bn-accent);
-      outline-offset: 2px;
-    }
-
-    .payment-tab.active {
-      background: var(--bn-white);
-      color: var(--bn-dark);
-      box-shadow: var(--bn-shadow-sm);
-    }
-
-    .payment-card {
-      display: flex;
-      align-items: flex-start;
-      gap: var(--bn-space-4);
-      padding: var(--bn-space-5);
-      background: var(--bn-white);
-      border: 1px solid var(--bn-gray-lighter);
-      border-radius: var(--bn-radius-xl);
+      max-width: 100%;
       margin-bottom: var(--bn-space-4);
-      transition: all var(--bn-transition-fast);
     }
-
-    .payment-card:hover {
-      border-color: var(--bn-accent);
-      box-shadow: var(--bn-shadow-sm);
-    }
-
-    .payment-avatar {
-      width: 48px;
-      height: 48px;
-      border-radius: var(--bn-radius-full);
-      background: var(--bn-gradient-primary);
-      color: var(--bn-white);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-weight: 700;
-      flex-shrink: 0;
-    }
-
-    .payment-info {
-      flex: 1;
-      min-width: 0;
-    }
-
-    .payment-header {
-      display: flex;
-      align-items: center;
-      gap: var(--bn-space-3);
-      margin-bottom: var(--bn-space-2);
-    }
-
-    .payment-name {
-      font-weight: 600;
-      color: var(--bn-dark);
-    }
-
-    .payment-type {
-      font-size: var(--bn-text-sm);
-      color: var(--bn-gray);
-    }
-
-    .payment-amounts {
-      display: flex;
-      gap: var(--bn-space-4);
-      font-size: var(--bn-text-sm);
-      margin-top: var(--bn-space-2);
-    }
-
-    .payment-amount-item {
-      display: flex;
-      gap: var(--bn-space-2);
-    }
-
-    .payment-amount-label {
-      color: var(--bn-gray);
-    }
-
-    .payment-progress {
-      height: 6px;
-      background: var(--bn-gray-lighter);
-      border-radius: 3px;
-      overflow: hidden;
-      margin-top: var(--bn-space-3);
-    }
-
-    .payment-progress-fill {
-      height: 100%;
-      background: var(--bn-gradient-accent);
-      border-radius: 3px;
-    }
-
-    .payment-actions {
-      display: flex;
-      gap: var(--bn-space-2);
+    .payment-tabs .tab {
+      white-space: nowrap;
       flex-shrink: 0;
     }
 
@@ -153,7 +36,6 @@
     /* Improve amount input visibility */
     #paymentAmount {
       font-family: 'Manrope', -apple-system, BlinkMacSystemFont, sans-serif;
-      letter-spacing: 0.02em;
       min-width: 0;
       flex: 1 1 200px;
     }
@@ -201,15 +83,6 @@
     }
 
     @media (max-width: 768px) {
-      .payment-card {
-        flex-direction: column;
-      }
-      .payment-actions {
-        width: 100%;
-      }
-      .payment-actions .btn {
-        flex: 1;
-      }
       .form-row {
         grid-template-columns: 1fr;
       }
@@ -229,7 +102,7 @@
     /* Pending-approvals table (#pendingPaymentsList) — Details column can hold
        stacked penalty/notes/rejection/proof text; cap its width so it doesn't
        dominate the row at desktop widths. */
-    .table-container .table th:nth-child(6),
+    .table-container .table th { white-space: nowrap; }
     .table-container .table td:nth-child(6) {
       max-width: 260px;
       white-space: normal;
@@ -262,34 +135,15 @@
       }
     }
 
+    /* Stat tiles are buttons: reset the browser look; hover and focus come from admin-layout.css. */
     .clickable-stat {
-      transition: all var(--bn-transition-fast);
       cursor: pointer;
       user-select: none;
-      background: none;
-      border: none;
       font: inherit;
       color: inherit;
-      text-align: inherit;
+      text-align: left;
       width: 100%;
       display: block;
-    }
-    
-    .clickable-stat:hover {
-      transform: translateY(-2px);
-      box-shadow: var(--bn-shadow-md);
-      background: rgba(255, 255, 255, 0.05);
-      border-radius: var(--bn-radius-lg);
-    }
-
-    .clickable-stat:active {
-      transform: translateY(0);
-    }
-
-    .clickable-stat:focus-visible {
-      outline: 2px solid var(--bn-accent);
-      outline-offset: 2px;
-      border-radius: var(--bn-radius-lg);
     }
 
     /* Quick action responsive handled by pages.css */
@@ -333,62 +187,49 @@
       margin-bottom: var(--bn-space-6);
     }
 
-    /* Section divider with label */
-    .acct-section-label {
-      display: flex;
-      align-items: center;
-      gap: var(--bn-space-3);
-      margin: var(--bn-space-6) 0 var(--bn-space-4);
-      font-size: var(--bn-text-xs);
+    /* Small heading above a group of cards. */
+    .section-label {
+      margin: var(--bn-space-5) 0 var(--bn-space-3);
+      font-size: var(--bn-text-sm);
       font-weight: 700;
-      color: var(--bn-gray-500);
-      text-transform: uppercase;
-      letter-spacing: 0.06em;
-    }
-    .acct-section-label::after {
-      content: '';
-      flex: 1;
-      height: 1px;
-      background: var(--bn-gray-lighter);
+      color: var(--bn-gray-700);
     }
     .acct-total {
-      position: relative;
       display: block;
       width: 100%;
-      background: var(--bn-gray-50);
+      background: var(--bn-white);
       border: 1px solid var(--bn-gray-lighter);
       border-radius: var(--bn-radius-lg);
-      /* Room for the "i" toggle in the corner. */
-      padding: var(--bn-space-4) calc(var(--bn-space-6) + 18px) var(--bn-space-4) var(--bn-space-4);
+      box-shadow: var(--bn-shadow-xs);
+      padding: var(--bn-space-4);
       /* Reset so a <button> tile matches a <div> tile exactly. */
       font: inherit;
       text-align: left;
       color: inherit;
-      transition:
-        transform var(--bn-transition-base),
-        box-shadow var(--bn-transition-base),
-        border-color var(--bn-transition-base);
+      transition: box-shadow var(--bn-transition-fast), border-color var(--bn-transition-fast);
     }
     .acct-total.is-clickable {
       cursor: pointer;
     }
     .acct-total.is-clickable:hover {
-      transform: translateY(-2px);
-      box-shadow: var(--bn-shadow-md);
-      border-color: var(--bn-accent);
+      box-shadow: var(--bn-shadow-sm);
+      border-color: var(--bn-gray-400);
+    }
+    .acct-total.is-clickable:focus-visible {
+      outline: 2px solid var(--bn-accent);
+      outline-offset: 2px;
     }
     .acct-total-label {
-      font-size: var(--bn-text-xs);
+      font-size: var(--bn-text-sm);
       font-weight: 600;
-      color: var(--bn-gray);
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
+      color: var(--bn-gray-700);
       margin-bottom: var(--bn-space-1);
     }
     .acct-total-value {
       font-size: var(--bn-text-xl);
-      font-weight: 800;
+      font-weight: 700;
       color: var(--bn-dark);
+      font-variant-numeric: tabular-nums;
     }
     .acct-total-value.pos { color: var(--bn-success-dark, var(--bn-success)); }
     .acct-total-value.neg { color: var(--bn-danger-dark, var(--bn-danger)); }
@@ -456,7 +297,7 @@
       margin-bottom: var(--bn-space-3);
     }
     .compliance-title {
-      font-weight: 800;
+      font-weight: 700;
       color: var(--bn-dark);
     }
     .compliance-figures {
@@ -466,7 +307,7 @@
     }
     .compliance-figures strong {
       color: var(--bn-dark);
-      font-weight: 800;
+      font-weight: 700;
     }
     .compliance-track {
       height: 10px;
@@ -490,12 +331,6 @@
     }
     .compliance-note strong { color: var(--bn-dark); }
 
-    /* Each scope is its own block, visually separated so the month figure can
-       never be read as the cycle figure. position:relative anchors the "i"
-       explainer, which is absolutely positioned by .bn-info-toggle. */
-    .compliance-row { position: relative; }
-    /* Keeps the figure pair clear of the explainer button in the corner. */
-    .compliance-row.has-info .compliance-head { padding-right: 34px; }
     .compliance-row + .compliance-row {
       margin-top: var(--bn-space-5);
       padding-top: var(--bn-space-5);
@@ -551,15 +386,15 @@
       text-align: left;
       font: inherit;
       cursor: pointer;
-      transition:
-        transform var(--bn-transition-base),
-        box-shadow var(--bn-transition-base),
-        border-color var(--bn-transition-base);
+      transition: box-shadow var(--bn-transition-base), border-color var(--bn-transition-base);
     }
     .acct-category:hover {
-      transform: translateY(-2px);
-      box-shadow: var(--bn-shadow-md);
-      border-color: var(--bn-accent);
+      box-shadow: var(--bn-shadow-sm);
+      border-color: var(--bn-gray-400);
+    }
+    .acct-category:focus-visible {
+      outline: 2px solid var(--bn-accent);
+      outline-offset: 2px;
     }
     .acct-category-head {
       display: flex;
@@ -582,7 +417,7 @@
     }
     .acct-category-amount {
       font-size: var(--bn-text-xl);
-      font-weight: 800;
+      font-weight: 700;
       color: var(--bn-dark);
       font-variant-numeric: tabular-nums;
       line-height: 1.2;
@@ -609,6 +444,15 @@
     #pendingPaymentsList tr.row-focus:focus {
       outline: 2px solid var(--bn-accent);
       outline-offset: -2px;
+    }
+      .quick-action-icon svg,
+    .empty-state-icon svg { display: block; margin: 0 auto; }
+    .quick-action-icon { color: var(--bn-gray); filter: none; }
+      .modal-subhead {
+      font-size: var(--bn-text-sm);
+      font-weight: 700;
+      color: var(--bn-gray-700);
+      margin-bottom: var(--bn-space-3);
     }
   </style>
 </head>
@@ -676,45 +520,45 @@
     <!-- Quick Actions -->
     <div class="quick-action-grid">
       <button type="button" class="quick-action-card" id="recordPaymentBtn">
-        <div class="quick-action-icon">💵</div>
+        <div class="quick-action-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2"/><path d="M6 12h.01M18 12h.01"/></svg></div>
         <div class="quick-action-title">Record Payment</div>
         <div class="quick-action-desc">Manual cash payment</div>
       </button>
       <button type="button" class="quick-action-card" id="applyPenaltyBtn">
-        <div class="quick-action-icon">⚠️</div>
+        <div class="quick-action-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg></div>
         <div class="quick-action-title">Apply Penalties</div>
         <div class="quick-action-desc">Overdue payments</div>
       </button>
       <button type="button" class="quick-action-card" id="paymentSettingsBtn">
-        <div class="quick-action-icon">⚙️</div>
+        <div class="quick-action-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg></div>
         <div class="quick-action-title">Settings</div>
         <div class="quick-action-desc">Rates & penalties</div>
       </button>
       <button type="button" class="quick-action-card" id="sendRemindersBtn">
-        <div class="quick-action-icon">📧</div>
+        <div class="quick-action-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"/><polyline points="22,6 12,13 2,6"/></svg></div>
         <div class="quick-action-title">Reminders</div>
         <div class="quick-action-desc">Send payment reminders</div>
       </button>
       <button type="button" class="quick-action-card" id="viewAllPaymentDetailsBtn">
-        <div class="quick-action-icon">📋</div>
+        <div class="quick-action-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="16" y2="17"/></svg></div>
         <div class="quick-action-title">Payment Details</div>
         <div class="quick-action-desc">View all payment details table</div>
       </button>
     </div>
 
     <!-- Payment Tabs -->
-    <div class="payment-tabs">
-      <button class="payment-tab active" data-tab="pending">Pending Approval</button>
-      <button class="payment-tab" data-tab="seed">Seed Money</button>
-      <button class="payment-tab" data-tab="monthly">Monthly</button>
-      <button class="payment-tab" data-tab="servicefee" style="display: none;">Service Fee</button>
-      <button class="payment-tab" data-tab="arrears">Arrears</button>
-      <button class="payment-tab" data-tab="recent">Recent</button>
+    <div class="payment-tabs tabs">
+      <button class="payment-tab tab active" data-tab="pending">Pending Approval</button>
+      <button class="payment-tab tab" data-tab="seed">Seed Money</button>
+      <button class="payment-tab tab" data-tab="monthly">Monthly</button>
+      <button class="payment-tab tab" data-tab="servicefee" style="display: none;">Service Fee</button>
+      <button class="payment-tab tab" data-tab="arrears">Arrears</button>
+      <button class="payment-tab tab" data-tab="recent">Recent</button>
     </div>
 
     <!-- Payments List -->
     <section class="content-section">
-      <div class="content-section-header" style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--bn-space-3);">
+      <div class="content-section-header">
         <h2 class="content-section-title" id="paymentsListTitle">Pending Approvals</h2>
         <button class="btn btn-accent btn-sm" id="addPaymentInTabBtn" style="display: none;">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
@@ -729,13 +573,13 @@
       <div id="paymentFiltersContainer" style="display: none; padding: var(--bn-space-4) var(--bn-space-6); background: var(--bn-gray-50); border-radius: var(--bn-radius-lg); margin-bottom: var(--bn-space-4); border: 1px solid var(--bn-gray-lighter);">
         <div style="display: flex; align-items: center; gap: var(--bn-space-4); flex-wrap: wrap;">
           <div style="flex: 1; min-width: 200px;">
-            <label style="display: block; font-size: var(--bn-text-xs); font-weight: 600; color: var(--bn-gray); text-transform: uppercase; margin-bottom: var(--bn-space-2);">Filter by Member</label>
+            <label class="form-label">Filter by Member</label>
             <select class="form-select" id="filterByMember" style="width: 100%;">
               <option value="">All Members</option>
             </select>
           </div>
           <div style="flex: 1; min-width: 200px;">
-            <label style="display: block; font-size: var(--bn-text-xs); font-weight: 600; color: var(--bn-gray); text-transform: uppercase; margin-bottom: var(--bn-space-2);">Filter by Payment Type</label>
+            <label class="form-label">Filter by Payment Type</label>
             <select class="form-select" id="filterByPaymentType" style="width: 100%;">
               <option value="">All Types</option>
               <option value="Seed Money">Seed Money</option>
@@ -743,7 +587,7 @@
             </select>
           </div>
           <div id="monthFilterContainer" style="flex: 1; min-width: 200px; display: none;">
-            <label style="display: block; font-size: var(--bn-text-xs); font-weight: 600; color: var(--bn-gray); text-transform: uppercase; margin-bottom: var(--bn-space-2);">Filter by Month (Current Cycle)</label>
+            <label class="form-label">Filter by Month (Current Cycle)</label>
             <select class="form-select" id="filterByMonth" style="width: 100%;">
               <option value="">All Months</option>
             </select>
@@ -876,7 +720,7 @@
             </small>
             <div id="recordPaymentPOPPreview" style="margin-top: var(--bn-space-2); display: none;">
               <div style="padding: var(--bn-space-2); background: var(--bn-success-light); border-radius: var(--bn-radius-md); display: flex; align-items: center; gap: var(--bn-space-2);">
-                <span style="color: var(--bn-success);">✓</span>
+                <span style="color: var(--bn-success-dark);">Attached:</span>
                 <span style="font-size: var(--bn-text-sm); color: var(--bn-dark);" id="recordPaymentPOPFileName"></span>
                 <button type="button" onclick="clearPOPUpload()" aria-label="Remove uploaded file" style="margin-left: auto; background: none; border: none; color: var(--bn-danger); cursor: pointer; font-size: var(--bn-text-lg);">×</button>
               </div>
@@ -936,7 +780,7 @@
       </div>
       <div class="modal-body">
         <div style="padding: var(--bn-space-3); background: var(--bn-warning-light); border-radius: var(--bn-radius-md); margin-bottom: var(--bn-space-4); border-left: 4px solid var(--bn-warning);">
-          <div style="font-size: var(--bn-text-sm); font-weight: 700; color: var(--bn-warning); margin-bottom: var(--bn-space-1);">⚠️ Crucial Settings</div>
+          <div style="font-size: var(--bn-text-sm); font-weight: 700; color: var(--bn-warning); margin-bottom: var(--bn-space-1);">Crucial Settings</div>
           <div style="font-size: var(--bn-text-xs); color: var(--bn-gray); line-height: 1.5;">
             Changes to these settings will affect all members and payment calculations. You will be warned before saving.
           </div>
@@ -946,7 +790,7 @@
         
         <form id="paymentSettingsForm">
           <div class="form-section" style="margin-bottom: var(--bn-space-6);">
-            <h4 style="font-size: var(--bn-text-sm); font-weight: 700; color: var(--bn-gray); text-transform: uppercase; margin-bottom: var(--bn-space-4);">Contribution Amounts</h4>
+            <h4 class="modal-subhead">Contribution Amounts</h4>
             <div class="form-row">
               <div class="form-group">
                 <label class="form-label">Seed Money (MWK) <span style="color: var(--bn-danger);">*</span></label>
@@ -966,7 +810,7 @@
             </div>
           </div>
           <div class="form-section" style="margin-bottom: var(--bn-space-6);">
-            <h4 style="font-size: var(--bn-text-sm); font-weight: 700; color: var(--bn-gray); text-transform: uppercase; margin-bottom: var(--bn-space-4);">Penalty Settings</h4>
+            <h4 class="modal-subhead">Penalty Settings</h4>
             <div class="form-row">
               <div class="form-group">
                 <label class="form-label">Monthly Penalty Rate (%)</label>
@@ -981,7 +825,7 @@
             </div>
           </div>
           <div class="form-section" style="margin-bottom: var(--bn-space-6);">
-            <h4 style="font-size: var(--bn-text-sm); font-weight: 700; color: var(--bn-gray); text-transform: uppercase; margin-bottom: var(--bn-space-4);">Cycle & Due Dates</h4>
+            <h4 class="modal-subhead">Cycle & Due Dates</h4>
             <div class="form-group">
               <label class="form-label">Day of Month for Contributions <span style="color: var(--bn-danger);">*</span></label>
               <input type="number" class="form-input" id="settingsMonthlyDueDay" min="1" max="28" required>
@@ -1145,7 +989,7 @@ Thank you for your cooperation.</textarea>
           </div>
 
           <div id="reminderPreview" style="background: var(--bn-accent-subtle); padding: var(--bn-space-4); border-radius: var(--bn-radius-md); margin-top: var(--bn-space-4); display: none;">
-            <div style="font-size: var(--bn-text-xs); font-weight: 600; color: var(--bn-accent-dark); margin-bottom: var(--bn-space-2); text-transform: uppercase; letter-spacing: 0.05em;">Preview</div>
+            <div class="modal-subhead">Preview</div>
             <div id="reminderPreviewCount" style="font-size: var(--bn-text-sm); color: var(--bn-dark); margin-bottom: var(--bn-space-2);"></div>
             <div id="reminderPreviewMembers" style="max-height: 120px; overflow-y: auto; font-size: var(--bn-text-sm); color: var(--bn-gray);"></div>
           </div>
@@ -1169,7 +1013,7 @@ Thank you for your cooperation.</textarea>
         <div style="padding: var(--bn-space-4); border-bottom: 1px solid var(--bn-gray-lighter);">
           <div style="display: flex; gap: var(--bn-space-3); align-items: center; flex-wrap: wrap;">
             <div style="flex: 1; min-width: 200px;">
-              <label style="display: block; font-size: var(--bn-text-xs); font-weight: 600; color: var(--bn-gray); text-transform: uppercase; margin-bottom: var(--bn-space-2);">Filter by Member</label>
+              <label class="form-label">Filter by Member</label>
               <select class="form-select" id="paymentDetailsMemberFilter" style="width: 100%;">
                 <option value="">All Members</option>
               </select>

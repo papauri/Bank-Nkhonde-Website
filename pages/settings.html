@@ -14,65 +14,52 @@
   <link rel="stylesheet" href="../styles/admin-layout.css">
   <link rel="icon" type="image/png" href="../assets/favicon.png">
   <style>
+    /* Profile header: plain card, photo on the left, name and email beside it. */
     .profile-picture-section {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      padding: var(--bn-space-10) var(--bn-space-8);
-      margin-bottom: var(--bn-space-6);
-      background: var(--bn-gradient-primary);
-      border-radius: var(--bn-radius-2xl);
-      position: relative;
-      overflow: hidden;
-    }
-
-    /* Subtle radial glow behind the avatar */
-    .profile-picture-section::before {
-      content: '';
-      position: absolute;
-      top: 50%;
-      left: 50%;
-      transform: translate(-50%, -50%);
-      width: 220px;
-      height: 220px;
-      background: radial-gradient(circle, rgba(201, 162, 39, 0.12) 0%, transparent 70%);
-      border-radius: 50%;
-      pointer-events: none;
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr);
+      grid-template-areas:
+        "pic name"
+        "pic email"
+        "pic note"
+        "pic remove";
+      align-content: center;
+      justify-items: start;
+      column-gap: var(--bn-space-4);
+      padding: var(--bn-space-4);
+      margin-bottom: var(--bn-space-4);
+      background: var(--bn-white);
+      border: 1px solid var(--bn-gray-lighter);
+      border-radius: var(--bn-radius-lg);
+      box-shadow: var(--bn-shadow-xs);
     }
 
     .profile-picture-wrapper {
+      grid-area: pic;
+      align-self: center;
       position: relative;
       display: inline-block;
-      margin-bottom: var(--bn-space-5);
       cursor: pointer;
-      transition: transform 0.3s var(--bn-ease-out);
-    }
-
-    .profile-picture-wrapper:hover {
-      transform: scale(1.03);
     }
 
     .profile-picture {
-      width: 120px;
-      height: 120px;
+      width: 88px;
+      height: 88px;
       border-radius: var(--bn-radius-full);
-      background: rgba(255, 255, 255, 0.08);
+      background: var(--bn-gray-100);
       display: flex;
       align-items: center;
       justify-content: center;
       font-family: var(--bn-font-sans);
-      font-size: 2.5rem;
+      font-size: 2rem;
       font-weight: 700;
-      color: var(--bn-white);
-      border: 3px solid rgba(201, 162, 39, 0.4);
+      color: var(--bn-primary);
+      border: 1px solid var(--bn-gray-lighter);
       overflow: hidden;
-      transition: border-color 0.3s ease, box-shadow 0.3s ease;
-      box-shadow: 0 0 30px rgba(201, 162, 39, 0.08);
     }
 
     .profile-picture-wrapper:hover .profile-picture {
-      border-color: var(--bn-accent);
-      box-shadow: 0 0 40px rgba(201, 162, 39, 0.2);
+      border-color: var(--bn-gray-400);
     }
 
     .profile-picture img {
@@ -81,31 +68,25 @@
       object-fit: cover;
     }
 
-    /* Hidden file input — label on .profile-picture-wrapper triggers it */
+    /* Hidden file input: the label on .profile-picture-wrapper triggers it */
     .profile-picture-input {
       display: none;
     }
 
     .profile-picture-edit {
       position: absolute;
-      bottom: 4px;
-      right: 4px;
-      width: 38px;
-      height: 38px;
+      bottom: 0;
+      right: 0;
+      width: 30px;
+      height: 30px;
       border-radius: var(--bn-radius-full);
       background: var(--bn-accent);
-      border: 3px solid var(--bn-primary);
+      border: 2px solid var(--bn-white);
       display: flex;
       align-items: center;
       justify-content: center;
       cursor: pointer;
-      transition: all var(--bn-transition-fast);
-      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
       pointer-events: none; /* click passes through to the label wrapping the wrapper */
-    }
-
-    .profile-picture-wrapper:hover .profile-picture-edit {
-      transform: scale(1.08);
     }
 
     .profile-picture-edit svg {
@@ -115,55 +96,48 @@
     }
 
     .profile-name {
+      grid-area: name;
+      align-self: end;
       font-family: var(--bn-font-sans);
       font-size: var(--bn-text-xl);
       font-weight: 700;
-      color: var(--bn-white);
-      margin-bottom: var(--bn-space-1);
-      letter-spacing: -0.01em;
+      color: var(--bn-dark);
+      overflow-wrap: anywhere;
     }
 
     .profile-email {
+      grid-area: email;
       font-family: var(--bn-font-sans);
       font-size: var(--bn-text-sm);
-      font-weight: 500;
-      color: rgba(255, 255, 255, 0.6);
+      color: var(--bn-gray);
+      overflow-wrap: anywhere;
     }
 
-    /* "Change photo" hint — appears on hover */
+    /* The label wrapping the photo already says "change"; the hint is not needed. */
     .profile-picture-hint {
-      font-family: var(--bn-font-sans);
-      font-size: var(--bn-text-xs);
-      color: var(--bn-accent);
-      margin-top: var(--bn-space-2);
-      font-weight: 600;
-      opacity: 0;
-      transition: opacity 0.3s ease;
-    }
-
-    .profile-picture-wrapper:hover + .profile-picture-hint,
-    .profile-picture-hint:hover {
-      opacity: 1;
+      display: none;
     }
 
     .profile-picture-note {
+      grid-area: note;
       font-family: var(--bn-font-sans);
       font-size: var(--bn-text-xs);
-      color: rgba(255, 255, 255, 0.6);
+      color: var(--bn-gray);
       margin-top: var(--bn-space-1);
     }
 
     .profile-picture-remove {
+      grid-area: remove;
       min-height: 44px;
-      margin: var(--bn-space-2) 0 var(--bn-space-3);
+      margin: var(--bn-space-1) 0 0;
       padding: 0 var(--bn-space-4);
-      background: transparent;
-      border: 1px solid rgba(255, 255, 255, 0.4);
+      background: var(--bn-white);
+      border: 1px solid var(--bn-gray-lighter);
       border-radius: var(--bn-radius-md);
       font-family: var(--bn-font-sans);
       font-size: var(--bn-text-sm);
       font-weight: 600;
-      color: var(--bn-white);
+      color: var(--bn-dark);
       cursor: pointer;
     }
 
@@ -177,41 +151,16 @@
       cursor: default;
     }
 
+    /* Tabs use the shared .tabs / .tab look (pages.css); this only lets the strip scroll on a phone. */
     .settings-tabs {
-      display: flex;
-      gap: var(--bn-space-2);
-      padding: var(--bn-space-2);
-      background: var(--bn-gray-100);
-      border-radius: var(--bn-radius-full);
-      margin-bottom: var(--bn-space-6);
       overflow-x: auto;
+      max-width: 100%;
+      margin-bottom: var(--bn-space-4);
     }
 
-    .settings-tab {
-      display: inline-flex;
-      align-items: center;
-      justify-content: center;
-      min-height: 44px;
-      padding: var(--bn-space-3) var(--bn-space-5);
-      border: none;
-      background: transparent;
-      border-radius: var(--bn-radius-full);
-      font-size: var(--bn-text-sm);
-      font-weight: 600;
-      color: var(--bn-gray);
-      cursor: pointer;
-      transition: all var(--bn-transition-fast);
+    .settings-tabs .tab {
       white-space: nowrap;
-    }
-
-    .settings-tab.active {
-      background: var(--bn-white);
-      color: var(--bn-dark);
-      box-shadow: var(--bn-shadow-sm);
-    }
-
-    .settings-tab:hover:not(.active) {
-      color: var(--bn-dark);
+      flex-shrink: 0;
     }
 
     .settings-tab:focus-visible,
@@ -251,8 +200,6 @@
       font-size: var(--bn-text-sm);
       font-weight: 700;
       color: var(--bn-gray);
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
       margin-bottom: var(--bn-space-4);
     }
 
@@ -404,6 +351,34 @@
       color: var(--bn-gray);
       margin-bottom: var(--bn-space-4);
     }
+      .pref-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--bn-space-4);
+      cursor: pointer;
+    }
+    .pref-text {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      min-width: 0;
+    }
+    .pref-title {
+      font-size: var(--bn-text-sm);
+      font-weight: 600;
+      color: var(--bn-dark);
+    }
+    .pref-desc {
+      font-size: var(--bn-text-sm);
+      color: var(--bn-gray);
+    }
+    .pref-switch {
+      flex-shrink: 0;
+      width: 20px;
+      height: 20px;
+      accent-color: var(--bn-primary);
+    }
   </style>
 </head>
 <body data-nav-variant="admin" data-nav-active-page="settings" data-nav-page-title="Settings">
@@ -441,11 +416,11 @@
     </div>
 
     <!-- Settings Tabs -->
-    <div class="settings-tabs">
-      <button class="settings-tab active" data-panel="personal">Personal</button>
-      <button class="settings-tab" data-panel="professional">Professional</button>
-      <button class="settings-tab" data-panel="security">Security</button>
-      <button class="settings-tab" data-panel="account">Account</button>
+    <div class="settings-tabs tabs">
+      <button class="settings-tab tab active" data-panel="personal">Personal</button>
+      <button class="settings-tab tab" data-panel="professional">Professional</button>
+      <button class="settings-tab tab" data-panel="security">Security</button>
+      <button class="settings-tab tab" data-panel="account">Account</button>
     </div>
 
     <!-- Personal Information Panel -->
@@ -457,8 +432,8 @@
           <h4 class="form-section-title">Display</h4>
           <label class="pref-row" for="prefShowCardInfo">
             <span class="pref-text">
-              <span class="pref-title">Show info buttons on cards</span>
-              <span class="pref-desc">The small “i” on summary cards that explains what each figure means. Turn off for a cleaner screen.</span>
+              <span class="pref-title">Show help buttons (?) on figures and columns</span>
+              <span class="pref-desc">The small ? next to a figure or column heading explains what it counts. Turn off for a cleaner screen.</span>
             </span>
             <input type="checkbox" id="prefShowCardInfo" class="pref-switch" checked>
           </label>

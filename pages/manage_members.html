@@ -15,15 +15,15 @@
   <link rel="icon" type="image/png" href="../assets/favicon.png">
   <style>
     .member-avatar {
-      width: 64px;
-      height: 64px;
+      width: 36px;
+      height: 36px;
       border-radius: var(--bn-radius-full);
-      background: var(--bn-gradient-primary);
+      background: var(--bn-primary);
       display: flex;
       align-items: center;
       justify-content: center;
       font-weight: 700;
-      font-size: var(--bn-text-xl);
+      font-size: var(--bn-text-sm);
       color: var(--bn-white);
       flex-shrink: 0;
       overflow: hidden;
@@ -39,13 +39,15 @@
     .member-info {
       flex: 1;
       min-width: 0;
+      display: flex;
+      align-items: center;
+      gap: var(--bn-space-3);
     }
 
     .member-name {
-      font-size: var(--bn-text-lg);
-      font-weight: 700;
+      font-size: var(--bn-text-sm);
+      font-weight: 600;
       color: var(--bn-dark);
-      margin-bottom: var(--bn-space-1);
     }
 
     .member-role {
@@ -55,12 +57,10 @@
       border-radius: var(--bn-radius-full);
       font-size: var(--bn-text-xs);
       font-weight: 600;
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
     }
 
     .member-role.admin {
-      background: var(--bn-accent);
+      background: var(--bn-accent-subtle);
       color: var(--bn-dark);
     }
 
@@ -89,8 +89,6 @@
     .member-detail-label {
       font-size: var(--bn-text-xs);
       color: var(--bn-gray);
-      text-transform: uppercase;
-      letter-spacing: 0.03em;
     }
 
     .member-detail-value {
@@ -144,49 +142,10 @@
     }
 
     .add-member-btn {
-      margin-bottom: var(--bn-space-6);
+      margin: var(--bn-space-4) 0;
     }
 
-    /* Filter Tabs */
-    .filter-tabs {
-      display: flex;
-      gap: var(--bn-space-2);
-      padding: var(--bn-space-2);
-      background: var(--bn-gray-100);
-      border-radius: var(--bn-radius-full);
-      margin-bottom: var(--bn-space-6);
-      width: fit-content;
-    }
-
-    .filter-tab {
-      padding: var(--bn-space-2) var(--bn-space-4);
-      min-height: 44px;
-      display: inline-flex;
-      align-items: center;
-      border: none;
-      background: transparent;
-      border-radius: var(--bn-radius-full);
-      font-size: var(--bn-text-sm);
-      font-weight: 600;
-      color: var(--bn-gray);
-      cursor: pointer;
-      transition: all var(--bn-transition-fast);
-    }
-
-    .filter-tab.active {
-      background: var(--bn-white);
-      color: var(--bn-dark);
-      box-shadow: var(--bn-shadow-sm);
-    }
-
-    .filter-tab:hover:not(.active) {
-      color: var(--bn-dark);
-    }
-
-    .filter-tab:focus-visible {
-      outline: 2px solid var(--bn-accent);
-      outline-offset: 2px;
-    }
+    /* Filter tabs use the shared .filter-tabs / .filter-tab look (pages.css). */
 
     /* Search Bar */
     .search-bar {
@@ -241,7 +200,7 @@
 
     .modal-content {
       background: var(--bn-white);
-      border-radius: var(--bn-radius-2xl);
+      border-radius: var(--bn-radius-lg);
       width: 100%;
       max-width: 800px; /* Increased from 680px for better spacing */
       max-height: 92vh; /* Increased from 90vh */
@@ -349,8 +308,6 @@
       font-size: var(--bn-text-sm);
       font-weight: 700;
       color: var(--bn-dark);
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
       margin-bottom: var(--bn-space-4);
       padding-bottom: var(--bn-space-2);
       border-bottom: 2px solid var(--bn-accent);
@@ -435,7 +392,7 @@
       width: 100px;
       height: 100px;
       border-radius: var(--bn-radius-full);
-      background: var(--bn-gradient-primary);
+      background: var(--bn-primary);
       display: flex;
       align-items: center;
       justify-content: center;
@@ -515,7 +472,7 @@
     .exit-note {
       margin-top: var(--bn-space-2);
       font-size: var(--bn-text-xs);
-      color: var(--bn-gray-600);
+      color: var(--bn-gray);
       line-height: 1.5;
     }
 
@@ -527,8 +484,6 @@
       display: inline-block;
       font-size: 10px;
       font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
       padding: 2px 8px;
       border-radius: 999px;
       background: var(--bn-danger-light);
@@ -580,7 +535,7 @@
         </div>
       </div>
 
-    <button class="btn btn-accent btn-block add-member-btn" id="addMemberBtn">
+    <button class="btn btn-accent add-member-btn" id="addMemberBtn">
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
         <line x1="12" y1="5" x2="12" y2="19"/>
         <line x1="5" y1="12" x2="19" y2="12"/>
@@ -634,7 +589,7 @@
         <form id="addMemberForm">
           <!-- Profile Picture -->
           <div class="profile-upload">
-            <div class="profile-preview" id="memberProfilePreview">👤</div>
+            <div class="profile-preview" id="memberProfilePreview"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></div>
             <button type="button" class="btn btn-ghost btn-sm" onclick="document.getElementById('memberProfilePicture').click()">Upload Photo</button>
             <input type="file" id="memberProfilePicture" accept="image/*" style="display: none;">
           </div>
@@ -823,7 +778,7 @@
           
           <!-- Profile Picture -->
           <div class="profile-upload">
-            <div class="profile-preview" id="editMemberProfilePreview">👤</div>
+            <div class="profile-preview" id="editMemberProfilePreview"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></div>
             <button type="button" class="btn btn-ghost btn-sm" onclick="document.getElementById('editMemberProfilePicture').click()">Change Photo</button>
             <input type="file" id="editMemberProfilePicture" accept="image/*" style="display: none;">
           </div>
@@ -847,7 +802,6 @@
         <button class="modal-close" id="closeDeleteMemberModal" aria-label="Close">&times;</button>
       </div>
       <div class="modal-body" style="text-align: center;">
-        <div style="font-size: 3rem; margin-bottom: var(--bn-space-4);">⚠️</div>
         <p style="margin-bottom: var(--bn-space-4); color: var(--bn-gray);">
           Are you sure you want to remove <strong id="deleteMemberName"></strong> from this group?
         </p>

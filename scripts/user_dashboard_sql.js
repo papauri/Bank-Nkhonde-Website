@@ -652,6 +652,8 @@ function renderFinancialOverview(ob, payments, loans, paymentsSummary) {
   // (seed + months + service fee), read directly from the server-computed
   // summary.
   setText("totalArrears", formatCurrency(summary.totalOwed));
+  // Red figure only when something is owed (CSS: #totalArrearsStat.is-owed).
+  document.getElementById("totalArrearsStat")?.classList.toggle("is-owed", toMinor(summary.totalOwed) > 0);
   renderArrearsPopover(summary);
 
   // Plain‑language breakdown under the tile: split arrears from penalties.
@@ -841,7 +843,7 @@ function applyDashboardMonthFilter() {
      100 of a 10,000 contribution — the 100 was approved, so Pending was 0 while
      9,900 was still owed, and the card looked broken. The 9,900 is ARREARS and
      is shown on its own card. Naming the state plainly is the fix. */
-  setText("pendingPaymentsLabel", `Awaiting Approval (${scopeLabel})`);
+  setText("pendingPaymentsLabel", `Awaiting approval (${scopeLabel})`);
 }
 
 /**
@@ -1049,7 +1051,7 @@ function renderWhatIOwe(ob, summary) {
   if (ob.seedMoney && ob.seedMoney.configured && toMinor(ob.seedMoney.arrears) > 0) {
     rows.push({
       type: "seed_money",
-      label: "🌱 Seed Money (entry obligation)",
+      label: "Seed money (entry obligation)",
       month: null,
       amountStr: String(ob.seedMoney.arrears),
       dueDate: ob.seedMoney.dueDate,
@@ -1391,10 +1393,10 @@ function renderGroupLending(data) {
     const tile = document.createElement("div");
     tile.className = "info-card";
     const label = document.createElement("div");
-    label.style.cssText = "font-size:var(--bn-text-xs); text-transform:uppercase; letter-spacing:0.04em; color:var(--bn-gray); font-weight:700;";
+    label.style.cssText = "font-size:var(--bn-text-sm); color:var(--bn-gray-700); font-weight:600;";
     label.textContent = t.label;
     const value = document.createElement("div");
-    value.style.cssText = `font-size:var(--bn-text-xl); font-weight:800; color:${t.accent}; margin:4px 0; overflow-wrap:anywhere;`;
+    value.style.cssText = `font-size:var(--bn-text-xl); font-weight:700; color:${t.accent}; margin:4px 0; overflow-wrap:anywhere;`;
     value.textContent = t.value;
     const note = document.createElement("div");
     note.style.cssText = "font-size:var(--bn-text-xs); color:var(--bn-gray);";
@@ -1406,7 +1408,7 @@ function renderGroupLending(data) {
 
   // --- Who has borrowed what. ---------------------------------------------
   const heading = document.createElement("div");
-  heading.style.cssText = "font-size:var(--bn-text-xs); font-weight:700; text-transform:uppercase; letter-spacing:0.04em; color:var(--bn-gray); margin-bottom:var(--bn-space-2);";
+  heading.style.cssText = "font-size:var(--bn-text-base); font-weight:700; color:var(--bn-dark); margin-bottom:var(--bn-space-2);";
   heading.textContent = "Members' loans";
   body.appendChild(heading);
 
@@ -2622,6 +2624,9 @@ function buildNotificationRow(notif) {
   const icon = document.createElement("div");
   icon.className = "notification-icon";
   icon.textContent = notificationIcon(String(notif.type || ""));
+  const notifKind = String(notif.type || "");
+  if (/approved/.test(notifKind)) icon.classList.add("is-ok");
+  else if (/rejected/.test(notifKind)) icon.classList.add("is-bad");
 
   const content = document.createElement("div");
   content.className = "notification-content";
@@ -2647,23 +2652,15 @@ function buildNotificationRow(notif) {
 }
 
 /**
- * Emoji for a notification type, matching the original mapping.
+ * Text of a notification icon: empty, the dot is CSS.
  * @param {string} type
  * @return {string}
  */
 function notificationIcon(type) {
-  const icons = {
-    loan_booking: "\u{1F4B0}",
-    loan_approved: "✅",
-    loan_rejected: "❌",
-    payment_upload: "\u{1F4E4}",
-    payment_approved: "✅",
-    payment_rejected: "❌",
-    broadcast: "\u{1F4E2}",
-    reminder: "⏰",
-    message: "\u{1F4AC}",
-  };
-  return icons[type] || "\u{1F514}";
+  // No emoji: the row shows a plain dot drawn by CSS (.notification-icon:empty::before),
+  // green for approved and red for rejected. The type argument is kept for callers.
+  void type;
+  return "";
 }
 
 /* ------------------------------------------------------------------ *
@@ -3611,12 +3608,14 @@ function isActiveLoan(status) {
  * @return {HTMLElement}
  */
 function buildEmptyState(icon, text) {
+  // The first argument used to be an emoji. It is ignored now: the icon element stays empty and
+  // the stylesheet draws one plain outline icon (design-system.css, .empty-state-icon).
   const wrap = document.createElement("div");
   wrap.className = "empty-state";
 
   const iconEl = document.createElement("div");
   iconEl.className = "empty-state-icon";
-  iconEl.textContent = icon;
+  iconEl.setAttribute("aria-hidden", "true");
 
   const textEl = document.createElement("p");
   textEl.className = "empty-state-text";

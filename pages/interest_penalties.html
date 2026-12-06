@@ -24,7 +24,7 @@
       width: 90%;
       max-height: 90vh;
       overflow-y: auto;
-      box-shadow: var(--bn-shadow-xl);
+      box-shadow: var(--bn-shadow-lg);
       animation: modalSlideIn 0.3s ease-out;
     }
 
@@ -169,7 +169,7 @@
     }
 
     .summary-card {
-      background: var(--bn-gradient-accent);
+      background: var(--bn-accent);
       border-radius: var(--bn-radius-lg);
       padding: var(--bn-space-5);
       text-align: center;
@@ -184,7 +184,7 @@
 
     .summary-value {
       font-size: var(--bn-text-2xl);
-      font-weight: 800;
+      font-weight: 700;
       color: var(--bn-dark);
     }
 
@@ -208,6 +208,9 @@
       white-space: normal;
       word-break: break-word;
     }
+      .quick-action-icon svg,
+    .empty-state-icon svg { display: block; margin: 0 auto; }
+    .quick-action-icon { color: var(--bn-gray); filter: none; }
   </style>
 </head>
 <body data-nav-variant="admin" data-nav-active-page="penalties" data-nav-page-title="Interest & Penalties">
@@ -280,7 +283,7 @@
       </div>
       <div class="content-section-body table-container" id="pendingPenaltiesWrap">
         <div class="empty-state">
-          <div class="empty-state-icon">⚖️</div>
+          <div class="empty-state-icon" aria-hidden="true"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="19" y1="5" x2="5" y2="19"/><circle cx="6.5" cy="6.5" r="2.5"/><circle cx="17.5" cy="17.5" r="2.5"/></svg></div>
           <p class="empty-state-text">No outstanding arrears</p>
         </div>
       </div>
@@ -293,7 +296,7 @@
       </div>
       <div class="content-section-body table-container" id="collectedInterestWrap">
         <div class="empty-state">
-          <div class="empty-state-icon">💰</div>
+          <div class="empty-state-icon" aria-hidden="true"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2"/><path d="M6 12h.01M18 12h.01"/></svg></div>
           <p class="empty-state-text">No interest collected yet</p>
         </div>
       </div>

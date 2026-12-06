@@ -27,13 +27,10 @@
       border: 1px solid var(--bn-gray-lighter);
       border-radius: var(--bn-radius-lg);
       padding: var(--bn-space-5);
-      transition: all var(--bn-transition-base);
     }
 
-    .breakdown-card:hover {
-      border-color: var(--bn-accent);
-      box-shadow: var(--bn-shadow-md);
-      transform: translateY(-2px);
+    .breakdown-card {
+      box-shadow: var(--bn-shadow-xs);
     }
 
     .breakdown-card-header {
@@ -46,14 +43,13 @@
     .breakdown-card-title {
       font-size: var(--bn-text-sm);
       font-weight: 600;
-      color: var(--bn-gray);
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
+      color: var(--bn-gray-700);
     }
 
     .breakdown-card-value {
       font-size: var(--bn-text-2xl);
-      font-weight: 800;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
       color: var(--bn-dark);
       margin-bottom: var(--bn-space-2);
     }
@@ -68,7 +64,7 @@
 
     .breakdown-card-progress-bar {
       height: 100%;
-      background: var(--bn-gradient-accent);
+      background: var(--bn-accent);
       border-radius: var(--bn-radius-full);
       transition: width var(--bn-transition-base);
     }
@@ -102,12 +98,10 @@
     .contributions-table th {
       padding: var(--bn-space-4);
       text-align: left;
-      font-size: var(--bn-text-xs);
-      font-weight: 700;
+      font-size: var(--bn-text-sm);
+      font-weight: 600;
       color: var(--bn-gray-700);
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
-      border-bottom: 2px solid var(--bn-gray-lighter);
+      border-bottom: 1px solid var(--bn-gray-lighter);
     }
 
     .contributions-table td {
@@ -208,7 +202,7 @@
       height: 16px;
       border-radius: 50%;
       background: var(--bn-white);
-      border: 3px solid var(--bn-accent);
+      border: 3px solid var(--bn-gray-400);
     }
 
     .history-item-card {
@@ -220,8 +214,7 @@
     }
 
     .history-item-card:hover {
-      border-color: var(--bn-accent);
-      box-shadow: var(--bn-shadow-sm);
+      border-color: var(--bn-gray-400);
     }
 
     .history-item-header {
@@ -308,6 +301,9 @@
         grid-template-columns: 1fr;
       }
     }
+      .quick-action-icon svg,
+    .empty-state-icon svg { display: block; margin: 0 auto; }
+    .quick-action-icon { color: var(--bn-gray); filter: none; }
   </style>
 </head>
 <body data-nav-variant="admin" data-nav-active-page="contributions" data-nav-page-title="Contributions">
@@ -342,26 +338,26 @@
       <div class="page-stats">
         <div class="page-stat">
           <div class="page-stat-value success" id="totalContributed">MWK 0</div>
-          <div class="page-stat-label">Total Contributed</div>
+          <div class="page-stat-label">Collected</div>
         </div>
         <div class="page-stat">
           <div class="page-stat-value info" id="thisMonth">MWK 0</div>
-          <div class="page-stat-label">This Month</div>
+          <div class="page-stat-label">Expected</div>
         </div>
         <div class="page-stat">
           <div class="page-stat-value warning" id="pendingAmount">MWK 0</div>
-          <div class="page-stat-label">Pending</div>
+          <div class="page-stat-label">Outstanding</div>
         </div>
         <div class="page-stat">
           <div class="page-stat-value" id="memberCount">0</div>
-          <div class="page-stat-label">Contributors</div>
+          <div class="page-stat-label">Members paid</div>
         </div>
       </div>
 
     <!-- Monthly Breakdown -->
     <section class="content-section">
       <div class="content-section-header">
-        <h2 class="content-section-title">Monthly Breakdown</h2>
+        <h2 class="content-section-title">Monthly breakdown</h2>
         <select class="form-select section-select-compact" id="monthSelector">
           <option value="">Select Month...</option>
         </select>
@@ -376,7 +372,7 @@
         <div class="contributions-table-wrapper">
           <div class="contributions-table" id="contributionsList">
             <div class="empty-state">
-              <div class="empty-state-icon">📊</div>
+              <div class="empty-state-icon" aria-hidden="true"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg></div>
               <p class="empty-state-text">Select a group and month to view contributions</p>
             </div>
           </div>
@@ -387,7 +383,7 @@
     <!-- Contribution History -->
     <section class="content-section">
       <div class="content-section-header">
-        <h2 class="content-section-title">Contribution History</h2>
+        <h2 class="content-section-title">Contribution history</h2>
         <select class="form-select section-select-compact" id="historyYearSelector">
           <option value="">All Years</option>
         </select>
@@ -395,7 +391,7 @@
       <div class="content-section-body">
         <div class="history-timeline" id="contributionHistory">
           <div class="empty-state">
-            <div class="empty-state-icon">📋</div>
+            <div class="empty-state-icon" aria-hidden="true"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="16" y2="17"/></svg></div>
             <p class="empty-state-text">No contribution history available</p>
           </div>
         </div>

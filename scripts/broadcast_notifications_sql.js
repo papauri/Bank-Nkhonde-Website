@@ -204,11 +204,11 @@ async function loadRecentBroadcasts() {
   if (!container) return;
 
   container.textContent = "";
-  container.appendChild(emptyState("⏳", "Loading..."));
+  container.appendChild(emptyState("", "Loading..."));
 
   if (!currentGroupId) {
     container.textContent = "";
-    container.appendChild(emptyState("📢", "Select a group to view broadcasts."));
+    container.appendChild(emptyState("", "Select a group to view broadcasts."));
     return;
   }
 
@@ -219,7 +219,7 @@ async function loadRecentBroadcasts() {
     container.textContent = "";
 
     if (broadcasts.length === 0) {
-      container.appendChild(emptyState("📢", "No broadcasts yet"));
+      container.appendChild(emptyState("", "No broadcasts yet"));
       return;
     }
 
@@ -228,7 +228,7 @@ async function loadRecentBroadcasts() {
     });
   } catch (error) {
     container.textContent = "";
-    container.appendChild(emptyState("❌", "Error loading broadcasts"));
+    container.appendChild(emptyState("", "Error loading broadcasts"));
     handleApiError(error, "Error loading recent broadcasts");
   }
 }
@@ -271,11 +271,9 @@ function el(tag, className) {
 
 function emptyState(icon, text) {
   const wrap = el("div", "empty-state");
-  const i = el("div", "empty-state-icon");
-  i.textContent = icon;
   const p = el("p", "empty-state-text");
   p.textContent = text;
-  wrap.append(i, p);
+  wrap.append(p);
   return wrap;
 }
 

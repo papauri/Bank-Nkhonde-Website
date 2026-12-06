@@ -43,6 +43,8 @@ import {
   downloadExport,
 } from "./api.js";
 import { makeStatClickable, scrollToId } from "./ui.js";
+import { pageStatInfo } from "./card_info.js";
+import { attachColumnHelp } from "./column_help.js";
 // The exit panels show money, and a bare "100000.00" is not a figure anyone
 // should be asked to authorise a payout against.
 import { formatCurrency } from "./utils_financial.js";
@@ -253,6 +255,19 @@ function updateStats(members) {
   setText("activeMembers", active);
   setText("adminCount", admins);
   setText("pendingMembers", pending);
+  [
+    ["totalMembers", "Total members", "Everyone on this group's member list, whatever their status."],
+    ["activeMembers", "Active members", "Members whose status is active."],
+    ["adminCount", "Admins", "Members whose role is admin, senior admin or treasurer."],
+    ["pendingMembers", "Pending members", "Members whose status is pending, waiting to be activated."],
+  ].forEach(([id, title, description]) => {
+    const card = document.getElementById(id)?.closest(".page-stat");
+    if (card) pageStatInfo(card, { title, description });
+  });
+  attachColumnHelp(".table-container .table", {
+    "Role": "The member's role in this group: member, admin, senior admin or treasurer.",
+    "Status": "Active, pending, or no longer in the group (terminated or deceased).",
+  });
 }
 
 // ── Render roster ───────────────────────────────────────────────────────────
@@ -317,8 +332,8 @@ function createMemberRow(member) {
   nameEl.textContent = member.fullName || "Unknown";
   if (isCurrentUser) {
     const you = document.createElement("span");
-    you.textContent = "YOU";
-    you.style.cssText = "background: var(--bn-accent); color: var(--bn-dark); padding: 2px 8px; border-radius: 12px; font-size: 10px; font-weight: 700; margin-left: 8px;";
+    you.textContent = "You";
+    you.style.cssText = "background: var(--bn-gray-100); color: var(--bn-gray-700); padding: 2px 8px; border-radius: 999px; font-size: var(--bn-text-xs); font-weight: 600; margin-left: 8px;";
     nameEl.appendChild(you);
   }
   memberWrap.append(avatar, nameEl);
@@ -514,7 +529,7 @@ function showTemporaryPassword(fullName, tempPassword) {
   strong.textContent = `Temporary password for ${fullName}: `;
   const code = document.createElement("code");
   code.textContent = tempPassword;
-  code.style.cssText = "font-size: 1rem; letter-spacing: 0.03em;";
+  code.style.cssText = "font-size: 1rem;";
   const hint = document.createElement("div");
   hint.textContent = "Share it securely. They should change it on first login. This is shown only once.";
   hint.style.cssText = "font-size: var(--bn-text-xs, 12px); color: var(--bn-gray, #777); margin-top: 4px;";

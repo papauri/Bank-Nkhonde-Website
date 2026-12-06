@@ -56,7 +56,7 @@
       flex-shrink: 0;
       border: 2px solid var(--bn-gray-lighter);
       overflow: hidden;
-      background: linear-gradient(135deg, #E2E8F0 0%, #F1F5F9 100%);
+      background: var(--bn-gray-100);
       display: flex;
       align-items: center;
       justify-content: center;
@@ -155,7 +155,7 @@
       height: 24px;
       border-radius: var(--bn-radius-sm);
       background: var(--bn-gray-100);
-      color: var(--bn-gray-600);
+      color: var(--bn-gray);
       display: flex;
       align-items: center;
       justify-content: center;
@@ -225,8 +225,6 @@
     .guarantor-label {
       font-size: 10px;
       color: var(--bn-gray-400);
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
       font-weight: 600;
       margin-bottom: 4px;
     }
@@ -316,7 +314,7 @@
     .modal-content {
       background: var(--bn-white);
       border-radius: var(--bn-radius-xl);
-      box-shadow: var(--bn-shadow-xl);
+      box-shadow: var(--bn-shadow-lg);
       width: 100%;
       max-width: 500px;
       max-height: 90vh;
@@ -408,9 +406,12 @@
       font-weight: 500;
       margin-top: 0;
     }
+      .quick-action-icon svg,
+    .empty-state-icon svg { display: block; margin: 0 auto; }
+    .quick-action-icon { color: var(--bn-gray); filter: none; }
   </style>
 </head>
-<body class="user-page" data-nav-variant="user-sidebar" data-nav-active-page="contacts">
+<body class="user-page" data-nav-variant="user-sidebar" data-nav-active-page="contacts" data-nav-page-title="Contacts">
   <!-- Page Content -->
   <main class="main-content" id="mainContent">
    <div class="dashboard-content">
@@ -436,7 +437,7 @@
       </div>
       <div class="content-section-body" id="contactsList">
         <div class="empty-state">
-          <div class="empty-state-icon">📇</div>
+          <div class="empty-state-icon" aria-hidden="true"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg></div>
           <p class="empty-state-text">Select a group to view contacts</p>
         </div>
       </div>

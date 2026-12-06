@@ -207,7 +207,7 @@ async function loadMessages() {
     const list = messagesList();
     if (list) {
       list.textContent = "";
-      list.appendChild(emptyState("❌", "Error loading messages"));
+      list.appendChild(emptyState("", "Error loading messages"));
     }
   } finally {
     showSpinner(false);
@@ -313,7 +313,7 @@ function filterMessages() {
     let emptyMessage = "No messages found";
     if (currentFilter === "unread") emptyMessage = "No unread messages";
     else if (currentFilter === "read") emptyMessage = "No read messages";
-    list.appendChild(emptyState("📬", emptyMessage));
+    list.appendChild(emptyState("", emptyMessage));
     return;
   }
 
@@ -597,13 +597,10 @@ async function markAllAsRead() {
 function emptyState(icon, text) {
   const wrap = document.createElement("div");
   wrap.className = "empty-state";
-  const iconEl = document.createElement("div");
-  iconEl.className = "empty-state-icon";
-  iconEl.textContent = icon;
   const textEl = document.createElement("p");
   textEl.className = "empty-state-text";
   textEl.textContent = text;
-  wrap.append(iconEl, textEl);
+  wrap.append(textEl);
   return wrap;
 }
 

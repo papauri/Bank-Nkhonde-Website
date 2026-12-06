@@ -30,11 +30,17 @@
     /* Details column (folded live-penalty note, seed_money_overview_sql.js's
        createSeedMoneyRow) — cap width so it doesn't dominate the row, same
        treatment as manage_loans.html's #loansTable Details column. */
-    #seedMoneyTable th:nth-child(8),
+    #seedMoneyTable th { white-space: nowrap; }
+    @media (min-width: 769px) {
+      #seedMoneyTable th, #seedMoneyTable td { padding-left: var(--bn-space-3); padding-right: var(--bn-space-3); }
+    }
+    #seedMoneyTable td.cell-right { white-space: nowrap; }
     #seedMoneyTable td:nth-child(8) {
-      max-width: 260px;
+      min-width: 0;
+      max-width: 200px;
       white-space: normal;
-      word-break: break-word;
+      word-break: normal;
+      overflow-wrap: break-word;
     }
 
     /* Progress bar cell — capped at desktop so the bar doesn't stretch to the
@@ -43,8 +49,8 @@
        flex item, same treatment as manage_loans.html's #loansTable
        .loan-progress. */
     #seedMoneyTable td[data-label="Progress"] .progress-bar {
-      max-width: 160px;
-      min-width: 100px;
+      max-width: 120px;
+      min-width: 80px;
       margin: 0 auto;
     }
 
@@ -87,7 +93,7 @@
         </div>
         <div class="page-stat">
           <div class="page-stat-value warning" id="pendingAmount">MWK 0</div>
-          <div class="page-stat-label">Pending</div>
+          <div class="page-stat-label">Outstanding</div>
         </div>
         <div class="page-stat">
           <div class="page-stat-value" id="paidCount">0</div>
@@ -102,7 +108,7 @@
     <!-- Seed Money List -->
     <section class="content-section">
       <div class="content-section-header">
-        <h2 class="content-section-title">Member Status</h2>
+        <h2 class="content-section-title">Member status</h2>
         <div class="tabs">
           <button class="tab active" data-filter="all">All</button>
           <button class="tab" data-filter="paid">Paid</button>
@@ -118,7 +124,7 @@
               <th class="cell-right">Required</th>
               <th class="cell-right">Paid</th>
               <th class="cell-right">Outstanding</th>
-              <th>Due Date</th>
+              <th>Due date</th>
               <th>Progress</th>
               <th>Details</th>
             </tr>

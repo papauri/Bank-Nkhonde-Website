@@ -24,35 +24,8 @@
     }
 
     .loan-card:hover {
-      box-shadow: var(--bn-shadow-md);
-      border-color: var(--bn-accent);
-    }
-
-    .loan-card-header {
-      padding: var(--bn-space-4) var(--bn-space-5);
-      background: var(--bn-gray-100);
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      border-bottom: 1px solid var(--bn-gray-lighter);
-    }
-
-    .loan-borrower {
-      display: flex;
-      align-items: center;
-      gap: var(--bn-space-3);
-    }
-
-    .loan-borrower-avatar {
-      width: 40px;
-      height: 40px;
-      border-radius: var(--bn-radius-full);
-      background: var(--bn-gradient-primary);
-      color: var(--bn-white);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-weight: 700;
+      box-shadow: var(--bn-shadow-sm);
+      border-color: var(--bn-gray-400);
     }
 
     .loan-borrower-name {
@@ -60,9 +33,7 @@
       color: var(--bn-dark);
     }
 
-    /* Small inline borrower identity for table rows (Loans / Pending
-       Payments tables) — denser than the .loan-borrower-avatar card
-       treatment above, reuses the same gradient token. */
+    /* Small inline borrower identity for table rows (Loans / Pending Payments tables). */
     .table-borrower {
       display: flex;
       align-items: center;
@@ -74,7 +45,7 @@
       width: 26px;
       height: 26px;
       border-radius: var(--bn-radius-full);
-      background: var(--bn-gradient-primary);
+      background: var(--bn-primary);
       color: var(--bn-white);
       display: flex;
       align-items: center;
@@ -95,36 +66,6 @@
       color: var(--bn-gray);
     }
 
-    .loan-card-body {
-      padding: var(--bn-space-5);
-    }
-
-    .loan-details-grid {
-      display: grid;
-      grid-template-columns: repeat(4, 1fr);
-      gap: var(--bn-space-4);
-      margin-bottom: var(--bn-space-5);
-    }
-
-    .loan-detail {
-      text-align: center;
-      padding: var(--bn-space-3);
-      background: var(--bn-gray-100);
-      border-radius: var(--bn-radius-lg);
-    }
-
-    .loan-detail-value {
-      font-size: var(--bn-text-lg);
-      font-weight: 700;
-      color: var(--bn-dark);
-    }
-
-    .loan-detail-label {
-      font-size: var(--bn-text-xs);
-      color: var(--bn-gray);
-      margin-top: 2px;
-    }
-
     .loan-progress {
       margin-bottom: var(--bn-space-5);
     }
@@ -138,7 +79,7 @@
 
     .loan-progress-fill {
       height: 100%;
-      background: var(--bn-gradient-accent);
+      background: var(--bn-accent);
       border-radius: var(--bn-radius-full);
       transition: width 0.5s ease;
     }
@@ -203,10 +144,8 @@
 
     .loan-details-box-label {
       font-size: var(--bn-text-xs);
-      color: var(--bn-gray);
-      margin-bottom: 8px;
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
+      color: var(--bn-gray-700);
+      margin-bottom: var(--bn-space-2);
       font-weight: 600;
     }
 
@@ -219,15 +158,12 @@
       background: var(--bn-danger-light);
       padding: var(--bn-space-3);
       border-radius: var(--bn-radius-md);
-      border-left: 3px solid var(--bn-danger);
     }
 
     .loan-rejected-box-label {
       font-size: var(--bn-text-xs);
-      color: var(--bn-danger);
-      margin-bottom: 8px;
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
+      color: var(--bn-danger-dark);
+      margin-bottom: var(--bn-space-2);
       font-weight: 600;
     }
 
@@ -269,44 +205,15 @@
       }
     }
 
+    /* Status tabs use the shared .tabs / .tab look (pages.css); this only lets the strip scroll on a phone. */
     .action-tabs {
-      display: flex;
-      gap: var(--bn-space-2);
-      margin-bottom: var(--bn-space-6);
-      padding: var(--bn-space-2);
-      background: var(--bn-gray-100);
-      border-radius: var(--bn-radius-full);
       overflow-x: auto;
+      max-width: 100%;
+      margin-bottom: var(--bn-space-4);
     }
-
-    .action-tab {
-      padding: var(--bn-space-3) var(--bn-space-5);
-      min-height: 44px;
-      border: none;
-      background: transparent;
-      border-radius: var(--bn-radius-full);
-      font-size: var(--bn-text-sm);
-      font-weight: 600;
-      color: var(--bn-gray);
-      cursor: pointer;
-      transition: all var(--bn-transition-fast);
+    .action-tabs .tab {
       white-space: nowrap;
-    }
-
-    .action-tab:hover:not(.active) {
-      color: var(--bn-dark);
-      background: var(--bn-white);
-    }
-
-    .action-tab:focus-visible {
-      outline: 2px solid var(--bn-accent);
-      outline-offset: 2px;
-    }
-
-    .action-tab.active {
-      background: var(--bn-white);
-      color: var(--bn-dark);
-      box-shadow: var(--bn-shadow-sm);
+      flex-shrink: 0;
     }
 
     /* ── Borrower filter bar ──────────────────────────────────────────────
@@ -321,13 +228,10 @@
     }
 
     .loan-filter-label {
-      font-size: var(--bn-text-xs);
-      font-weight: 700;
-      color: var(--bn-gray);
-      text-transform: uppercase;
-      letter-spacing: var(--bn-tracking-wider);
+      font-size: var(--bn-text-sm);
+      font-weight: 600;
+      color: var(--bn-gray-700);
     }
-
     .loan-filter-select {
       min-width: 220px;
       max-width: 100%;
@@ -355,11 +259,6 @@
         margin-bottom: var(--bn-space-4);
         scroll-padding-inline: var(--bn-space-2);
         -webkit-overflow-scrolling: touch;
-      }
-
-      .action-tab {
-        padding: var(--bn-space-3) var(--bn-space-4);
-        font-size: var(--bn-text-xs);
       }
     }
 
@@ -432,10 +331,8 @@
     .admin-tool-summary-state {
       flex-shrink: 0;
       font-size: var(--bn-text-xs);
-      font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: var(--bn-tracking-wider);
-      color: var(--bn-gray);
+      font-weight: 600;
+      color: var(--bn-gray-700);
       background: var(--bn-gray-100);
       border-radius: var(--bn-radius-full);
       padding: 4px var(--bn-space-3);
@@ -524,8 +421,8 @@
     }
 
     .loan-standing-panel {
-      background: var(--bn-gray-50, #f9fafb);
-      border-left: 3px solid var(--bn-accent);
+      background: var(--bn-gray-50);
+      border: 1px solid var(--bn-gray-lighter);
       border-radius: var(--bn-radius-md);
       padding: var(--bn-space-4);
       margin: var(--bn-space-3);
@@ -638,43 +535,41 @@
       margin-bottom: var(--bn-space-4);
     }
     .acct-total {
-      position: relative;
       display: block;
       width: 100%;
-      background: var(--bn-gray-50);
+      background: var(--bn-white);
       border: 1px solid var(--bn-gray-lighter);
       border-radius: var(--bn-radius-lg);
-      /* Room for the "i" toggle in the corner. */
-      padding: var(--bn-space-4) calc(var(--bn-space-6) + 18px) var(--bn-space-4) var(--bn-space-4);
+      box-shadow: var(--bn-shadow-xs);
+      padding: var(--bn-space-4);
       /* Reset so a <button> tile matches a <div> tile exactly. */
       font: inherit;
       text-align: left;
       color: inherit;
-      transition:
-        transform var(--bn-transition-base),
-        box-shadow var(--bn-transition-base),
-        border-color var(--bn-transition-base);
+      transition: box-shadow var(--bn-transition-fast), border-color var(--bn-transition-fast);
     }
     .acct-total.is-clickable {
       cursor: pointer;
     }
     .acct-total.is-clickable:hover {
-      transform: translateY(-2px);
-      box-shadow: var(--bn-shadow-md);
-      border-color: var(--bn-accent);
+      box-shadow: var(--bn-shadow-sm);
+      border-color: var(--bn-gray-400);
+    }
+    .acct-total.is-clickable:focus-visible {
+      outline: 2px solid var(--bn-accent);
+      outline-offset: 2px;
     }
     .acct-total-label {
-      font-size: var(--bn-text-xs);
+      font-size: var(--bn-text-sm);
       font-weight: 600;
-      color: var(--bn-gray);
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
+      color: var(--bn-gray-700);
       margin-bottom: var(--bn-space-1);
     }
     .acct-total-value {
       font-size: var(--bn-text-xl);
-      font-weight: 800;
+      font-weight: 700;
       color: var(--bn-dark);
+      font-variant-numeric: tabular-nums;
     }
     .acct-total-value.pos { color: var(--bn-success-dark, var(--bn-success)); }
     .acct-total-value.neg { color: var(--bn-danger-dark, var(--bn-danger)); }
@@ -742,15 +637,15 @@
       text-align: left;
       font: inherit;
       cursor: pointer;
-      transition:
-        transform var(--bn-transition-base),
-        box-shadow var(--bn-transition-base),
-        border-color var(--bn-transition-base);
+      transition: box-shadow var(--bn-transition-base), border-color var(--bn-transition-base);
     }
     .acct-category:hover {
-      transform: translateY(-2px);
-      box-shadow: var(--bn-shadow-md);
-      border-color: var(--bn-accent);
+      box-shadow: var(--bn-shadow-sm);
+      border-color: var(--bn-gray-400);
+    }
+    .acct-category:focus-visible {
+      outline: 2px solid var(--bn-accent);
+      outline-offset: 2px;
     }
     .acct-category-head {
       display: flex;
@@ -774,7 +669,7 @@
     }
     .acct-category-amount {
       font-size: var(--bn-text-xl);
-      font-weight: 800;
+      font-weight: 700;
       color: var(--bn-dark);
       font-variant-numeric: tabular-nums;
       line-height: 1.2;
@@ -843,6 +738,47 @@
     @media (max-width: 480px) {
       .loan-type-name { flex-basis: 88px; }
     }
+      .quick-action-icon svg,
+    .empty-state-icon svg { display: block; margin: 0 auto; }
+    .quick-action-icon { color: var(--bn-gray); filter: none; }
+      .section-label {
+      margin: var(--bn-space-5) 0 var(--bn-space-3);
+      font-size: var(--bn-text-sm);
+      font-weight: 700;
+      color: var(--bn-gray-700);
+    }
+    .modal-subhead {
+      font-size: var(--bn-text-sm);
+      font-weight: 700;
+      color: var(--bn-gray-700);
+      margin-bottom: var(--bn-space-3);
+    }
+    .pending-panel {
+      margin-bottom: var(--bn-space-6);
+      padding: var(--bn-space-4);
+      background: var(--bn-white);
+      border: 1px solid var(--bn-gray-lighter);
+      border-radius: var(--bn-radius-lg);
+      box-shadow: var(--bn-shadow-xs);
+    }
+    .pending-panel-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: var(--bn-space-3);
+      margin-bottom: var(--bn-space-4);
+    }
+    .pending-panel-title {
+      font-size: var(--bn-text-base);
+      font-weight: 700;
+      color: var(--bn-dark);
+      margin: 0 0 var(--bn-space-1);
+    }
+    .pending-panel-sub {
+      font-size: var(--bn-text-sm);
+      color: var(--bn-gray);
+      margin: 0;
+    }
   </style>
 </head>
 <body data-nav-variant="admin" data-nav-active-page="loans" data-nav-page-title="Manage Loans">
@@ -910,29 +846,29 @@
     <!-- Quick Actions -->
     <div class="quick-action-grid">
       <div class="quick-action-card" id="newLoanBtn">
-        <div class="quick-action-icon">💰</div>
+        <div class="quick-action-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2"/><path d="M6 12h.01M18 12h.01"/></svg></div>
         <div class="quick-action-title">New Loan</div>
         <div class="quick-action-desc">Disburse loan to member</div>
       </div>
       <div class="quick-action-card" id="recordPaymentBtn">
-        <div class="quick-action-icon">💳</div>
+        <div class="quick-action-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2"/><path d="M6 12h.01M18 12h.01"/></svg></div>
         <div class="quick-action-title">Record Payment</div>
         <div class="quick-action-desc">Manual loan repayment</div>
       </div>
       <div class="quick-action-card" id="loanSettingsBtn">
-        <div class="quick-action-icon">⚙️</div>
+        <div class="quick-action-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg></div>
         <div class="quick-action-title">Loan Settings</div>
         <div class="quick-action-desc">Interest & penalties</div>
       </div>
       <div class="quick-action-card" id="communicationsBtn">
-        <div class="quick-action-icon">📧</div>
+        <div class="quick-action-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"/><polyline points="22,6 12,13 2,6"/></svg></div>
         <div class="quick-action-title">Communications</div>
         <div class="quick-action-desc">Send reminders</div>
       </div>
       <!-- Entry point for the relocated Forced Loans panel at the foot of
            the page: opens it and scrolls to it. -->
       <div class="quick-action-card" id="forcedLoansShortcut">
-        <div class="quick-action-icon">⚡</div>
+        <div class="quick-action-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg></div>
         <div class="quick-action-title">Forced Loans</div>
         <div class="quick-action-desc">Interest deficit rules</div>
       </div>
@@ -941,13 +877,13 @@
     <!-- Status tabs. "All Loans" was previously only reachable from the
          removed #loanFilterDropdown; it is a tab now so status filtering
          lives in exactly one control. -->
-    <div class="action-tabs">
-      <button class="action-tab" data-tab="all">All Loans</button>
-      <button class="action-tab active" data-tab="pending">Pending Requests</button>
-      <button class="action-tab" data-tab="active">Active — Still Owing</button>
-      <button class="action-tab" data-tab="repaid">Fully Repaid</button>
-      <button class="action-tab" data-tab="cancelled">Cancelled</button>
-      <button class="action-tab" data-tab="overdue">Overdue</button>
+    <div class="action-tabs tabs">
+      <button class="action-tab tab" data-tab="all">All Loans</button>
+      <button class="action-tab tab active" data-tab="pending">Pending Requests</button>
+      <button class="action-tab tab" data-tab="active">Active — Still Owing</button>
+      <button class="action-tab tab" data-tab="repaid">Fully Repaid</button>
+      <button class="action-tab tab" data-tab="cancelled">Cancelled</button>
+      <button class="action-tab tab" data-tab="overdue">Overdue</button>
     </div>
 
     <!-- Borrower filter.
@@ -971,13 +907,13 @@
     </div>
 
     <!-- Pending Loan Payments Section -->
-    <div id="pendingLoanPaymentsSection" style="margin-bottom: var(--bn-space-6); padding: var(--bn-space-5); background: rgba(251, 191, 36, 0.1); border: 2px solid var(--bn-warning); border-radius: var(--bn-radius-xl);">
-      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: var(--bn-space-4);">
+    <div id="pendingLoanPaymentsSection" class="pending-panel">
+      <div class="pending-panel-head">
         <div>
-          <h3 style="font-size: var(--bn-text-lg); font-weight: 700; color: var(--bn-dark); margin-bottom: var(--bn-space-1);">⏳ Pending Loan Payments</h3>
-          <p style="font-size: var(--bn-text-sm); color: var(--bn-gray);">Review and approve member loan payment submissions</p>
+          <h3 class="pending-panel-title">Pending loan payments</h3>
+          <p class="pending-panel-sub">Review and approve member loan payment submissions</p>
         </div>
-        <span class="badge badge-warning" id="pendingPaymentsCountBadge" style="font-size: var(--bn-text-sm); padding: var(--bn-space-2) var(--bn-space-3);">0</span>
+        <span class="badge badge-warning" id="pendingPaymentsCountBadge">0</span>
       </div>
       <div class="table-container">
         <table class="table table-responsive" id="pendingLoanPaymentsTable">
@@ -1040,7 +976,7 @@
          #forcedLoansResults, ...) and never references the section itself. -->
     <details class="admin-tool-panel" id="forcedLoansPanel">
       <summary class="admin-tool-summary">
-        <span class="admin-tool-summary-icon" aria-hidden="true">⚡</span>
+        <span class="admin-tool-summary-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg></span>
         <span class="admin-tool-summary-text">
           <span class="admin-tool-summary-title">Forced Loans</span>
           <span class="admin-tool-summary-desc">Automatic loans for members with interest payment deficits</span>
@@ -1050,11 +986,11 @@
     <div id="forcedLoansSection" style="padding: var(--bn-space-5) 0 0;">
       <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: var(--bn-space-4);">
         <div>
-          <h3 style="font-size: var(--bn-text-lg); font-weight: 700; color: var(--bn-dark); margin-bottom: var(--bn-space-1);">⚡ Forced Loans Management</h3>
+          <h3 class="pending-panel-title">Forced loans management</h3>
           <p style="font-size: var(--bn-text-sm); color: var(--bn-gray); margin: 0;">Configure and manage automatic loans for members with interest payment deficits</p>
         </div>
         <div style="display: flex; gap: var(--bn-space-2); align-items: center;">
-          <div style="display: flex; align-items: center; gap: var(--bn-space-2); padding: var(--bn-space-2) var(--bn-space-3); background: rgba(255, 255, 255, 0.6); border-radius: var(--bn-radius-lg);">
+          <div style="display: flex; align-items: center; gap: var(--bn-space-2); padding: var(--bn-space-2) var(--bn-space-3); background: var(--bn-gray-50); border-radius: var(--bn-radius-lg);">
             <span style="font-size: var(--bn-text-sm); color: var(--bn-gray);" id="forcedLoansStatus">Disabled</span>
             <label class="switch" style="position: relative; display: inline-block; width: 48px; height: 24px;">
               <input type="checkbox" id="forcedLoansToggle" style="opacity: 0; width: 0; height: 0;">
@@ -1078,7 +1014,7 @@
       </div>
       
       <!-- Configuration Display -->
-      <div id="forcedLoansConfig" style="display: none; margin-bottom: var(--bn-space-4); padding: var(--bn-space-4); background: rgba(255, 255, 255, 0.6); border-radius: var(--bn-radius-lg); border: 1px solid rgba(239, 68, 68, 0.15);">
+      <div id="forcedLoansConfig" style="display: none; margin-bottom: var(--bn-space-4); padding: var(--bn-space-4); background: var(--bn-gray-50); border-radius: var(--bn-radius-lg); border: 1px solid var(--bn-gray-lighter);">
         <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: var(--bn-space-4);">
           <div>
             <div style="font-size: var(--bn-text-xs); color: var(--bn-gray); margin-bottom: 4px;">Method</div>
@@ -1098,20 +1034,20 @@
       <!-- Results -->
       <div id="forcedLoansResults" style="display: none;">
         <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: var(--bn-space-3); margin-bottom: var(--bn-space-4);">
-          <div style="text-align: center; padding: var(--bn-space-3); background: rgba(255, 255, 255, 0.6); border-radius: var(--bn-radius-lg);">
-            <div style="font-size: var(--bn-text-2xl); font-weight: 800; color: var(--bn-danger);" id="totalForcedLoans">0</div>
+          <div style="text-align: center; padding: var(--bn-space-3); background: var(--bn-gray-50); border-radius: var(--bn-radius-lg);">
+            <div style="font-size: var(--bn-text-2xl); font-weight: 700; color: var(--bn-danger);" id="totalForcedLoans">0</div>
             <div style="font-size: var(--bn-text-xs); color: var(--bn-gray); margin-top: 4px;">Forced Loans</div>
           </div>
-          <div style="text-align: center; padding: var(--bn-space-3); background: rgba(255, 255, 255, 0.6); border-radius: var(--bn-radius-lg);">
-            <div style="font-size: var(--bn-text-2xl); font-weight: 800; color: var(--bn-warning);" id="totalDeficitAmount">MWK 0</div>
+          <div style="text-align: center; padding: var(--bn-space-3); background: var(--bn-gray-50); border-radius: var(--bn-radius-lg);">
+            <div style="font-size: var(--bn-text-2xl); font-weight: 700; color: var(--bn-warning);" id="totalDeficitAmount">MWK 0</div>
             <div style="font-size: var(--bn-text-xs); color: var(--bn-gray); margin-top: 4px;">Total Deficit</div>
           </div>
-          <div style="text-align: center; padding: var(--bn-space-3); background: rgba(255, 255, 255, 0.6); border-radius: var(--bn-radius-lg);">
-            <div style="font-size: var(--bn-text-2xl); font-weight: 800; color: var(--bn-primary);" id="highestInterestPaid">MWK 0</div>
+          <div style="text-align: center; padding: var(--bn-space-3); background: var(--bn-gray-50); border-radius: var(--bn-radius-lg);">
+            <div style="font-size: var(--bn-text-2xl); font-weight: 700; color: var(--bn-primary);" id="highestInterestPaid">MWK 0</div>
             <div style="font-size: var(--bn-text-xs); color: var(--bn-gray); margin-top: 4px;">Highest Interest</div>
           </div>
-          <div style="text-align: center; padding: var(--bn-space-3); background: rgba(255, 255, 255, 0.6); border-radius: var(--bn-radius-lg);">
-            <div style="font-size: var(--bn-text-2xl); font-weight: 800; color: var(--bn-gray);" id="membersAffected">0</div>
+          <div style="text-align: center; padding: var(--bn-space-3); background: var(--bn-gray-50); border-radius: var(--bn-radius-lg);">
+            <div style="font-size: var(--bn-text-2xl); font-weight: 700; color: var(--bn-gray);" id="membersAffected">0</div>
             <div style="font-size: var(--bn-text-xs); color: var(--bn-gray); margin-top: 4px;">Members</div>
           </div>
         </div>
@@ -1122,7 +1058,7 @@
       <!-- Empty State -->
       <div id="forcedLoansEmptyState">
         <div class="empty-state">
-          <div class="empty-state-icon">⚙️</div>
+          <div class="empty-state-icon" aria-hidden="true"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg></div>
           <p class="empty-state-text">Enable forced loans to manage interest payment deficits</p>
           <p style="font-size: var(--bn-text-sm); color: var(--bn-gray); max-width: 480px; margin: var(--bn-space-2) auto 0;">The system will create loans for members who haven't paid enough interest compared to the highest payer</p>
         </div>
@@ -1274,7 +1210,7 @@
       <div class="modal-body">
         <form id="loanSettingsForm">
           <div class="form-section" style="margin-bottom: var(--bn-space-6);">
-            <h4 style="font-size: var(--bn-text-sm); font-weight: 700; color: var(--bn-gray); text-transform: uppercase; margin-bottom: var(--bn-space-4);">Interest Rates</h4>
+            <h4 class="modal-subhead">Interest Rates</h4>
             <div class="form-row">
               <div class="form-group">
                 <label class="form-label">Month 1 Interest (%)</label>
@@ -1291,7 +1227,7 @@
             </div>
           </div>
           <div class="form-section" style="margin-bottom: var(--bn-space-6);">
-            <h4 style="font-size: var(--bn-text-sm); font-weight: 700; color: var(--bn-gray); text-transform: uppercase; margin-bottom: var(--bn-space-4);">Penalties</h4>
+            <h4 class="modal-subhead">Penalties</h4>
             <div class="form-row">
               <div class="form-group">
                 <label class="form-label">Late Payment Penalty (%)</label>
@@ -1304,7 +1240,7 @@
             </div>
           </div>
           <div class="form-section">
-            <h4 style="font-size: var(--bn-text-sm); font-weight: 700; color: var(--bn-gray); text-transform: uppercase; margin-bottom: var(--bn-space-4);">Loan Limits</h4>
+            <h4 class="modal-subhead">Loan Limits</h4>
             <div class="form-row">
               <div class="form-group">
                 <label class="form-label">Minimum Loan (MWK)</label>
@@ -1317,7 +1253,7 @@
             </div>
           </div>
           <div class="form-section">
-            <h4 style="font-size: var(--bn-text-sm); font-weight: 700; color: var(--bn-gray); text-transform: uppercase; margin-bottom: var(--bn-space-4);">Loan Eligibility</h4>
+            <h4 class="modal-subhead">Loan Eligibility</h4>
             <div class="form-group">
               <label class="form-label">Max active loans per member</label>
               <input type="number" class="form-input" id="maxActiveLoans" min="1" step="1">
@@ -1395,7 +1331,7 @@
   <div class="modal-overlay hidden" id="forcedLoansConfigModal">
     <div class="modal-content" style="max-width: 560px;">
       <div class="modal-header">
-        <h2 class="modal-title">⚡ Forced Loans Configuration</h2>
+        <h2 class="modal-title">Forced loans configuration</h2>
         <button class="modal-close" id="closeForcedLoansConfigModal" aria-label="Close">&times;</button>
       </div>
       <div class="modal-body">

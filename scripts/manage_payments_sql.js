@@ -681,6 +681,7 @@ function acctTotalTile(label, value, cls, opts = {}) {
 
   const l = document.createElement("div");
   l.className = "acct-total-label";
+  l.setAttribute("data-info-label", "");
   l.textContent = label;
   const v = document.createElement("div");
   v.className = "acct-total-value" + (cls ? " " + cls : "");
@@ -850,15 +851,30 @@ function renderCompliance() {
       )
     );
   }
-  panel.appendChild(
-    complianceRow(
-      `${d.month} ${d.year} — this month`,
-      formatCurrency(d.collectedThisMonth),
-      formatCurrency(d.expectedThisMonth),
-      monthPct,
-      monthNote
-    )
+  const monthRow = complianceRow(
+    `${d.month} ${d.year} — this month`,
+    formatCurrency(d.collectedThisMonth),
+    formatCurrency(d.expectedThisMonth),
+    monthPct,
+    monthNote
   );
+  monthRow.classList.add("has-info");
+  monthRow.querySelector(".compliance-title")?.setAttribute("data-info-label", "");
+  attachCardInfo(monthRow, {
+    label: "About this month",
+    content: infoContent({
+      title: "This month",
+      description:
+        "What members have paid toward this calendar month, against what the group's rules ask for this month. "
+        + "From the group's collection report; it does not include earlier months or penalties.",
+      rows: [
+        ["Collected this month", formatCurrency(d.collectedThisMonth)],
+        ["Expected this month", formatCurrency(d.expectedThisMonth)],
+        ["Still expected", formatCurrency(d.shortfallThisMonth)],
+      ],
+    }),
+  });
+  panel.appendChild(monthRow);
 
   // ── Row 2: cycle-to-date — the row the member list reconciles to ───────────
   if (toDate) {
@@ -904,6 +920,7 @@ function renderCompliance() {
       toDateNote
     );
     row.classList.add("has-info");
+    row.querySelector(".compliance-title")?.setAttribute("data-info-label", "");
     // The ONLY info panel in the app that passed a bare string, so it opened as
     // a wall of prose with no title and none of the derivation rows every other
     // panel shows. Now on the shared shape: title → sentence → the figures.
@@ -1091,7 +1108,7 @@ function renderCategoryBreakdown(period) {
     } else {
       const ok = document.createElement("span");
       ok.className = "acct-category-ok";
-      ok.textContent = "✓ nobody owes this";
+      ok.textContent = "Nobody owes this";
       meta.appendChild(ok);
     }
 
@@ -1102,6 +1119,21 @@ function renderCategoryBreakdown(period) {
         ?.scrollIntoView({behavior: "smooth", block: "start"});
     });
     host.appendChild(card);
+    name.setAttribute("data-info-label", "");
+    attachCardInfo(card, {
+      label: `About ${r.cat.label}`,
+      content: infoContent({
+        title: r.cat.label,
+        description:
+          `Money received for ${r.cat.label.toLowerCase()} ${acctPeriodLabel(period).toLowerCase()}: payments `
+          + "that are approved or completed. The line below counts members the group's collection report "
+          + "still lists as missing this category, as of today.",
+        rows: [
+          ["Collected", formatCurrency(r.collected)],
+          ["Members still missing it", String(r.owingMembers)],
+        ],
+      }),
+    });
   });
 }
 
@@ -1275,11 +1307,11 @@ function renderAccountantSummary() {
        clauses instead of being collapsed into one ambiguous count. */
     if (membersOwingN === 0) {
       b.className = "acct-banner caught-up";
-      b.textContent = "✓ All caught up — every member is paid up to date";
+      b.textContent = "All caught up: every member is paid up to date";
     } else if (membersBehindN > 0) {
       b.className = "acct-banner follow-up";
       const parts = [
-        `⚠ ${membersBehindN} of ${membersOwingN} member${membersOwingN === 1 ? "" : "s"} who owe money ${membersBehindN === 1 ? "is" : "are"} LATE`,
+        `${membersBehindN} of ${membersOwingN} member${membersOwingN === 1 ? "" : "s"} who owe money ${membersBehindN === 1 ? "is" : "are"} late`,
         `${formatCurrency(overdueStr)} overdue now`,
       ];
       if (numberOf(notYetDueStr) > 0) {
@@ -1294,7 +1326,7 @@ function renderAccountantSummary() {
       // "behind" here would accuse members who have not missed anything.
       b.className = "acct-banner follow-up";
       b.textContent =
-        `⚠ ${membersOwingN} member${membersOwingN === 1 ? "" : "s"} still owe ${formatCurrency(outstandingStr)} — ` +
+        `${membersOwingN} member${membersOwingN === 1 ? "" : "s"} still owe ${formatCurrency(outstandingStr)} — ` +
         "nothing is late yet";
     }
     banner.appendChild(b);
@@ -1525,12 +1557,12 @@ function buildFollowupRow(f) {
   const state = document.createElement("span");
   state.className =
     "acct-followup-state" + (f.isOverdue ? " is-overdue" : " is-pending");
-  state.textContent = f.isOverdue ? "LATE" : "not due yet";
+  state.textContent = f.isOverdue ? "Late" : "Not due yet";
 
   const toggleBtn = document.createElement("button");
   toggleBtn.type = "button";
   toggleBtn.className = "btn btn-ghost btn-sm";
-  toggleBtn.textContent = "▾ Detail";
+  toggleBtn.textContent = "Detail";
   toggleBtn.style.cssText = "font-size: var(--bn-text-xs);";
 
   const payBtn = document.createElement("button");
@@ -1554,15 +1586,15 @@ function buildFollowupRow(f) {
     const open = !detail.hidden;
     detail.hidden = open;
     detail.style.display = open ? "none" : "block";
-    toggleBtn.textContent = open ? "▾ Detail" : "▴ Detail";
+    toggleBtn.textContent = open ? "Detail" : "Hide detail";
   });
 
   const addGroup = (heading, items, isLate) => {
     if (!items.length) return;
     const h = document.createElement("div");
     h.style.cssText =
-      "font-size: var(--bn-text-xs); font-weight: 700; text-transform: uppercase; " +
-      "letter-spacing: 0.04em; margin: var(--bn-space-2) 0 var(--bn-space-1); color: " +
+      "font-size: var(--bn-text-xs); font-weight: 700; " +
+      "margin: var(--bn-space-2) 0 var(--bn-space-1); color: " +
       (isLate ? "var(--bn-danger-dark)" : "var(--bn-gray)") + ";";
     h.textContent = heading;
     detail.appendChild(h);
@@ -1576,7 +1608,7 @@ function buildFollowupRow(f) {
       l.style.cssText = isSeed
         ? "color: var(--bn-warning-dark); font-weight: 600;"
         : "color: var(--bn-gray-700); font-weight: 500;";
-      l.textContent = isSeed ? `🌱 ${label} (entry obligation)` : label;
+      l.textContent = isSeed ? `${label} (entry obligation)` : label;
       const r = document.createElement("span");
       r.style.cssText = "color: var(--bn-gray); white-space: nowrap;";
       r.textContent = isLate ? "past its due date" : "due later this cycle";
@@ -1675,39 +1707,33 @@ function emptyStateRow(tab) {
 
   const byTab = {
     pending: {
-      icon: "✅",
       title: "Nothing awaiting approval",
       description: "Every submitted payment has been reviewed.",
       good: true,
       actions: [record],
     },
     arrears: {
-      icon: "✅",
       title: "No one is in arrears",
       description: "Every member is up to date on what they owe.",
       good: true,
       actions: [],
     },
     seed: {
-      icon: "🌱",
       title: "No seed money recorded yet",
       description: "Seed money is the joining contribution each member pays once.",
       actions: [record],
     },
     monthly: {
-      icon: "📅",
       title: "No monthly contributions yet",
       description: "Monthly contributions will appear here as members pay them.",
       actions: [record],
     },
     servicefee: {
-      icon: "🧾",
       title: "No service fees recorded",
       description: "Service fees appear here once the group starts collecting them.",
       actions: [record],
     },
     recent: {
-      icon: "📄",
       title: "No payment activity yet",
       description: "Recorded payments will show here, newest first.",
       actions: [record],
@@ -2365,7 +2391,7 @@ async function updatePaymentOwedInfo() {
   // admin fill the form and be refused by the server.
   if (rowFullyPaid(row)) {
     const done = el("p", "text-emphasis");
-    done.textContent = "✓ This obligation is already paid in full — no further payment is due.";
+    done.textContent = "This obligation is already paid in full — no further payment is due.";
     container.appendChild(done);
   }
 
@@ -2756,7 +2782,7 @@ function renderAllPaymentDetailsTable() {
     : allPayments;
 
   if (rows.length === 0) {
-    container.appendChild(emptyState({ icon: "📋", title: "No payments found" }));
+    container.appendChild(emptyState({ title: "No payments found" }));
     return;
   }
 

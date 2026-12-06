@@ -49,6 +49,7 @@
 import {apiGet, requireSession, listMyGroups, ApiError, redirectToLogin, downloadExport} from "./api.js";
 import { formatCurrency } from "./utils_financial.js";
 import { mountAccountingDownload } from "./accounting_download.js";
+import { attachCardInfo, infoContent } from "./card_info.js";
 
 const REPORT_ADMIN_ROLES = ["admin", "senior_admin", "treasurer"];
 const SETTLED_STATUSES = ["approved", "completed"];
@@ -336,7 +337,30 @@ function liveArrearsFor(uid) {
 }
 
 // ── Summary tiles (each figure a single server field — no client math) ────
+// Plain-language helper for each summary card: what it counts, from where, for which period.
+const SUMMARY_CARD_HELP = [
+  ["totalIncome", "Total income", "totalContributed", "Every settled (approved or completed) contribution the group has received: seed money, monthly contributions and service fees. Added up by the server for the whole group, all time."],
+  ["totalDisbursements", "Total disbursements", "totalDisbursed", "The principal of every loan the group has paid out to members, as added up by the server. All time."],
+  ["netPosition", "Net position", "cashPosition", "Cash the group should hold: money received (contributions, loan repayments, interest, penalties collected) less loans paid out and share-out payments made. Worked out by the server, all time."],
+  ["outstandingLoans", "Outstanding loans", "outstandingLoanPrincipal", "Loan principal members still owe, as worked out by the server. Interest and penalties are not included. Today's position."],
+];
+function attachSummaryHelp() {
+  SUMMARY_CARD_HELP.forEach(([id, title, key, description]) => {
+    const card = document.getElementById(id)?.closest(".info-card");
+    if (!card) return;
+    attachCardInfo(card, {
+      label: `About ${title}`,
+      content: infoContent({
+        title,
+        description,
+        rows: accountingSummary ? [[title, formatCurrency(accountingSummary[key])]] : undefined,
+      }),
+    });
+  });
+}
+
 function renderSummaryTiles() {
+  attachSummaryHelp();
   if (!accountingSummary) {
     // Server figure unavailable — leave tiles showing their last-known/default
     // value rather than inventing a client-computed number.
@@ -359,7 +383,7 @@ function renderAccountingSummary() {
     const row = document.createElement("tr");
     const td = document.createElement("td");
     td.colSpan = 2;
-    td.appendChild(emptyState("📊", "Accounting summary unavailable right now"));
+    td.appendChild(emptyState("", "Accounting summary unavailable right now"));
     row.appendChild(td);
     tbody.appendChild(row);
     return;
@@ -428,7 +452,7 @@ function memberContributionsSection() {
   section.appendChild(heading);
 
   if (members.length === 0) {
-    section.appendChild(emptyState("👥", "No members in this group yet"));
+    section.appendChild(emptyState("", "No members in this group yet"));
     return section;
   }
 
@@ -516,7 +540,7 @@ function loanSummarySection() {
   section.appendChild(heading);
 
   if (loans.length === 0) {
-    section.appendChild(emptyState("💰", "No loans recorded"));
+    section.appendChild(emptyState("", "No loans recorded"));
     return section;
   }
 
@@ -593,7 +617,7 @@ function clearStatementSections() {
   [statementContributionsEl(), statementLoanAccountEl(), statementPenaltiesEl()].forEach((container) => {
     if (!container) return;
     container.textContent = "";
-    container.appendChild(emptyState("📄", "Select a member to view their statement"));
+    container.appendChild(emptyState("", "Select a member to view their statement"));
   });
 }
 
@@ -812,11 +836,9 @@ function el(tag, className) {
 
 function emptyState(icon, text) {
   const wrap = el("div", "empty-state");
-  const i = el("div", "empty-state-icon");
-  i.textContent = icon;
   const p = el("p", "empty-state-text");
   p.textContent = text;
-  wrap.append(i, p);
+  wrap.append(p);
   return wrap;
 }
 

@@ -17,7 +17,7 @@
       display: flex;
       align-items: center;
       justify-content: center;
-      background: var(--bn-gradient-primary);
+      background: var(--bn-primary);
       padding: var(--bn-space-6);
     }
 
@@ -25,8 +25,8 @@
       width: 100%;
       max-width: 700px;
       background: var(--bn-white);
-      border-radius: var(--bn-radius-2xl);
-      box-shadow: var(--bn-shadow-xl);
+      border-radius: var(--bn-radius-lg);
+      box-shadow: var(--bn-shadow-lg);
       overflow: hidden;
       max-height: 90vh;
       overflow-y: auto;
@@ -43,7 +43,7 @@
 
     .profile-header h1 {
       font-size: var(--bn-text-2xl);
-      font-weight: 800;
+      font-weight: 700;
       color: var(--bn-white);
       margin-bottom: var(--bn-space-2);
     }
@@ -196,7 +196,7 @@
              reachable. -->
         <div class="avatar-upload">
           <label for="profilePictureInput" class="avatar-upload-label">
-            <div class="avatar-preview" id="profilePicturePreview">👤</div>
+            <div class="avatar-preview" id="profilePicturePreview"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></div>
             <span class="avatar-upload-hint">Click to add a photo</span>
           </label>
           <input type="file" id="profilePictureInput" accept="image/*" class="profile-picture-input">

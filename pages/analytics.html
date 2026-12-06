@@ -38,6 +38,20 @@
     }
     #accountingFiguresBlock { margin-bottom: var(--bn-space-2); }
 
+    /* Chart: solid bars and a normal-size title (the shared sheet still carries gradient bars). */
+    .fin-title {
+      font-size: var(--bn-text-base);
+      font-weight: 700;
+      color: var(--bn-dark);
+      margin: 0 0 var(--bn-space-3);
+    }
+    .fin-bar.collected { background: var(--bn-accent); }
+    .fin-bar.disbursed { background: var(--bn-danger); }
+    .fin-month-label { text-transform: none; letter-spacing: normal; }
+    .fin-kpi-label { text-transform: none; letter-spacing: normal; font-size: var(--bn-text-sm); }
+    #memberPerformanceTable td.cell-right, #memberPerformanceTable th { white-space: nowrap; }
+    .content-section-body .table-empty-cell { text-align: center; padding: var(--bn-space-4); color: var(--bn-gray); }
+
     /* Card base */
     .breakdown-card {
       background: var(--bn-white);
@@ -48,27 +62,23 @@
       position: relative;
     }
     .breakdown-card:hover {
-      border-color: var(--bn-accent);
-      box-shadow: var(--bn-shadow-md);
-      transform: translateY(-2px);
+      border-color: var(--bn-gray-400);
+      box-shadow: var(--bn-shadow-sm);
     }
     .breakdown-card-header {
       display: flex;
       align-items: center;
       justify-content: space-between;
       margin-bottom: var(--bn-space-2);
-      padding-right: 24px;
     }
     .breakdown-card-title {
-      font-size: var(--bn-text-xs);
+      font-size: var(--bn-text-sm);
       font-weight: 600;
-      color: var(--bn-gray);
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
+      color: var(--bn-gray-700);
     }
     .breakdown-card-value {
       font-size: var(--bn-text-xl);
-      font-weight: 800;
+      font-weight: 700;
       color: var(--bn-dark);
       overflow-wrap: break-word;
     }
@@ -81,10 +91,7 @@
     }
 
     .page-stats { overflow: visible; }
-    .page-stats .page-stat {
-      padding-right: calc(26px + var(--bn-space-4));
-      position: relative;
-    }
+    .page-stats .page-stat { position: relative; }
 
     /* ============================================
        MONTHLY TREND CHART
@@ -105,27 +112,28 @@
       border: 1px solid var(--bn-gray-lighter);
       border-radius: var(--bn-radius-lg);
       padding: var(--bn-space-4);
-      text-align: center;
+      display: flex;
+      flex-direction: column;
     }
+    .health-card-label { order: 0; }
+    .health-card-value { order: 1; }
+    .health-card-sub { order: 2; }
     .health-card-value {
       font-size: var(--bn-text-2xl);
-      font-weight: 800;
+      font-weight: 700;
       color: var(--bn-dark);
     }
     .health-card-value.pos { color: var(--bn-success); }
     .health-card-value.warn { color: var(--bn-warning); }
     .health-card-value.neg { color: var(--bn-danger); }
     .health-card-label {
-      font-size: var(--bn-text-xs);
+      font-size: var(--bn-text-sm);
       font-weight: 600;
-      color: var(--bn-gray);
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
-      margin-top: var(--bn-space-1);
+      color: var(--bn-gray-700);
     }
     .health-card-sub {
       font-size: var(--bn-text-xs);
-      color: var(--bn-gray-600);
+      color: var(--bn-gray);
       margin-top: var(--bn-space-1);
     }
 
@@ -173,7 +181,7 @@
       width: 32px;
       height: 32px;
       border-radius: var(--bn-radius-full);
-      background: var(--bn-gradient-primary);
+      background: var(--bn-primary);
       color: var(--bn-white);
       display: flex;
       align-items: center;
@@ -257,11 +265,9 @@
       padding: var(--bn-space-3);
       border-radius: var(--bn-radius-md);
       background: var(--bn-gray-50);
-      border-left: 3px solid var(--bn-gray-300);
+      border: 1px solid var(--bn-gray-lighter);
       min-width: 0;
     }
-    .followup-summary-item.is-overdue { border-left-color: var(--bn-danger); }
-    .followup-summary-item.is-upcoming { border-left-color: var(--bn-gray-400); }
 
     .followup-summary-label {
       display: block;
@@ -358,7 +364,7 @@
     <!-- Financial Trends -->
     <section class="content-section">
       <div class="content-section-header">
-        <h2 class="content-section-title">Financial Trends</h2>
+        <h2 class="content-section-title">Financial trends</h2>
       </div>
       <div class="content-section-body">
         <div id="monthlyTrendChart" class="monthly-trend-chart"></div>
@@ -368,7 +374,7 @@
     <!-- Group Accounting Position -->
     <section class="content-section">
       <div class="content-section-header">
-        <h2 class="content-section-title">Accounting Position</h2>
+        <h2 class="content-section-title">Accounting position</h2>
       </div>
       <div class="content-section-body">
         <div id="accountingFiguresBlock" class="charts-grid"></div>
@@ -378,38 +384,38 @@
     <!-- Group Health -->
     <section class="content-section">
       <div class="content-section-header">
-        <h2 class="content-section-title">Group Health</h2>
+        <h2 class="content-section-title">Group health</h2>
       </div>
       <div class="content-section-body">
         <div class="group-health-grid" id="groupHealthGrid">
           <div class="health-card">
             <div class="health-card-value" id="healthCollectionRate">-</div>
-            <div class="health-card-label">Collection Rate</div>
-            <div class="health-card-sub">Approved vs expected</div>
+            <div class="health-card-label" data-info-label>Collection rate</div>
+            <div class="health-card-sub">Contributions vs loans owed</div>
           </div>
           <div class="health-card">
             <div class="health-card-value" id="healthMembersPaying">-</div>
-            <div class="health-card-label">Members Paying</div>
+            <div class="health-card-label" data-info-label>Members paying</div>
             <div class="health-card-sub">At least one contribution</div>
           </div>
           <div class="health-card">
             <div class="health-card-value" id="healthAvgContribution">-</div>
-            <div class="health-card-label">Avg Contribution</div>
+            <div class="health-card-label" data-info-label>Average contribution</div>
             <div class="health-card-sub">Per member</div>
           </div>
           <div class="health-card">
             <div class="health-card-value" id="healthLoanUtilisation">-</div>
-            <div class="health-card-label">Loan Utilisation</div>
+            <div class="health-card-label" data-info-label>Loan utilisation</div>
             <div class="health-card-sub">Disbursed vs collected</div>
           </div>
           <div class="health-card">
             <div class="health-card-value" id="healthInterestYield">-</div>
-            <div class="health-card-label">Interest Yield</div>
+            <div class="health-card-label" data-info-label>Interest yield</div>
             <div class="health-card-sub">Interest vs loans disbursed</div>
           </div>
           <div class="health-card">
             <div class="health-card-value" id="healthPenaltyRate">-</div>
-            <div class="health-card-label">Penalty Recovery</div>
+            <div class="health-card-label" data-info-label>Penalty recovery</div>
             <div class="health-card-sub">Collected vs charged</div>
           </div>
         </div>
@@ -419,7 +425,7 @@
     <!-- Members To Follow Up -->
     <section class="content-section">
       <div class="content-section-header">
-        <h2 class="content-section-title">Members to Follow Up</h2>
+        <h2 class="content-section-title">Members to follow up</h2>
         <span class="badge badge-danger" id="followupCount">0</span>
       </div>
       <!-- OVERDUE vs UPCOMING, stated separately. This list only ever chases
@@ -446,7 +452,7 @@
     <!-- Member Performance -->
     <section class="content-section">
       <div class="content-section-header">
-        <h2 class="content-section-title">Member Performance</h2>
+        <h2 class="content-section-title">Member performance</h2>
       </div>
       <div class="content-section-body">
         <div class="table-container">

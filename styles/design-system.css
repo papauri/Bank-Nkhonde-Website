@@ -78,28 +78,32 @@
   --glass-blur: 20px;
   
   /* Background Gradients */
-  --bn-gradient-primary: linear-gradient(135deg, #0A1628 0%, #1A2B47 100%);
-  --bn-gradient-accent: linear-gradient(135deg, #C9A227 0%, #E4C853 100%);
-  --bn-gradient-subtle: linear-gradient(180deg, #F8FAFC 0%, #EEF2F7 100%);
-  --bn-gradient-mesh: radial-gradient(ellipse at 30% 20%, rgba(201, 162, 39, 0.05) 0%, transparent 50%),
-                      radial-gradient(ellipse at 80% 80%, rgba(10, 22, 40, 0.03) 0%, transparent 50%);
+  /* UI refresh 2026-12: no gradients. These names stay because pages still reference them,
+     but each now resolves to a flat colour (a gradient of one colour keeps it valid in
+     background-image and background-clip contexts). */
+  --bn-gradient-primary: linear-gradient(var(--bn-primary), var(--bn-primary));
+  --bn-gradient-accent: linear-gradient(var(--bn-accent), var(--bn-accent));
+  --bn-gradient-subtle: linear-gradient(var(--bn-gray-50), var(--bn-gray-50));
+  --bn-gradient-mesh: linear-gradient(transparent, transparent);
   
   /* Premium Shadows */
   --bn-shadow-xs: 0 1px 2px rgba(10, 22, 40, 0.04);
-  --bn-shadow-sm: 0 2px 4px rgba(10, 22, 40, 0.06), 0 1px 2px rgba(10, 22, 40, 0.04);
-  --bn-shadow-md: 0 4px 8px rgba(10, 22, 40, 0.08), 0 2px 4px rgba(10, 22, 40, 0.04);
-  --bn-shadow-lg: 0 12px 24px rgba(10, 22, 40, 0.10), 0 4px 8px rgba(10, 22, 40, 0.06);
-  --bn-shadow-xl: 0 24px 48px rgba(10, 22, 40, 0.12), 0 8px 16px rgba(10, 22, 40, 0.08);
-  --bn-shadow-glow: 0 0 40px rgba(201, 162, 39, 0.15);
+  --bn-shadow-sm: 0 1px 3px rgba(10, 22, 40, 0.08), 0 1px 2px rgba(10, 22, 40, 0.04);
+  --bn-shadow-md: 0 2px 8px rgba(10, 22, 40, 0.08);
+  --bn-shadow-lg: 0 8px 20px rgba(10, 22, 40, 0.10);
+  --bn-shadow-xl: 0 12px 28px rgba(10, 22, 40, 0.14);
+  /* no glow: kept as a valid zero shadow so comma lists that use it still parse */
+  --bn-shadow-glow: 0 0 0 0 transparent;
   --bn-shadow-inset: inset 0 2px 4px rgba(10, 22, 40, 0.06);
   
   /* Border Radius - Generous Curves */
-  --bn-radius-sm: 8px;
-  --bn-radius-md: 12px;
-  --bn-radius-lg: 16px;
-  --bn-radius-xl: 20px;
-  --bn-radius-2xl: 24px;
-  --bn-radius-3xl: 32px;
+  /* UI refresh 2026-12: one radius scale. 8 = controls, 12 = cards and panels, 16 = modals. */
+  --bn-radius-sm: 6px;
+  --bn-radius-md: 8px;
+  --bn-radius-lg: 12px;
+  --bn-radius-xl: 12px;
+  --bn-radius-2xl: 16px;
+  --bn-radius-3xl: 16px;
   --bn-radius-full: 9999px;
   
   /* Spacing Scale - 4px base */
@@ -327,16 +331,15 @@ p {
 /* Standard Card */
 .card {
   background: var(--bn-white);
-  border-radius: var(--bn-radius-xl);
+  border-radius: var(--bn-radius-lg);
   padding: var(--bn-space-6);
-  box-shadow: var(--bn-shadow-sm);
+  box-shadow: var(--bn-shadow-xs);
   border: 1px solid var(--bn-gray-lighter);
   transition: all var(--bn-transition-base);
 }
 
 .card:hover {
-  box-shadow: var(--bn-shadow-md);
-  transform: translateY(-2px);
+  box-shadow: var(--bn-shadow-sm);
 }
 
 .card-header {
@@ -376,22 +379,19 @@ p {
 }
 
 .stat-card:hover {
-  border-color: var(--bn-accent);
-  box-shadow: var(--bn-shadow-glow);
+  border-color: var(--bn-gray-light);
 }
 
 .stat-label {
-  font-size: var(--bn-text-xs);
+  font-size: var(--bn-text-sm);
   font-weight: 600;
-  color: var(--bn-gray);
-  text-transform: uppercase;
-  letter-spacing: var(--bn-tracking-wider);
+  color: var(--bn-gray-700);
   margin-bottom: var(--bn-space-2);
 }
 
 .stat-value {
   font-size: var(--bn-text-3xl);
-  font-weight: 800;
+  font-weight: 700;
   color: var(--bn-dark);
   line-height: var(--bn-leading-none);
   font-feature-settings: 'tnum' 1;
@@ -427,13 +427,19 @@ p {
   font-size: var(--bn-text-sm);
   font-weight: 600;
   text-decoration: none;
-  border: none;
-  border-radius: var(--bn-radius-lg);
+  border: 1px solid transparent;
+  border-radius: var(--bn-radius-md);
   cursor: pointer;
-  transition: all var(--bn-transition-base);
+  transition: background var(--bn-transition-fast), border-color var(--bn-transition-fast), color var(--bn-transition-fast);
   white-space: nowrap;
   position: relative;
   overflow: hidden;
+  min-height: 40px;
+}
+
+.btn:focus-visible {
+  outline: 2px solid var(--bn-accent);
+  outline-offset: 2px;
 }
 
 .btn:disabled {
@@ -443,29 +449,21 @@ p {
 }
 
 .btn-primary {
-  background: var(--bn-gradient-primary);
+  background: var(--bn-primary);
   color: var(--bn-white);
-  box-shadow: var(--bn-shadow-md);
 }
 
 .btn-primary:hover:not(:disabled) {
-  transform: translateY(-2px);
-  box-shadow: var(--bn-shadow-lg);
-}
-
-.btn-primary:active:not(:disabled) {
-  transform: translateY(0);
+  background: var(--bn-primary-light);
 }
 
 .btn-accent {
-  background: var(--bn-gradient-accent);
+  background: var(--bn-accent);
   color: var(--bn-dark);
-  box-shadow: var(--bn-shadow-md);
 }
 
 .btn-accent:hover:not(:disabled) {
-  transform: translateY(-2px);
-  box-shadow: var(--bn-shadow-glow);
+  background: var(--bn-accent-dark);
 }
 
 .btn-secondary {
@@ -495,7 +493,7 @@ p {
 }
 
 .btn-danger:hover:not(:disabled) {
-  background: #B91C1C;
+  background: var(--bn-danger-dark);
 }
 
 .btn-success {
@@ -504,7 +502,7 @@ p {
 }
 
 .btn-success:hover:not(:disabled) {
-  background: #047857;
+  background: var(--bn-success-dark);
 }
 
 /* Button Sizes */
@@ -512,11 +510,21 @@ p {
   padding: var(--bn-space-1) var(--bn-space-2);
   font-size: var(--bn-text-xs);
   border-radius: var(--bn-radius-sm);
+  min-height: 28px;
 }
 
 .btn-sm {
   padding: var(--bn-space-2) var(--bn-space-4);
   font-size: var(--bn-text-sm);
+  min-height: 36px;
+}
+
+/* Phone: every button is a 44px tap target. */
+@media (max-width: 768px) {
+  .btn,
+  .btn-sm {
+    min-height: 44px;
+  }
 }
 
 .btn-lg {
@@ -527,7 +535,7 @@ p {
 .btn-xl {
   padding: var(--bn-space-5) var(--bn-space-10);
   font-size: var(--bn-text-lg);
-  border-radius: var(--bn-radius-xl);
+  border-radius: var(--bn-radius-lg);
 }
 
 .btn-block {
@@ -660,12 +668,12 @@ p {
   display: inline-flex;
   align-items: center;
   gap: var(--bn-space-1);
-  padding: var(--bn-space-1) var(--bn-space-3);
+  padding: 2px var(--bn-space-3);
   font-size: var(--bn-text-xs);
   font-weight: 600;
   border-radius: var(--bn-radius-full);
-  text-transform: uppercase;
-  letter-spacing: var(--bn-tracking-wide);
+  line-height: 1.4;
+  white-space: nowrap;
 }
 
 .badge-primary {
@@ -741,25 +749,26 @@ p {
   display: flex;
   align-items: flex-start;
   gap: var(--bn-space-3);
-  border-left: 4px solid;
+  border: 1px solid;
+  font-size: var(--bn-text-sm);
 }
 
 .alert-success {
   background: var(--bn-success-light);
   border-color: var(--bn-success);
-  color: #065F46;
+  color: var(--bn-success-dark);
 }
 
 .alert-warning {
   background: var(--bn-warning-light);
   border-color: var(--bn-warning);
-  color: #92400E;
+  color: var(--bn-warning-dark);
 }
 
 .alert-danger {
   background: var(--bn-danger-light);
   border-color: var(--bn-danger);
-  color: #991B1B;
+  color: var(--bn-danger-dark);
 }
 
 .alert-info {
@@ -792,13 +801,11 @@ table.data-table {
 table.data-table th {
   padding: var(--bn-space-3) var(--bn-space-4);
   text-align: left;
-  font-size: var(--bn-text-xs);
-  font-weight: 700;
-  color: var(--bn-gray);
-  text-transform: uppercase;
-  letter-spacing: var(--bn-tracking-wider);
-  background: var(--bn-gray-100);
-  border-bottom: 2px solid var(--bn-gray-lighter);
+  font-size: var(--bn-text-sm);
+  font-weight: 600;
+  color: var(--bn-gray-700);
+  background: var(--bn-gray-50);
+  border-bottom: 1px solid var(--bn-gray-lighter);
   white-space: nowrap;
 }
 
@@ -824,16 +831,10 @@ table.data-table tbody tr:hover {
   background: var(--bn-gray-50, #f9fafb);
 }
 
-.table tbody tr:nth-child(even),
-.data-table table tbody tr:nth-child(even),
-table.data-table tbody tr:nth-child(even) {
-  background: var(--bn-gray-50, #f9fafb);
-}
-
 .table tbody tr:nth-child(even):hover,
 .data-table table tbody tr:nth-child(even):hover,
 table.data-table tbody tr:nth-child(even):hover {
-  background: var(--bn-gray-100);
+  background: var(--bn-gray-50, #f9fafb);
 }
 
 .table tbody tr:last-child td,
@@ -916,7 +917,7 @@ table.data-table tbody tr:last-child td {
     border-radius: var(--bn-radius-md);
     margin-bottom: var(--bn-space-3);
     padding: var(--bn-space-3) var(--bn-space-4);
-    box-shadow: 0 1px 3px rgba(0,0,0,0.06);
+    box-shadow: var(--bn-shadow-xs);
   }
 
   .table-responsive tbody tr:nth-child(even) {
@@ -983,8 +984,6 @@ table.data-table tbody tr:last-child td {
     font-weight: 600;
     color: var(--bn-gray);
     font-size: var(--bn-text-xs);
-    text-transform: uppercase;
-    letter-spacing: 0.03em;
     text-align: left;
     flex-shrink: 0;
     max-width: 40%;
@@ -1875,72 +1874,48 @@ main#mainContent .spinner-overlay,
    Rendered dynamically by scripts/card_info.js — the toggle button is
    appended to a positioned card, the panel is appended to <body>.
    ============================================ */
-/* A card that carries an "i" toggle. The toggle is absolutely positioned and
-   therefore out of flow, so without this the card's own content runs underneath
-   it — measured at 390px on the admin dashboard, a stat value sat 19px behind
-   the button. Reserving the corner keeps the toggle top-right (where it belongs)
-   AND keeps the figure readable, instead of trading one for the other.
-   Applied by attachCardInfo() so every card with a toggle is covered, now and
-   later. 42px = the 26px button + its 10px inset + a 6px breathing gap. */
-/* Space for this button is reserved by attachCardInfo() (card_info.js), applied
-   inline so a card's own padding rule cannot win the cascade. Deliberately NOT
-   a rule here — two sources of truth for the same spacing is how it drifts. */
+/* The "?" helper. attachCardInfo() (scripts/card_info.js) puts it INLINE, right after the
+   label text it explains, so it never floats on a card border. It is a plain 18px dot that
+   reads as part of the label; the invisible ::before gives a 44px tap target. When a card has
+   no label element to sit in, the script adds .is-corner and the dot sits inside the card's
+   top-right corner instead. Same class and aria-label as before (settings_sql.js finds it). */
 .bn-info-toggle {
-  position: absolute;
-  /* INSIDE the card, not overhanging it.
-     This was top/right: -10px, so the button sat outside its host's box — and
-     every host that sets `overflow: hidden` (.hero-stat, the acct tiles, the
-     stat cards) simply CLIPPED IT AWAY. The button was present, opaque and
-     visible per the computed styles, but nothing was painted: the owner
-     reported "I cannot see it" on manage_payments and the user dashboard, and
-     measurement confirmed the toggle's box lay 9–10px above and right of its
-     host's edge on all seven cards.
-     Positioning it inside means no host's overflow can ever clip it again,
-     whatever a future card does. */
-  /* HALF OUTSIDE the card, centred on the top-right corner, so it never covers
-     the card's own figures. attachCardInfo() forces the host to
-     `overflow: visible` when it attaches — without that a host with
-     `overflow: hidden` clips the overhang away and the button disappears, which
-     is exactly what happened the last time it sat outside. */
-  top: -13px;
-  right: -13px;
-  z-index: 3;
-  width: 26px;
-  height: 26px;
-  border-radius: 50%;
-  border: 1px solid var(--bn-gray-lighter);
-  background: var(--bn-white);
-  color: var(--bn-gray);
-  font-family: inherit;
-  font-size: 11px;
-  font-weight: 700;
-  font-style: italic;
-  line-height: 1;
-  display: flex;
+  position: relative;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  cursor: pointer;
-  transition: all var(--bn-transition-fast);
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  margin: -2px 0 -2px var(--bn-space-2);
   padding: 0;
-  z-index: 2;
-  box-shadow: 0 1px 3px rgba(0,0,0,0.08);
+  vertical-align: middle;
+  border-radius: 50%;
+  border: 1px solid var(--bn-gray-light);
+  background: var(--bn-white);
+  color: var(--bn-gray-700);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  font-style: normal;
+  line-height: 1;
+  letter-spacing: 0;
+  text-transform: none;
+  cursor: help;
+  transition: background var(--bn-transition-fast), border-color var(--bn-transition-fast), color var(--bn-transition-fast);
 }
 
-/* The visual dot stays 26px, but the TAP target becomes 44×44 (E3's bar) via an
-   invisible expander. Inset -9px on a 26px button = 44px. Positioning the
-   button at 10px keeps that whole area inside the card, so it is not clipped
-   either — which is why the offset above is 10 and not smaller. */
 .bn-info-toggle::before {
   content: "";
   position: absolute;
-  inset: -9px;
+  inset: -13px;
   border-radius: 50%;
 }
 
 .bn-info-toggle:hover {
-  background: var(--bn-accent-subtle);
-  border-color: var(--bn-accent);
-  color: var(--bn-accent-dark);
+  background: var(--bn-gray-100);
+  border-color: var(--bn-gray-400);
+  color: var(--bn-dark);
 }
 
 .bn-info-toggle:focus-visible {
@@ -1949,9 +1924,23 @@ main#mainContent .spinner-overlay,
 }
 
 .bn-info-toggle[aria-expanded="true"] {
-  background: var(--bn-accent);
-  border-color: var(--bn-accent);
+  background: var(--bn-primary);
+  border-color: var(--bn-primary);
   color: var(--bn-white);
+}
+
+/* No label to sit in: top-right corner, inside the card. */
+.bn-info-toggle.is-corner {
+  position: absolute;
+  top: var(--bn-space-3);
+  right: var(--bn-space-3);
+  margin: 0;
+  z-index: 2;
+}
+
+/* A card whose "?" sits in the corner keeps that corner clear of its own content. */
+.bn-info-host {
+  padding-right: calc(var(--bn-space-3) + 30px);
 }
 
 /* Hidden when display preference is off */
@@ -1967,7 +1956,7 @@ main#mainContent .spinner-overlay,
   color: var(--bn-gray-100);
   border-radius: var(--bn-radius-lg);
   padding: var(--bn-space-4) var(--bn-space-5);
-  max-width: 320px;
+  max-width: min(320px, calc(100vw - 16px));
   min-width: 180px;
   /* Rows can now expand a second level, so the panel has to be able to grow
      without running off screen. Without this a panel with several open rows
@@ -2331,18 +2320,16 @@ main#mainContent .spinner-overlay,
   transition: height 0.4s ease;
 }
 .fin-bar.collected {
-  background: linear-gradient(180deg, var(--bn-accent) 0%, var(--bn-accent-hover, #2563eb) 100%);
+  background: var(--bn-accent);
 }
 .fin-bar.disbursed {
-  background: linear-gradient(180deg, var(--bn-danger) 0%, #dc2626 100%);
+  background: var(--bn-danger);
 }
 .fin-month-label {
   font-size: 10px;
   font-weight: 600;
   color: var(--bn-gray-500);
   text-align: center;
-  text-transform: uppercase;
-  letter-spacing: 0.03em;
 }
 
 /* Responsive */
@@ -2622,4 +2609,26 @@ main#mainContent .spinner-overlay,
   font-size: var(--bn-text-xs);
   line-height: 1.5;
   color: var(--bn-gray-700);
+}
+
+/* ============================================
+   EMPTY-STATE ICON (UI refresh 2026-12, step b)
+   Plain outline icon instead of an emoji. An icon element that carries an <svg> child keeps
+   that svg; one that only carries text (an emoji written by an older script or page) is
+   drawn as a flat grey circle-and-dash instead. Same class names, so no script changes.
+   ============================================ */
+:root {
+  --bn-empty-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.75' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M8 12h8'/%3E%3C/svg%3E");
+}
+
+.empty-state-icon:not(:has(*)) {
+  font-size: 0;
+  width: 36px;
+  height: 36px;
+  margin: 0 auto var(--bn-space-3);
+  background: var(--bn-gray-400);
+  opacity: 1;
+  filter: none;
+  -webkit-mask: var(--bn-empty-icon) center / contain no-repeat;
+  mask: var(--bn-empty-icon) center / contain no-repeat;
 }

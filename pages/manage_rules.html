@@ -17,7 +17,7 @@
     .rules-section {
       background: var(--bn-white);
       border-radius: var(--bn-radius-xl);
-      box-shadow: var(--bn-shadow-lg);
+      box-shadow: var(--bn-shadow-xs);
       border: 1px solid var(--bn-gray-lighter);
       overflow: hidden;
       margin-bottom: var(--bn-space-6);
@@ -246,13 +246,16 @@
       margin-top: var(--bn-space-4);
     }
 
+    /* Same segmented look as the shared .tabs / .tab (pages.css). */
     .rules-tabs {
       display: flex;
-      gap: var(--bn-space-3);
-      padding: var(--bn-space-2);
+      gap: var(--bn-space-1);
+      padding: var(--bn-space-1);
       background: var(--bn-gray-100);
-      border-radius: var(--bn-radius-xl);
-      margin-bottom: var(--bn-space-6);
+      border-radius: var(--bn-radius-md);
+      margin-bottom: var(--bn-space-4);
+      width: fit-content;
+      max-width: 100%;
       overflow-x: auto;
       scrollbar-width: none;
       -ms-overflow-style: none;
@@ -263,46 +266,42 @@
     }
 
     .rules-tab {
-      flex: 1;
       display: flex;
       align-items: center;
       justify-content: center;
       gap: var(--bn-space-2);
-      padding: var(--bn-space-4) var(--bn-space-5);
+      padding: var(--bn-space-2) var(--bn-space-4);
       background: transparent;
       border: none;
-      border-radius: var(--bn-radius-lg);
+      border-radius: var(--bn-radius-sm);
       font-size: var(--bn-text-sm);
       font-weight: 600;
-      color: var(--bn-gray);
+      color: var(--bn-gray-700);
       cursor: pointer;
-      transition: all var(--bn-transition-base);
-      position: relative;
+      transition: background var(--bn-transition-fast), color var(--bn-transition-fast);
       white-space: nowrap;
-      min-height: 48px;
+      min-height: 44px;
       touch-action: manipulation;
     }
 
     .rules-tab:hover {
       color: var(--bn-dark);
-      background: rgba(10, 22, 40, 0.05);
+    }
+
+    .rules-tab:focus-visible {
+      outline: 2px solid var(--bn-accent);
+      outline-offset: 2px;
     }
 
     .rules-tab.active {
-      color: var(--bn-white);
-      background: var(--bn-gradient-primary);
-      box-shadow: var(--bn-shadow-md);
-      transform: translateY(-1px);
-    }
-
-    .rules-tab.active:hover {
-      transform: translateY(-2px);
-      box-shadow: var(--bn-shadow-lg);
+      color: var(--bn-dark);
+      background: var(--bn-white);
+      box-shadow: var(--bn-shadow-xs), 0 0 0 1px var(--bn-gray-lighter);
     }
 
     .rules-tab-icon {
-      width: 20px;
-      height: 20px;
+      width: 18px;
+      height: 18px;
       flex-shrink: 0;
       display: flex;
       align-items: center;
@@ -312,16 +311,10 @@
     .rules-tab-icon svg {
       width: 100%;
       height: 100%;
-      stroke-width: 2.5;
-    }
-
-    .rules-tab.active .rules-tab-icon {
-      color: var(--bn-white);
     }
 
     .rules-tab-text {
       font-weight: 600;
-      letter-spacing: -0.01em;
     }
 
     .rules-tab-content {
@@ -428,7 +421,7 @@
     <div class="rules-tab-content active" id="textTab">
       <div class="rules-section">
         <div class="rules-section-header">
-          <h2 class="rules-section-title">📋 Text Rules</h2>
+          <h2 class="rules-section-title">Text Rules</h2>
         </div>
         <div class="rules-section-body">
           <!-- Current Text Rules View -->
@@ -470,7 +463,7 @@
           <!-- No Text Rules State -->
           <div id="noTextRulesState">
             <div class="upload-area" id="createTextRulesArea">
-              <div class="upload-icon">📝</div>
+              <div class="upload-icon"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="16" y2="17"/></svg></div>
               <div class="upload-text" style="font-weight: 600; font-size: var(--bn-text-base); margin-bottom: var(--bn-space-2);">
                 No Text Rules Yet
               </div>
@@ -515,7 +508,7 @@
 
       <div class="rules-section">
         <div class="rules-section-header">
-          <h2 class="rules-section-title">⚙️ Group Governance Settings</h2>
+          <h2 class="rules-section-title">Group Governance Settings</h2>
         </div>
         <div class="rules-section-body">
           <div id="governanceForm">
@@ -777,7 +770,7 @@
     <div class="rules-tab-content" id="documentTab">
       <div class="rules-section">
         <div class="rules-section-header">
-          <h2 class="rules-section-title">📄 Rules Document (PDF)</h2>
+          <h2 class="rules-section-title">Rules Document (PDF)</h2>
         </div>
         <div class="rules-section-body">
           <!-- Current PDF View -->
@@ -785,7 +778,7 @@
             <h3 style="font-size: var(--bn-text-base); font-weight: 600; margin-bottom: var(--bn-space-3);">Current Document:</h3>
             <iframe class="pdf-preview" id="pdfPreview" src=""></iframe>
             <div class="file-info">
-              <div class="file-icon">📄</div>
+              <div class="file-icon"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="16" y2="17"/></svg></div>
               <div class="file-details">
                 <div class="file-name" id="currentPdfFileName">Document.pdf</div>
                 <div class="file-size" id="currentPdfFileSize">-</div>
@@ -819,7 +812,7 @@
           <div id="pdfUploadArea">
             <div class="upload-area" id="dropZone">
               <input type="file" id="fileInput" accept=".pdf,application/pdf">
-              <div class="upload-icon">📄</div>
+              <div class="upload-icon"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="16" y2="17"/></svg></div>
               <div class="upload-text" style="font-weight: 600; font-size: var(--bn-text-base); margin-bottom: var(--bn-space-2);">
                 Upload Rules Document
               </div>
@@ -838,7 +831,7 @@
 
             <!-- File Info (shown after selection) -->
             <div id="selectedFileInfo" style="display: none;" class="file-info">
-              <div class="file-icon">📄</div>
+              <div class="file-icon"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="16" y2="17"/></svg></div>
               <div class="file-details">
                 <div class="file-name" id="selectedFileName"></div>
                 <div class="file-size" id="selectedFileSize"></div>

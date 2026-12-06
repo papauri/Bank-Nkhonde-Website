@@ -15,100 +15,52 @@
   <link rel="icon" type="image/png" href="../assets/favicon.png">
   <style>
     /* ============================================
-       HERO SECTION — matches user_dashboard pattern
+       PAGE HEADER + FIGURES
+       Left-aligned title, one context line, the group picker, then six plain
+       figures. Label (with its "?") first, figure second, one detail line.
+       Colour only where it means something (owed = red).
        ============================================ */
     .hero-section {
-      position: relative;
-      padding: var(--bn-space-10) 0 var(--bn-space-8);
-      margin-bottom: var(--bn-space-6);
-      text-align: center;
-      background:
-        radial-gradient(ellipse 70% 50% at 50% 0%, rgba(201, 162, 39, 0.06) 0%, transparent 60%),
-        radial-gradient(ellipse 60% 40% at 50% 100%, rgba(37, 99, 235, 0.04) 0%, transparent 60%),
-        linear-gradient(180deg, #F8FAFC 0%, #EEF2F7 100%);
-      border-bottom: 1px solid var(--bn-gray-lighter);
-      overflow: hidden;
-    }
-
-    .hero-section::before {
-      content: '';
-      position: absolute;
-      top: 0;
-      left: 50%;
-      transform: translateX(-50%);
-      width: min(320px, 40%);
-      height: 3px;
-      border-radius: 0 0 3px 3px;
-      background: linear-gradient(90deg,
-        transparent 0%, rgba(201,162,39,0.5) 30%, rgba(228,200,83,0.7) 50%, rgba(201,162,39,0.5) 70%, transparent 100%);
-      pointer-events: none;
-    }
-
-    .hero-container {
-      max-width: 960px;
-      margin: 0 auto;
-      padding: 0 var(--bn-space-4);
-      position: relative;
-      z-index: 1;
+      margin-bottom: var(--bn-space-4);
     }
 
     .hero-top {
       display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: var(--bn-space-6);
-      margin-bottom: var(--bn-space-10);
+      flex-wrap: wrap;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: var(--bn-space-3);
+      margin-bottom: var(--bn-space-4);
     }
 
     .hero-greeting {
       min-width: 0;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: var(--bn-space-1);
-    }
-
-    .hero-greeting-text {
-      font-size: var(--bn-text-xs);
-      font-weight: 600;
-      letter-spacing: 0.12em;
-      text-transform: uppercase;
-      color: var(--bn-accent-dark, #A68B1F);
-      margin-bottom: 0;
     }
 
     .hero-greeting-name {
-      font-size: clamp(1.5rem, 4vw, 2.2rem);
-      font-weight: 800;
+      font-size: var(--bn-text-2xl);
+      font-weight: 700;
       line-height: 1.2;
-      letter-spacing: -0.02em;
       color: var(--bn-dark);
-      text-wrap: balance;
+      margin: 0;
     }
 
-    .hero-greeting .current-group-display {
-      justify-content: center;
-      margin-top: var(--bn-space-2);
-      background: var(--bn-white);
-      border: 1px solid var(--bn-gray-lighter);
-      box-shadow: var(--bn-shadow-xs);
-    }
-    .hero-greeting .current-group-display .current-group-name {
-      color: var(--bn-dark);
-    }
-    .hero-greeting .current-group-display .current-group-icon {
-      background: var(--bn-gradient-accent);
-      color: var(--bn-dark);
+    .hero-greeting-text {
+      font-size: var(--bn-text-sm);
+      color: var(--bn-gray);
+      margin: var(--bn-space-1) 0 0;
     }
 
-    /* Stats grid — premium financial dashboard cards */
+    .hero-top .page-group-selector {
+      margin: 0;
+      min-width: 220px;
+    }
+
     .hero-stats {
       display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: var(--bn-space-4);
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: var(--bn-space-3);
       align-items: stretch;
-      max-width: 980px;
-      margin-inline: auto;
     }
 
     .hero-stat {
@@ -116,94 +68,81 @@
       background: var(--bn-white);
       border: 1px solid var(--bn-gray-lighter);
       border-radius: var(--bn-radius-lg);
-      padding: var(--bn-space-5) var(--bn-space-4);
-      transition: all 0.2s ease;
+      box-shadow: var(--bn-shadow-xs);
+      padding: var(--bn-space-4);
       display: flex;
       flex-direction: column;
       align-items: stretch;
       font: inherit;
       text-align: left;
       color: inherit;
-      position: relative;
-      overflow: hidden;
+      transition: border-color var(--bn-transition-fast), box-shadow var(--bn-transition-fast);
     }
-
-    .hero-stat::before {
-      content: '';
-      position: absolute;
-      left: 0;
-      top: 12px;
-      bottom: 12px;
-      width: 3px;
-      border-radius: 0 2px 2px 0;
-    }
-
-    #heroContributed::before { background: var(--bn-success); }
-    #heroBorrowed::before { background: var(--bn-warning); }
-    #heroOutstanding::before { background: var(--bn-danger); }
-    #heroArrears::before { background: var(--bn-danger); }
-    #heroGroups::before { background: var(--bn-info); }
-    #heroActiveLoans::before { background: var(--bn-warning); }
 
     .hero-stat:hover {
-      border-color: var(--bn-accent);
-      box-shadow: 0 4px 16px rgba(10,22,40,0.08);
-      transform: translateY(-3px);
+      border-color: var(--bn-gray-400);
+      box-shadow: var(--bn-shadow-sm);
     }
 
     button.hero-stat { cursor: pointer; width: 100%; text-align: left; }
+    button.hero-stat:focus-visible {
+      outline: 2px solid var(--bn-accent);
+      outline-offset: 2px;
+    }
+
+    /* Markup order is figure, label, detail; show label first. */
+    .hero-stat-label {
+      order: 0;
+      font-size: var(--bn-text-sm);
+      font-weight: 600;
+      color: var(--bn-gray-700);
+    }
 
     .hero-stat-value {
+      order: 1;
       font-size: var(--bn-text-2xl);
-      font-weight: 800;
+      font-weight: 700;
       color: var(--bn-dark);
       font-feature-settings: 'tnum' 1;
-      margin-bottom: var(--bn-space-2);
-      padding-left: var(--bn-space-4);
+      font-variant-numeric: tabular-nums;
+      margin: var(--bn-space-1) 0;
+      overflow-wrap: anywhere;
     }
 
-    .hero-stat-label {
-      font-size: 11px;
-      font-weight: 600;
-      color: var(--bn-gray);
-      text-transform: uppercase;
-      letter-spacing: 0.07em;
-      padding-left: var(--bn-space-4);
-    }
+    #heroArrears .hero-stat-value { color: var(--bn-danger-dark); }
 
     .hero-stat-details {
-      margin-top: var(--bn-space-3);
-      padding: var(--bn-space-2) var(--bn-space-4) 0;
-      border-top: 1px solid var(--bn-gray-lighter);
+      order: 2;
       font-size: var(--bn-text-xs);
-      color: var(--bn-gray-600);
+      color: var(--bn-gray);
       line-height: 1.5;
-      min-height: 2.6em;
     }
 
     /* Content cards */
     .content-card {
       background: var(--bn-white);
-      border-radius: var(--bn-radius-xl);
-      box-shadow: var(--bn-shadow-sm);
+      border-radius: var(--bn-radius-lg);
+      box-shadow: var(--bn-shadow-xs);
       border: 1px solid var(--bn-gray-lighter);
       overflow: hidden;
-      margin-bottom: var(--bn-space-6);
+      margin-bottom: var(--bn-space-4);
     }
     .content-card-header {
-      padding: var(--bn-space-5) var(--bn-space-6);
+      padding: var(--bn-space-4) var(--bn-space-5);
       border-bottom: 1px solid var(--bn-gray-lighter);
       display: flex;
       align-items: center;
       justify-content: space-between;
+      gap: var(--bn-space-3);
     }
     .content-card-title {
       font-size: var(--bn-text-base);
       font-weight: 700;
       color: var(--bn-dark);
+      margin: 0;
     }
     .content-card-body {
-      padding: var(--bn-space-5);
+      padding: var(--bn-space-4) var(--bn-space-5);
     }
 
     /* ── CONTRIBUTION TREND ────────────────────────────────────────────────
@@ -303,7 +242,7 @@
       gap: 6px;
       /* Ink, not the series colour — the swatch carries identity. */
       font-size: var(--bn-text-xs);
-      color: var(--bn-gray-600);
+      color: var(--bn-gray);
     }
 
     .chart-swatch {
@@ -331,20 +270,22 @@
       }
 
       .hero-stats {
-        grid-template-columns: repeat(3, 1fr);
+        grid-template-columns: repeat(2, minmax(0, 1fr));
         gap: var(--bn-space-2);
       }
       .hero-stat { padding: var(--bn-space-3); }
-      .hero-stat-value { font-size: var(--bn-text-base); }
+      .hero-stat-value { font-size: var(--bn-text-xl); }
+      .hero-top .page-group-selector { width: 100%; }
     }
     @media (max-width: 480px) {
-      .hero-stats { grid-template-columns: repeat(2, 1fr); }
-      .hero-stat { padding: var(--bn-space-3) var(--bn-space-2); }
-      .hero-stat-value { font-size: var(--bn-text-sm); }
+      .hero-stat-value { font-size: var(--bn-text-lg); }
     }
+      .quick-action-icon svg,
+    .empty-state-icon svg { display: block; margin: 0 auto; }
+    .quick-action-icon { color: var(--bn-gray); filter: none; }
   </style>
 </head>
-<body class="user-page" data-nav-variant="user-sidebar" data-nav-active-page="user_analytics">
+<body class="user-page" data-nav-variant="user-sidebar" data-nav-active-page="user_analytics" data-nav-page-title="My analytics">
   <main class="main-content" id="mainContent">
    <div class="dashboard-content">
 
@@ -353,14 +294,14 @@
       <div class="hero-container">
         <div class="hero-top">
           <div class="hero-greeting">
-            <p class="hero-greeting-text">Your Financial Summary</p>
-            <h1 class="hero-greeting-name" id="userName">Member</h1>
+            <h1 class="hero-greeting-name" id="userName">Your financial summary</h1>
+            <p class="hero-greeting-text">Your own figures in the group selected here.</p>
             <div class="current-group-display" id="currentGroupDisplay" style="display: none;">
               <span class="current-group-icon" id="currentGroupIcon"></span>
               <span class="current-group-name" id="currentGroupName"></span>
             </div>
           </div>
-          <div class="page-group-selector" style="margin: 0 auto;">
+          <div class="page-group-selector">
             <select id="groupSelector">
               <option value="">Select a group...</option>
             </select>
@@ -380,18 +321,18 @@
           </button>
           <div class="hero-stat" id="heroOutstanding">
             <div class="hero-stat-value" id="outstanding">MWK 0</div>
-            <div class="hero-stat-label">Loan Balance</div>
+            <div class="hero-stat-label">Loan balance</div>
             <div class="hero-stat-details" id="outstandingDetail">Still to repay on your loans</div>
           </div>
           <div class="hero-stat" id="heroArrears">
             <div class="hero-stat-value" id="totalArrears">MWK 0</div>
-            <div class="hero-stat-label">Contributions Owed</div>
+            <div class="hero-stat-label">Contributions owed</div>
             <div class="hero-stat-details" id="arrearsDetail">Late or unpaid contributions</div>
           </div>
           <div class="hero-stat" id="heroActiveLoans">
             <div class="hero-stat-value" id="activeLoans">0</div>
-            <div class="hero-stat-label">Active Loans</div>
-            <div class="hero-stat-details" id="activeLoansDetail">Loans not yet fully repaid</div>
+            <div class="hero-stat-label">Loans taken</div>
+            <div class="hero-stat-details" id="activeLoansDetail">Including loans already repaid</div>
           </div>
           <div class="hero-stat" id="heroGroups">
             <div class="hero-stat-value" id="groupsCount">0</div>
@@ -413,12 +354,12 @@
     <!-- Contribution Trend -->
     <section class="content-card">
       <div class="content-card-header">
-        <h2 class="content-card-title">Contribution Trend</h2>
+        <h2 class="content-card-title">Contribution trend</h2>
         <span style="font-size: var(--bn-text-xs); color: var(--bn-gray);" id="trendPeriodLabel">Last 6 months</span>
       </div>
       <div class="content-card-body" id="chartContainer">
         <div class="empty-state">
-          <div class="empty-state-icon">📊</div>
+          <div class="empty-state-icon" aria-hidden="true"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg></div>
           <p class="empty-state-text">Select a group to view contribution trends</p>
         </div>
       </div>
@@ -436,11 +377,11 @@
     <!-- Payment Breakdown -->
     <section class="content-card">
       <div class="content-card-header">
-        <h2 class="content-card-title">Payment Breakdown</h2>
+        <h2 class="content-card-title">Payment breakdown</h2>
       </div>
       <div class="content-card-body" id="paymentBreakdown">
         <div class="empty-state">
-          <div class="empty-state-icon">💰</div>
+          <div class="empty-state-icon" aria-hidden="true"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2"/><path d="M6 12h.01M18 12h.01"/></svg></div>
           <p class="empty-state-text">Select a group to see your payment breakdown</p>
         </div>
       </div>
@@ -449,12 +390,12 @@
     <!-- Recent Activity -->
     <section class="content-card">
       <div class="content-card-header">
-        <h2 class="content-card-title">Recent Activity</h2>
+        <h2 class="content-card-title">Recent activity</h2>
         <span style="font-size: var(--bn-text-xs); color: var(--bn-gray);" id="activityCount"></span>
       </div>
       <div class="content-card-body" id="recentActivity">
         <div class="empty-state">
-          <div class="empty-state-icon">📄</div>
+          <div class="empty-state-icon" aria-hidden="true"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="16" y2="17"/></svg></div>
           <p class="empty-state-text">No recent activity</p>
         </div>
       </div>
@@ -463,7 +404,7 @@
     <!-- My Account Statement -->
     <section class="content-card">
       <div class="content-card-header">
-        <h2 class="content-card-title">My Account Statement</h2>
+        <h2 class="content-card-title">My account statement</h2>
         <select id="statementYearFilter" class="form-select" style="width:auto; min-width:140px;">
           <option value="">All years</option>
         </select>
@@ -482,7 +423,7 @@
       </div>
       <div class="content-card-body" id="accountingDownloadBody">
         <div class="empty-state">
-          <div class="empty-state-icon">📥</div>
+          <div class="empty-state-icon" aria-hidden="true"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="16" y2="17"/></svg></div>
           <p class="empty-state-text">Select a group to download your accounting workbook</p>
         </div>
       </div>

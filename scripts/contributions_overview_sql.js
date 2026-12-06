@@ -40,6 +40,7 @@
 
 import {apiGet, requireSession, listMyGroups, ApiError, redirectToLogin} from "./api.js";
 import { formatCurrency } from "./utils_financial.js";
+import { attachCardInfo, infoContent, pageStatInfo } from "./card_info.js";
 
 const CONTRIBUTION_ADMIN_ROLES = ["admin", "senior_admin", "treasurer"];
 const MONTH_NAMES = [
@@ -363,9 +364,21 @@ function renderBreakdownCards(stats) {
   const s = stats || {expectedTotal: 0, collected: 0, outstanding: 0, paidCount: 0, totalMembers: 0};
 
   setText("totalContributed", formatCurrency(s.collected));
-  setText("thisMonth", formatCurrency(s.collected));
+  setText("thisMonth", formatCurrency(s.expectedTotal));
   setText("pendingAmount", formatCurrency(s.outstanding));
   setText("memberCount", `${s.paidCount}/${s.totalMembers}`);
+
+  const period = monthSelector()?.value || "the selected month";
+  const tileInfo = [
+    ["totalContributed", "Collected", "Money members have paid toward the month shown below (approved or completed payments only).", [["Collected", formatCurrency(s.collected)]]],
+    ["thisMonth", "Expected", "What the group's rules ask all members to pay for the month shown below.", [["Expected", formatCurrency(s.expectedTotal)]]],
+    ["pendingAmount", "Outstanding", "What is still unpaid for the month shown below, from each member's own balance. Penalties are not included.", [["Outstanding", formatCurrency(s.outstanding)]]],
+    ["memberCount", "Members paid", "How many members have paid this month's contribution in full, out of all members in the group.", [["Members paid", `${s.paidCount} of ${s.totalMembers}`]]],
+  ];
+  tileInfo.forEach(([id, title, description, rows]) => {
+    const tile = document.getElementById(id)?.closest(".page-stat");
+    if (tile) pageStatInfo(tile, { title, description: `${description} Month: ${period}.`, rows });
+  });
 
   container.append(
     statCard("Expected", formatCurrency(s.expectedTotal)),
@@ -374,21 +387,38 @@ function renderBreakdownCards(stats) {
        only; penaltyAccrued is never added to it. Same false claim as the
        analytics.html arrears card had, found while fixing that one. */
     statCard("Outstanding this month", formatCurrency(s.outstanding)),
-    statCard("Members Paid", `${s.paidCount} of ${s.totalMembers}`),
+    statCard("Members paid", `${s.paidCount} of ${s.totalMembers}`),
   );
 }
+
+const BREAKDOWN_HELP = {
+  "Expected": "What the group's rules ask all members to pay for the month selected above.",
+  "Collected": "Money paid toward that month: approved or completed payments only.",
+  "Outstanding this month": "What is still unpaid for that month, summed from each member's own balance. Penalties are not included.",
+  "Members paid": "Members whose contribution for that month is paid, out of all members in the group.",
+};
 
 function statCard(label, value) {
   const card = el("div", "breakdown-card");
   const header = el("div", "breakdown-card-header");
   const title = el("span", "breakdown-card-title");
   title.textContent = label;
+  title.setAttribute("data-info-label", "");
   header.appendChild(title);
   const valueEl = el("div", "breakdown-card-value");
   valueEl.textContent = value;
   card.append(header, valueEl);
+  const help = BREAKDOWN_HELP[label];
+  if (help) attachCardInfo(card, { label: `About ${label}`, content: infoContent({ title: label, description: help }) });
   return card;
 }
+
+const COLUMN_HELP = {
+  "Expected (MWK)": "What the group's rules ask this member to pay for the month selected above.",
+  "Paid (MWK)": "What this member has paid for that month (approved or completed payments).",
+  "Arrears (MWK)": "What this member still owes for that month, from their own balance. Penalties are shown beside the status, not added here.",
+  "Status": "Completed: paid in full. Partial: some paid. Pending: waiting for an admin to approve. Upcoming: not yet due. Unpaid: past due and nothing paid.",
+};
 
 const STATUS_LABELS = {
   completed: "Completed", partial: "Partial", pending: "Pending",
@@ -401,7 +431,7 @@ function renderContributionsList(rows) {
   container.textContent = "";
 
   if (rows.length === 0) {
-    container.appendChild(emptyState("📊", "No contribution data available"));
+    container.appendChild(emptyState("", "No contribution data available"));
     return;
   }
 
@@ -415,10 +445,22 @@ function renderContributionsList(rows) {
   // under it hugged the right edge — the header and its column never shared
   // an edge to scan down, which is what read as "the rows aren't aligned".
   const MONEY_HEADERS = new Set(["Expected (MWK)", "Paid (MWK)", "Arrears (MWK)"]);
-  ["Member Name", "Expected (MWK)", "Paid (MWK)", "Arrears (MWK)", "Status", "Due Date"].forEach((label) => {
+  ["Member", "Expected (MWK)", "Paid (MWK)", "Arrears (MWK)", "Status", "Due date"].forEach((label) => {
     const th = document.createElement("th");
     if (MONEY_HEADERS.has(label)) th.className = "cell-right";
-    th.textContent = label;
+    const help = COLUMN_HELP[label];
+    if (help) {
+      const span = document.createElement("span");
+      span.setAttribute("data-info-label", "");
+      span.textContent = label;
+      th.appendChild(span);
+      attachCardInfo(th, {
+        label: `About ${label}`,
+        content: infoContent({ title: label, description: help }),
+      });
+    } else {
+      th.textContent = label;
+    }
     headRow.appendChild(th);
   });
   thead.appendChild(headRow);
@@ -512,7 +554,7 @@ async function loadHistory() {
     renderHistory();
   } catch (error) {
     container.textContent = "";
-    container.appendChild(emptyState("❌", "Error loading history"));
+    container.appendChild(emptyState("", "Error loading history"));
     handleApiError(error, "Failed to load contribution history");
   } finally {
     showSpinner(false);
@@ -542,7 +584,7 @@ function renderHistory() {
   );
 
   if (rows.length === 0) {
-    container.appendChild(emptyState("📋", "No contribution history available"));
+    container.appendChild(emptyState("", "No contribution history available"));
     return;
   }
 
@@ -589,11 +631,14 @@ function el(tag, className) {
 
 function emptyState(icon, text) {
   const wrap = el("div", "empty-state");
-  const i = el("div", "empty-state-icon");
-  i.textContent = icon;
+  if (icon) {
+    const i = el("div", "empty-state-icon");
+    i.textContent = icon;
+    wrap.appendChild(i);
+  }
   const p = el("p", "empty-state-text");
   p.textContent = text;
-  wrap.append(i, p);
+  wrap.appendChild(p);
   return wrap;
 }
 

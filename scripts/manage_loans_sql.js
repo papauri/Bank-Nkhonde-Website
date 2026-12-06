@@ -705,6 +705,7 @@ function acctTotalTile(label, value, cls, opts = {}) {
 
   const l = document.createElement("div");
   l.className = "acct-total-label";
+  l.setAttribute("data-info-label", "");
   l.textContent = label;
   const v = document.createElement("div");
   v.className = "acct-total-value" + (cls ? " " + cls : "");
@@ -971,7 +972,7 @@ function renderLoanCategoryBreakdown() {
         flag.textContent = `${alsoOverdue} overdue`;
       } else {
         flag.className = "acct-category-ok";
-        flag.textContent = "✓ on track";
+        flag.textContent = "On track";
       }
       meta.appendChild(flag);
     }
@@ -987,6 +988,24 @@ function renderLoanCategoryBreakdown() {
         ?.scrollIntoView({behavior: "smooth", block: "start"});
     });
     host.appendChild(card);
+    const infoText = {
+      pending: "Loan requests still waiting for an admin decision. The amount is the total requested; the count is loans with status pending.",
+      active: "Loans that are still being repaid. The amount is the balance still owed on them.",
+      overdue: "Active loans that are past their due date. The amount is the balance still owed on them.",
+      repaid: "Loans that have been repaid in full. The amount is the principal that was lent.",
+    }[g.key];
+    name.setAttribute("data-info-label", "");
+    attachCardInfo(card, {
+      label: `About ${g.label}`,
+      content: infoContent({
+        title: g.label,
+        description: `${infoText} Counted today across all of this group's loans, whatever the period above.`,
+        rows: [
+          ["Loans", String(g.rows.length)],
+          ["Amount", formatCurrency(g.amount(g.rows))],
+        ],
+      }),
+    });
   });
 }
 
@@ -1040,11 +1059,11 @@ function renderAccountantSummary() {
     const b = document.createElement("div");
     if (followups.length === 0) {
       b.className = "acct-banner caught-up";
-      b.textContent = "✓ All caught up — no overdue loans";
+      b.textContent = "All caught up: no overdue loans";
     } else {
       b.className = "acct-banner follow-up";
       b.textContent =
-        `⚠ ${followups.length} borrower${followups.length === 1 ? "" : "s"} to follow up · ` +
+        `${followups.length} borrower${followups.length === 1 ? "" : "s"} to follow up · ` +
         `${formatCurrency(overdueTotal)} overdue`;
     }
     banner.appendChild(b);
@@ -1702,8 +1721,8 @@ function openApprovalReviewModal(loan, snapshot) {
 function reviewHeading(text) {
   const h = el("h3");
   h.style.cssText =
-    "margin: var(--bn-space-4) 0 var(--bn-space-2); font-size: var(--bn-text-sm);"
-    + " text-transform: uppercase; letter-spacing: 0.04em; color: var(--bn-gray);";
+    "margin: var(--bn-space-4) 0 var(--bn-space-2); font-size: var(--bn-text-sm); font-weight: 700;"
+    + " color: var(--bn-gray-700);";
   h.textContent = text;
   return h;
 }
@@ -1738,7 +1757,7 @@ function reviewWarningBox(title, reasons, tone) {
 
   const heading = el("p");
   heading.style.cssText = `margin: 0 0 var(--bn-space-2); font-weight: 700; color: ${colour};`;
-  heading.textContent = (tone === "danger" ? "⛔ " : "⚠ ") + title;
+  heading.textContent = title;
   box.appendChild(heading);
 
   const list = el("ul");
@@ -1942,7 +1961,7 @@ function loanLogSection(title, countText) {
 
   const heading = el("div");
   heading.style.cssText =
-    "font-size: var(--bn-text-xs); font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--bn-gray); margin-bottom: var(--bn-space-2);";
+    "font-size: var(--bn-text-sm); font-weight: 700; color: var(--bn-gray-700); margin-bottom: var(--bn-space-2);";
   heading.textContent = countText ? `${title} (${countText})` : title;
 
   const list = el("div");
@@ -1982,7 +2001,7 @@ function loanLogRow(dateText, noteText, amountText, tagText, tagColor) {
   right.appendChild(amt);
   if (tagText) {
     const tag = el("div");
-    tag.style.cssText = `font-size: 0.65rem; font-weight: 700; text-transform: uppercase; color: ${tagColor};`;
+    tag.style.cssText = `font-size: var(--bn-text-xs); font-weight: 700; color: ${tagColor};`;
     tag.textContent = tagText;
     right.appendChild(tag);
   }
@@ -2092,7 +2111,7 @@ function renderRepaymentHistory(container, rows) {
 
   const heading = document.createElement("div");
   heading.style.cssText =
-    "font-size: var(--bn-text-xs); font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--bn-gray); margin: var(--bn-space-3) 0 var(--bn-space-2);";
+    "font-size: var(--bn-text-sm); font-weight: 700; color: var(--bn-gray-700); margin: var(--bn-space-3) 0 var(--bn-space-2);";
   heading.textContent = `Payment history (${rows.length})`;
   container.appendChild(heading);
 
@@ -2122,7 +2141,7 @@ function renderRepaymentHistory(container, rows) {
     if (row.status === "pending") {
       const tag = document.createElement("small");
       tag.style.cssText =
-        "margin-left: 6px; font-weight: 700; color: var(--bn-warning-dark); text-transform: uppercase; font-size: 0.65rem;";
+        "margin-left: 6px; font-weight: 700; color: var(--bn-warning-dark); font-size: var(--bn-text-xs);";
       tag.textContent = "awaiting approval";
       right.appendChild(tag);
     }
@@ -2538,11 +2557,9 @@ function renderForcedLoansResults(data) {
     resultsEl.style.display = "none";
     emptyEl.textContent = "";
     const wrap = el("div", "empty-state");
-    const icon = el("div", "empty-state-icon");
-    icon.textContent = "⚙️";
     const text = el("p", "empty-state-text");
     text.textContent = "Enable forced loans in Settings first.";
-    wrap.append(icon, text);
+    wrap.append(text);
     emptyEl.appendChild(wrap);
     emptyEl.style.display = "block";
     return;
@@ -2742,7 +2759,7 @@ async function showLoanDetails(loanId) {
   const identityRow = el("div");
   identityRow.style.cssText = "display: flex; align-items: center; gap: var(--bn-space-4); margin-bottom: var(--bn-space-6); padding-bottom: var(--bn-space-4); border-bottom: 1px solid var(--bn-gray-lighter);";
   const avatar = el("div");
-  avatar.style.cssText = "width: 56px; height: 56px; border-radius: 50%; background: var(--bn-gradient-primary); color: white; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 1.25rem;";
+  avatar.style.cssText = "width: 56px; height: 56px; border-radius: 50%; background: var(--bn-primary); color: white; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 1.25rem;";
   avatar.textContent = initials;
   const idInfo = el("div");
   const idName = el("div");
@@ -2791,7 +2808,7 @@ async function showLoanDetails(loanId) {
     const purposeWrap = el("div");
     purposeWrap.style.cssText = "margin-top: var(--bn-space-4); padding: var(--bn-space-3); background: var(--bn-gray-100); border-radius: var(--bn-radius-md);";
     const label = el("span");
-    label.style.cssText = "color: var(--bn-gray); font-size: var(--bn-text-xs); text-transform: uppercase;";
+    label.style.cssText = "color: var(--bn-gray); font-size: var(--bn-text-xs);";
     label.textContent = "Purpose";
     const value = el("div");
     value.style.cssText = "font-size: var(--bn-text-sm);";

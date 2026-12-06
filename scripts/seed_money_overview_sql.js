@@ -26,6 +26,8 @@
 import {apiGet, requireSession, listMyGroups, ApiError, redirectToLogin} from "./api.js";
 import { formatCurrency } from "./utils_financial.js";
 import { makeStatClickable } from "./ui.js";
+import { pageStatInfo } from "./card_info.js";
+import { attachColumnHelp } from "./column_help.js";
 
 const SEED_MONEY_ADMIN_ROLES = ["admin", "senior_admin", "treasurer"];
 
@@ -40,6 +42,23 @@ const seedMoneyList = () => document.getElementById("seedMoneyList");
 const spinner = () => document.getElementById("spinner");
 
 export async function init() {
+  const tileHelp = [
+    ["totalCollected", "Collected", "Seed money members have paid so far, added up from each member's own seed money balance. All time for this group."],
+    ["pendingAmount", "Outstanding", "Seed money still unpaid, added up from each member's own balance. Live penalties are not included."],
+    ["paidCount", "Paid", "Members whose seed money is paid in full."],
+    ["unpaidCount", "Unpaid", "Members who have paid nothing or only part of their seed money."],
+  ];
+  tileHelp.forEach(([id, title, description]) => {
+    const tile = document.getElementById(id)?.closest(".page-stat");
+    if (tile) pageStatInfo(tile, { title, description });
+  });
+  attachColumnHelp("#seedMoneyTable", {
+    "Required": "The seed money this member has to pay, from the group's rules.",
+    "Paid": "What this member has paid toward seed money so far.",
+    "Outstanding": "Required minus paid, as worked out by the server for this member. Live penalties are not included.",
+    "Progress": "Paid as a share of required.",
+    "Details": "Shows the live penalty accrued on late seed money, when there is one.",
+  });
   // Headline tiles drill into the matching filter — "Unpaid: 3" should show
   // those three members, not sit there inert.
   const applyAndScroll = (filter) => () => {

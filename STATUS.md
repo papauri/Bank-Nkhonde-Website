@@ -130,8 +130,21 @@ Plan detail and progress live in `.claude/LAUNCH_PLAN.md` (created by the planne
     1. Task 10 Sheet view: SHIPPED 2026-12-07 (reviewer-critical PASS; php suite 237/0; full_pass 58 PASS 0 FAIL;
        demo workbook opened in real Excel). SHEETS_PLAN COMPLETE. LATER lines at the bottom of .claude/SHEETS_PLAN.md
        (one is date-bound: sheet_pass fails from 2027-01-01 until its fixture year moves).
-    2. UI refresh step (a) (.claude/UI_REFRESH_PLAN.md): styles/*.css + scripts/card_info.js. PARTIAL; not shipped.
-       Needs its own session with before/after screenshots of every page.
+    2. UI refresh (.claude/UI_REFRESH_PLAN.md). Owner 2026-12-07 "Finish Still open": SHIPPED 2026-12-07 (see plan Status + §5). Two ui-builders
+       in parallel: (a)+(b) shared styles/card_info/nav + both dashboards; (c)+(d) every other page's inline css.
+       Screenshot tool tests/browser/ui_shots.mjs (logins from env vars BN_SHOT_*; demo admin + demo.thokozani).
+       Baseline shots on the demo data: tests/out/ui_refresh/step_a_demo/. After: after_b/, after_cd/. Then review,
+       full_pass, commit. If a session dies: the uncommitted styles/ + pages/ diff is this work.
+    - FOUND 2026-12-07 on the demo data (fix queued after the UI builders, builder-critical):
+      (1) payments.obligations returns all 12 months with `counts`/`overdue` flags; the member dashboard (and maybe
+      other readers: analytics, financial_reports, interest_penalties, manage_payments, user_analytics,
+      contributions_overview, admin_dashboard) ignore `counts`, so a June-start group shows Jan-May as overdue
+      (Thokozani: list totals 320,000 while the server's owed is 70,000).
+      (2) member dashboard: "Borrowing power: Available" (loans.eligibility, the real gate) vs "My standing: Not
+      eligible" (obligations.standing.eligibleForLoan): two server answers disagree.
+      (3) FIXED in tree: sidebar labelled every member "Administrator" (nav_sql.js fallback).
+    - Also shipped 2026-12-07: c5ec0f1 (test cycle = next year, so no 2027-01-01 break; Payments ?paymentId= deep
+      link; stale-review browser step). full_pass 61 PASS 0 FAIL.
     3. tools/reset_demo_data.php (wipe the TEST DB, seed one demo group, admin@banknkhonde.promanaged-it.com).
        Owner 2026-12-07 "Yes reset everything for real": rehearsed, then EXECUTED 2026-12-07 (153 rows removed,
        backup MSP/_env-backups/bank-nkhonde-db-backup-20261206-170722.json; committed 1065592). The TEST DB now holds

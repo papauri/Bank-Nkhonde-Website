@@ -22,82 +22,71 @@
     }
 
     /* ============================================
-       TOP NAVIGATION
+       PAGE HEADER + SUMMARY BAND (UI refresh, step b)
+       Left-aligned: name and group on the left, month picker on the right, then one
+       bordered band of figures with 1px dividers. No tinted panel, no centred hero, no
+       coloured stripes. Ids and class names are unchanged (scripts query them).
        ============================================ */
-    .top-nav {
-      position: sticky;
-      top: 0;
-      background: var(--bn-dark);
-      z-index: var(--z-fixed);
-      padding: var(--bn-space-4) var(--bn-space-6);
+    .hero-section {
+      margin-bottom: var(--bn-space-4);
+      text-align: left;
     }
 
-    .top-nav-container {
-      max-width: 1200px;
-      margin: 0 auto;
+    .hero-container {
+      max-width: none;
+      margin: 0;
+      padding: 0;
+    }
+
+    .hero-top {
       display: flex;
-      align-items: center;
+      flex-wrap: wrap;
+      align-items: flex-end;
       justify-content: space-between;
-      gap: var(--bn-space-3);
-      position: relative;
+      gap: var(--bn-space-3) var(--bn-space-4);
+      margin-bottom: var(--bn-space-4);
     }
 
-    .top-nav-logo {
+    .hero-greeting {
+      min-width: 0;
       display: flex;
-      align-items: center;
-      gap: var(--bn-space-3);
-      text-decoration: none;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 2px;
     }
 
-    .top-nav-logo-icon {
-      width: 36px;
-      height: 36px;
-      background: var(--bn-gradient-accent);
-      border-radius: var(--bn-radius-md);
-      display: flex;
-      align-items: center;
-      justify-content: center;
+    .hero-greeting-text {
+      font-size: var(--bn-text-sm);
+      font-weight: 400;
+      color: var(--bn-gray-700);
+      margin: 0;
     }
 
-    .top-nav-logo-icon svg {
-      width: 20px;
-      height: 20px;
+    .hero-greeting-name {
+      font-size: var(--bn-text-2xl);
+      font-weight: 700;
+      line-height: 1.25;
       color: var(--bn-dark);
+      margin: 0;
+      overflow-wrap: anywhere;
     }
 
-    .top-nav-logo-text {
-      font-size: var(--bn-text-lg);
-      font-weight: 800;
-      color: var(--bn-white);
-      letter-spacing: -0.02em;
-    }
-
-    .top-nav-actions {
-      display: flex;
-      align-items: center;
-      gap: var(--bn-space-3);
-    }
-
+    /* The group the figures belong to: one plain line under the name. */
     .current-group-display {
       display: inline-flex;
       align-items: center;
       gap: var(--bn-space-2);
-      margin-top: var(--bn-space-2);
-      padding: var(--bn-space-1) var(--bn-space-3);
-      background: rgba(255, 255, 255, 0.1);
-      border: 1px solid rgba(255, 255, 255, 0.15);
-      border-radius: var(--bn-radius-full);
-      transition: background var(--bn-transition-fast);
+      margin-top: var(--bn-space-1);
     }
 
     .current-group-icon {
       width: 20px;
       height: 20px;
       flex-shrink: 0;
-      border-radius: var(--bn-radius-full);
-      background: var(--bn-gradient-accent);
+      border-radius: var(--bn-radius-sm);
+      background: var(--bn-accent);
       color: var(--bn-dark);
-      font-size: 10px;
+      font-size: 11px;
       font-weight: 700;
       line-height: 1;
       display: inline-flex;
@@ -109,462 +98,88 @@
     .current-group-name {
       font-size: var(--bn-text-sm);
       font-weight: 600;
-      color: var(--bn-white);
+      color: var(--bn-gray-700);
     }
 
-    .current-group-display:hover {
-      background: rgba(255, 255, 255, 0.15) !important;
-    }
-
-    @media (max-width: 768px) {
-      .current-group-display {
-        display: none !important;
-      }
-    }
-
-    .top-nav-btn {
-      width: 40px;
-      height: 40px;
-      border-radius: var(--bn-radius-md);
-      background: rgba(255, 255, 255, 0.1);
-      border: none;
-      color: var(--bn-white);
-      cursor: pointer;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      transition: all var(--bn-transition-fast);
-      position: relative;
-    }
-
-    .top-nav-btn:hover {
-      background: rgba(255, 255, 255, 0.15);
-    }
-
-    /* Notification Badge - Modern & Polished - Smaller */
-    .notification-badge {
-      position: absolute;
-      top: 2px;
-      right: 2px;
-      min-width: 14px;
-      height: 14px;
-      padding: 0 3px;
-      background: linear-gradient(135deg, var(--bn-danger) 0%, var(--bn-danger-dark) 100%);
-      color: var(--bn-white);
-      border-radius: 8px;
-      border: 1.5px solid var(--bn-dark);
-      font-size: 9px;
-      font-weight: 700;
-      display: none;
-      align-items: center;
-      justify-content: center;
-      line-height: 1;
-      box-shadow: 0 1px 3px rgba(220, 38, 38, 0.4), 0 0 0 1.5px rgba(220, 38, 38, 0.1);
-      animation: pulse 2s ease-in-out infinite;
-      z-index: 10;
-    }
-
-    .notification-badge:empty {
-      min-width: 8px;
-      width: 8px;
-      height: 8px;
-      padding: 0;
-      border-radius: 50%;
-    }
-
-    @keyframes pulse {
-      0%, 100% {
-        box-shadow: 0 1px 3px rgba(220, 38, 38, 0.4), 0 0 0 1.5px rgba(220, 38, 38, 0.1);
-      }
-      50% {
-        box-shadow: 0 1px 5px rgba(220, 38, 38, 0.6), 0 0 0 3px rgba(220, 38, 38, 0.15);
-      }
-    }
-
-    .top-nav-avatar {
-      width: 40px;
-      height: 40px;
-      border-radius: var(--bn-radius-full);
-      background: var(--bn-gradient-accent);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-weight: 700;
-      font-size: var(--bn-text-sm);
-      color: var(--bn-dark);
-      cursor: pointer;
-      overflow: hidden;
-    }
-
-    .top-nav-avatar img {
-      width: 100%;
-      height: 100%;
-      object-fit: cover;
-    }
-
-    /* View Toggle */
-    .view-toggle {
-      display: flex;
-      align-items: center;
-      gap: 2px;
-      background: rgba(255, 255, 255, 0.1);
-      border-radius: var(--bn-radius-full);
-      padding: 3px;
-    }
-
-    .view-toggle.hidden {
-      display: none;
-    }
-
-    .view-toggle-btn {
-      padding: var(--bn-space-2) var(--bn-space-4);
-      font-size: var(--bn-text-xs);
-      font-weight: 600;
-      border: none;
-      background: transparent;
-      color: rgba(255, 255, 255, 0.6);
-      border-radius: var(--bn-radius-full);
-      cursor: pointer;
-      transition: all var(--bn-transition-fast);
-    }
-
-    .view-toggle-btn.active {
-      background: var(--bn-accent);
-      color: var(--bn-dark);
-    }
-
-    .view-toggle-btn:hover:not(.active) {
-      color: var(--bn-white);
-    }
-
-    @media (max-width: 640px) {
-      .view-toggle {
-        display: none;
-      }
-      
-      /* Hide Logout button on mobile */
-      .top-nav-btn#logoutBtn {
-        display: none !important;
-      }
-
-      .top-nav-actions {
-        gap: var(--bn-space-2);
-      }
-      
-      /* Make sure container doesn't hide it */
-      .top-nav-container {
-        position: relative;
-      }
-    }
-    
-    /* NOTE — the page-local .mobile-menu-btn block that used to live here was
-       removed (cycle: mobile UI pass). It was written for the retired
-       top-nav, where the burger sat on a DARK bar, so it painted the three
-       bars white and defaulted the button to display:none. Because this
-       inline <style> is the last sheet on the page it beat
-       admin-layout.css's `@media (max-width:1024px) { .mobile-menu-btn
-       { display:flex } }`, so between 641px and 1024px the burger was hidden
-       outright, and below 640px it was "shown" as white bars on the injected
-       WHITE topbar — invisible either way. With no reachable burger the
-       injected .sidebar could never get its .open class on mobile, which is
-       why this page appeared to have no drawer at all. The shared
-       admin-layout.css rules (dark bars, shown ≤1024px) now apply unopposed. */
-    .mobile-menu-btn.active span:nth-child(1) {
-      transform: rotate(45deg) translate(5px, 5px);
-    }
-    
-    .mobile-menu-btn.active span:nth-child(2) {
-      opacity: 0;
-    }
-    
-    .mobile-menu-btn.active span:nth-child(3) {
-      transform: rotate(-45deg) translate(7px, -6px);
-    }
-    
-    /* Mobile Menu Overlay */
-    .mobile-menu-overlay {
-      display: none;
-      position: fixed;
-      inset: 0;
-      background: rgba(0, 0, 0, 0.5);
-      z-index: calc(var(--z-fixed) + 100);
-      opacity: 0;
-      transition: opacity var(--bn-transition-base);
-    }
-    
-    .mobile-menu-overlay.active {
-      display: block;
-      opacity: 1;
-    }
-    
-    /* Mobile Menu Sidebar */
-    .mobile-menu {
-      position: fixed;
-      top: 0;
-      right: -100%;
-      width: 280px;
-      max-width: 85vw;
-      height: 100vh;
-      background: var(--bn-dark);
-      z-index: calc(var(--z-fixed) + 101);
-      padding: var(--bn-space-6);
-      transition: right var(--bn-transition-base);
-      overflow-y: auto;
-      box-shadow: -4px 0 20px rgba(0, 0, 0, 0.3);
-    }
-    
-    .mobile-menu.active {
-      right: 0;
-    }
-    
-    .mobile-menu-header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      margin-bottom: var(--bn-space-6);
-      padding-bottom: var(--bn-space-4);
-      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
-    }
-    
-    .mobile-menu-title {
-      font-size: var(--bn-text-lg);
-      font-weight: 700;
-      color: var(--bn-white);
-    }
-    
-    .mobile-menu-close {
-      width: 36px;
-      height: 36px;
-      background: rgba(255, 255, 255, 0.1);
-      border: none;
-      border-radius: var(--bn-radius-md);
-      color: var(--bn-white);
-      cursor: pointer;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      transition: all var(--bn-transition-fast);
-    }
-    
-    .mobile-menu-close:hover {
-      background: rgba(255, 255, 255, 0.15);
-    }
-    
-    .mobile-menu-item {
-      display: flex;
-      align-items: center;
-      gap: var(--bn-space-3);
-      padding: var(--bn-space-4);
-      color: var(--bn-white);
-      text-decoration: none;
-      border-radius: var(--bn-radius-lg);
-      transition: all var(--bn-transition-fast);
-      margin-bottom: var(--bn-space-2);
-      font-size: var(--bn-text-base);
-      font-weight: 500;
-    }
-    
-    .mobile-menu-item:hover {
-      background: rgba(255, 255, 255, 0.1);
-    }
-    
-    .mobile-menu-item svg {
-      width: 20px;
-      height: 20px;
-      flex-shrink: 0;
-    }
-    
-    .mobile-menu-item.danger {
-      color: var(--bn-danger);
-    }
-    
-    .mobile-menu-item.danger:hover {
-      background: rgba(239, 68, 68, 0.1);
-    }
-    
-
-    /* ============================================
-       HERO SECTION — modern, layered, professional
-       ============================================ */
-    .hero-section {
-      position: relative;
-      padding: var(--bn-space-10) 0 var(--bn-space-8);
-      margin-bottom: var(--bn-space-6);
-      text-align: center;
-      background:
-        radial-gradient(ellipse 70% 50% at 50% 0%, rgba(201, 162, 39, 0.06) 0%, transparent 60%),
-        radial-gradient(ellipse 60% 40% at 50% 100%, rgba(37, 99, 235, 0.04) 0%, transparent 60%),
-        linear-gradient(180deg, #F8FAFC 0%, #EEF2F7 100%);
-      border-bottom: 1px solid var(--bn-gray-lighter);
-      overflow: hidden;
-    }
-
-    /* Subtle top accent line */
-    .hero-section::before {
-      content: '';
-      position: absolute;
-      top: 0;
-      left: 50%;
-      transform: translateX(-50%);
-      width: min(320px, 40%);
-      height: 3px;
-      border-radius: 0 0 3px 3px;
-      background: linear-gradient(90deg,
-        transparent 0%,
-        rgba(201, 162, 39, 0.5) 30%,
-        rgba(228, 200, 83, 0.7) 50%,
-        rgba(201, 162, 39, 0.5) 70%,
-        transparent 100%);
-      pointer-events: none;
-    }
-
-    .hero-container {
-      max-width: 960px;
-      margin: 0 auto;
-      padding: 0 var(--bn-space-4);
-      position: relative;
-      z-index: 1;
-    }
-
-    .hero-top {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: var(--bn-space-6);
-      margin-bottom: var(--bn-space-10);
-    }
-
-    .hero-greeting {
-      min-width: 0;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: var(--bn-space-1);
-    }
-
-    .hero-greeting-text {
-      font-size: var(--bn-text-xs);
-      font-weight: 600;
-      letter-spacing: 0.12em;
-      text-transform: uppercase;
-      color: var(--bn-accent-dark, #A68B1F);
-      margin-bottom: 0;
-    }
-
-    .hero-greeting-name {
-      font-size: clamp(1.5rem, 4vw, 2.2rem);
-      font-weight: 800;
-      line-height: 1.2;
-      letter-spacing: -0.02em;
-      color: var(--bn-dark);
-      text-wrap: balance;
-    }
-
-    .hero-greeting .current-group-display {
-      justify-content: center;
-      margin-top: var(--bn-space-2);
-      background: var(--bn-white);
-      border: 1px solid var(--bn-gray-lighter);
-      box-shadow: var(--bn-shadow-xs);
-    }
-    .hero-greeting .current-group-display .current-group-name {
-      color: var(--bn-dark);
-    }
-    .hero-greeting .current-group-display .current-group-icon {
-      background: var(--bn-gradient-accent);
-      color: var(--bn-dark);
-    }
-
-    /* Month filter — inline pill, subtle */
+    /* Month picker: a labelled select, nothing floating. */
     .hero-month-filter {
-      display: inline-flex;
+      display: flex;
       align-items: center;
-      justify-content: center;
-      gap: var(--bn-space-3);
-      padding: var(--bn-space-1) var(--bn-space-1) var(--bn-space-1) var(--bn-space-4);
-      background: var(--bn-white);
-      border: 1px solid var(--bn-gray-lighter);
-      border-radius: var(--bn-radius-full);
-      box-shadow: var(--bn-shadow-xs);
+      gap: var(--bn-space-2);
     }
 
     .hero-month-filter-label {
-      font-size: var(--bn-text-xs);
+      font-size: var(--bn-text-sm);
       font-weight: 600;
-      color: var(--bn-gray);
+      color: var(--bn-gray-700);
       white-space: nowrap;
     }
 
     .hero-month-filter select {
       appearance: none;
-      min-height: 36px;
+      min-height: 40px;
       min-width: 150px;
-      padding: 0 var(--bn-space-10) 0 var(--bn-space-2);
+      padding: 0 var(--bn-space-10) 0 var(--bn-space-3);
       font-family: inherit;
       font-size: var(--bn-text-sm);
       font-weight: 600;
       color: var(--bn-dark);
-      background-color: transparent;
+      background-color: var(--bn-white);
       background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%2364748B' stroke-width='2.5'%3E%3Cpath d='M6 9l6 6 6-6'/%3E%3C/svg%3E");
       background-repeat: no-repeat;
-      background-position: right 8px center;
-      border: none;
+      background-position: right 12px center;
+      border: 1px solid var(--bn-gray-light);
+      border-radius: var(--bn-radius-md);
       cursor: pointer;
-      transition: color var(--bn-transition-fast);
     }
 
     .hero-month-filter select:hover {
-      color: var(--bn-accent-dark);
+      border-color: var(--bn-gray);
     }
 
     .hero-month-filter select:focus-visible {
       outline: 2px solid var(--bn-accent);
-      outline-offset: 0;
-      border-radius: var(--bn-radius-sm);
+      outline-offset: 2px;
     }
 
-    /* Stats grid — premium financial dashboard cards */
-    /* ── HERO STATS ───────────────────────────────────────────────────────
-       ONE primary card + SIX uniform tiles.
+    /* One line saying what the month picker does and does not narrow. */
+    .hero-scope-note {
+      flex: 1 0 100%;
+      order: 3;
+      margin: 0;
+      font-size: var(--bn-text-xs);
+      line-height: 1.45;
+      color: var(--bn-gray-700);
+      max-width: 62ch;
+    }
 
-       The previous grid was a 12-column track carrying a chain of
-       `:first-child:nth-last-child(7)` rules whose only job was to centre an
-       orphaned 7th card at each breakpoint. That machinery existed because
-       SEVEN tiles never fill a row. Promoting the headline money figure to a
-       full-width primary leaves SIX, and six divides evenly by both 2 and 3 —
-       so every breakpoint fills its rows, the orphan rules are gone, and the
-       layout stops depending on how many children happen to be present.
-
-       Mobile-first: 2 columns, widening to 3. Deliberately NOT 6 across on a
-       wide screen — at 980px that is ~150px a tile, which is what forced
-       "MWK 117,900.00" onto three lines in the first place. */
+    /* ── SUMMARY BAND ─────────────────────────────────────────────────────
+       One primary figure (what you owe) across the full width, then six tiles.
+       Two columns on a phone, three from 600px; six divides evenly by both, so
+       rows always fill. The 1px gap shows the container colour as a divider. */
     .hero-stats {
       display: grid;
       grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: var(--bn-space-3);
+      gap: 1px;
       align-items: stretch;
-      max-width: 980px;
-      margin-inline: auto;
+      background: var(--bn-gray-lighter);
+      border: 1px solid var(--bn-gray-lighter);
+      border-radius: var(--bn-radius-lg);
+      overflow: hidden;
+      max-width: none;
+      margin: 0;
     }
 
-    /* The headline figure spans the full width at every size. */
     .hero-stats > .hero-stat-primary {
       grid-column: 1 / -1;
     }
 
-    /* A FLOOR, not a fixed height. Cards with no detail text were collapsing to
-       95px beside 174px neighbours, which is what made the band look ragged.
-       A floor evens the rhythm; content can still grow a card past it.
-       Kept modest — too tall and a card with only a label and a figure is
-       mostly empty space, which looks like a rendering fault rather than
-       breathing room. */
     .hero-stats > .hero-stat:not(.hero-stat-primary) {
-      min-height: 108px;
+      min-height: 96px;
     }
 
-    /* Bound the detail text so one verbose card cannot stretch its whole row.
-       Line-clamp keeps the ellipsis honest — the full text is always available
-       in the card's "i" panel. */
+    /* Bound the detail text so one verbose tile cannot stretch its whole row; the full
+       text is always in the tile's "?" panel. */
     .hero-stat-details {
       display: -webkit-box;
       -webkit-box-orient: vertical;
@@ -576,20 +191,16 @@
     @media (min-width: 600px) {
       .hero-stats {
         grid-template-columns: repeat(3, minmax(0, 1fr));
-        gap: var(--bn-space-4);
       }
     }
-
 
     .hero-stat {
       min-width: 0;
       background: var(--bn-white);
-      border: 1px solid var(--bn-gray-lighter);
-      border-radius: var(--bn-radius-lg);
-      /* Generous top padding leaves the corner clear for the "i" toggle and
-         the "Due" badge, which used to collide with the value. */
+      border: 0;
+      border-radius: 0;
       padding: var(--bn-space-4);
-      transition: border-color 0.2s ease, box-shadow 0.2s ease, transform 0.2s ease;
+      transition: background var(--bn-transition-fast);
       display: flex;
       flex-direction: column;
       align-items: stretch;
@@ -597,73 +208,38 @@
       text-align: left;
       color: inherit;
       position: relative;
-      /* NOT overflow:hidden — the shared "i" toggle sits half outside the
-         top-right corner and an overflow-hidden host clips it away entirely
-         (that is the documented cause of "I cannot see the i button"). */
+      /* The band clips its corners, so nothing may hang outside a tile: the "?" sits inline
+         in the label and the "Due" chip sits inside the tile. */
     }
 
-    /* ACCENT AS A TOP BAR, not a left stripe.
-       The stripe was 3px wide but cost 16px of padding-left on the value, the
-       label AND the status row — on a ~150px phone tile that is a third of the
-       usable width, and it is why money values wrapped mid-figure. A top bar
-       carries the same colour coding for free. */
+    /* The old per-tile coloured bar is gone: colour is for meaning, and the figures carry it. */
     .hero-stat::after {
-      content: '';
-      position: absolute;
-      left: -1px;
-      right: -1px;
-      top: -1px;
-      height: 3px;
-      border-radius: var(--bn-radius-lg) var(--bn-radius-lg) 0 0;
-      background: var(--bn-gray-light);
-      transition: background 0.2s ease;
+      content: none;
     }
 
-    /* Colour-coded by meaning: red owes, amber pending, green good, blue info. */
-    #nextPaymentStat::after { background: var(--bn-info); }
-    #activeLoansStat::after { background: var(--bn-warning); }
-    #pendingPaymentsStat::after { background: var(--bn-warning); }
-    #totalArrearsStat::after { background: var(--bn-danger); }
-    #membersStat::after { background: var(--bn-success); }
-    #totalContributedStat::after { background: var(--bn-success); }
-    #borrowingPowerStat::after { background: var(--bn-info); }
-
-    /* ── THE PRIMARY CARD ────────────────────────────────────────────────
-       The headline "what you owe" figure. Everything else on the band is
-       context for this one number, so it gets the width, the weight and a
-       tinted surface rather than competing as an equal tile. */
     .hero-stat-primary {
-      background: linear-gradient(135deg, var(--bn-white) 0%, rgba(239, 68, 68, 0.04) 100%);
-      border-color: rgba(239, 68, 68, 0.22);
-      padding: var(--bn-space-5);
+      padding: var(--bn-space-5) var(--bn-space-4);
     }
 
     .hero-stat-primary .hero-stat-value {
-      /* Fluid rather than stepped, so the figure shrinks smoothly with the
-         viewport instead of jumping at a breakpoint. */
-      font-size: clamp(1.75rem, 7vw, 2.5rem);
-      line-height: 1.1;
+      font-size: 1.75rem;
+      line-height: 1.15;
     }
 
-    .hero-stat-primary .hero-stat-label {
-      font-size: var(--bn-text-xs);
+    /* What you owe turns red only when something is owed (class set by the dashboard script). */
+    #totalArrearsStat.is-owed .hero-stat-value {
+      color: var(--bn-danger-dark);
     }
 
     .hero-stat:hover {
-      border-color: var(--bn-accent);
-      box-shadow: 0 4px 16px rgba(10,22,40,0.08);
-      transform: translateY(-3px);
+      background: var(--bn-gray-50);
     }
 
     .hero-stat.clickable { cursor: pointer; }
 
-    /* Set by the dashboard only when the card actually has something to act
-       on, so an "all caught up" card does not invite a tap that does nothing. */
+    /* Set by the dashboard only when the tile actually has something to act on, so an
+       "all caught up" tile does not invite a tap that does nothing. */
     .hero-stat.is-actionable { cursor: pointer; }
-
-    .hero-stat.is-actionable:hover {
-      border-color: var(--bn-accent);
-    }
 
     button.hero-stat {
       cursor: pointer;
@@ -671,7 +247,11 @@
       text-align: left;
     }
 
-    .hero-stat:focus-visible,
+    .hero-stat:focus-visible {
+      outline: 2px solid var(--bn-accent);
+      outline-offset: -2px;
+    }
+
     .action-btn:focus-visible,
     #calendarPrevMonth:focus-visible,
     #calendarNextMonth:focus-visible,
@@ -680,22 +260,15 @@
       outline-offset: 2px;
     }
 
-    /* LABEL ABOVE VALUE. Reading order now matches how the card is scanned —
-       "what is this?" then "how much?" — and it puts the small text next to the
-       accent bar rather than the large figure. */
+    /* Label first, figure second, whatever the markup order (scripts find tiles by id). */
     .hero-stat-label {
-      font-size: 11px;
-      font-weight: 700;
-      color: var(--bn-gray);
-      text-transform: uppercase;
-      letter-spacing: 0.06em;
-      /* Reserve just enough corner for the "i" toggle, which now sits mostly
-         OUTSIDE the card — 20px here was over-reserving and squeezed
-         "CONTRIBUTED (AUG)" until it broke mid-word as "CONTRIBUT ED". */
-      padding-right: 14px;
+      font-size: var(--bn-text-sm);
+      font-weight: 600;
+      color: var(--bn-gray-700);
+      text-transform: none;
+      letter-spacing: 0;
       margin-bottom: var(--bn-space-1);
-      /* Wrap between words only. break-word/anywhere will split a word in the
-         middle when the box is narrow, which is what produced "CONTRIBUT ED". */
+      /* Wrap between words only. */
       overflow-wrap: normal;
       word-break: normal;
       hyphens: none;
@@ -703,22 +276,14 @@
     }
 
     .hero-stat-value {
-      /* Fluid, so a long figure shrinks rather than wrapping mid-number. */
-      /* Lower floor than the first pass: at 390px a tile is 105px of usable
-         width, and 4.2vw (16px) pushed "MWK 117,900.00" to ~110px, forcing a
-         wrap on a value that should fit. 3.5vw (~14px) lands it at ~92px. */
-      font-size: clamp(0.95rem, 3.5vw, 1.5rem);
-      font-weight: 800;
+      font-size: 1.5rem;
+      font-weight: 700;
       color: var(--bn-dark);
       font-feature-settings: 'tnum' 1;
-      line-height: 1.15;
+      line-height: 1.2;
       margin-bottom: 0;
-      /* WRAPS, deliberately. This was `nowrap`, so "MWK 117,900.00" simply
-         overflowed its tile. Breaking after the currency is the honest
-         fallback when the figure genuinely will not fit. */
+      /* Wraps rather than overflowing; breaking after the currency is the fallback. */
       white-space: normal;
-      /* break-word, not anywhere: only break a word that genuinely cannot fit,
-         rather than letting the browser split figures opportunistically. */
       overflow-wrap: break-word;
       display: flex;
       flex-wrap: wrap;
@@ -729,68 +294,92 @@
     .hero-stat-value .currency-prefix {
       font-size: var(--bn-text-sm);
       font-weight: 600;
-      color: var(--bn-gray);
+      color: var(--bn-gray-700);
     }
 
     .hero-stat-details {
-      /* margin-top:auto pins the detail to the BOTTOM of the card, so cards of
-         differing content still align their footers — that ragged, uneven
-         bottom edge was the most visible flaw in the old band.
-         min-height is gone: it reserved 2.6em on every card whether or not
-         there was anything to say, which is what made the rows uneven in the
-         first place. */
-      margin-top: auto;
-      padding: var(--bn-space-2) 0 0;
-      border-top: 1px solid var(--bn-gray-lighter);
+      margin-top: var(--bn-space-1);
+      padding: 0 var(--bn-space-5) 0 0;
       font-size: var(--bn-text-xs);
-      color: var(--bn-gray-600);
+      color: var(--bn-gray-700);
       line-height: 1.45;
       font-weight: 400;
     }
 
-    /* An empty detail div must not draw its border — an empty bordered strip
-       reads as a rendering fault. */
     .hero-stat-details:empty {
       display: none;
     }
 
-    /* The "there is more here" cue on a drillable tile. cursor:pointer does
-       not exist on a phone, so without this the breakdowns were invisible —
-       working, but undiscoverable, which is indistinguishable from missing. */
+    /* Chevron on a tile that opens a panel below the band. Touch screens have no
+       hover, so this is the only sign the tile does something. Flips with aria-expanded. */
     .hero-drill-cue {
       position: absolute;
-      bottom: 5px;
-      left: 50%;
-      transform: translateX(-50%);
-      /* Readable, not decorative: at 10px/0.65 opacity this was a smudge that
-         nobody would read as "there is more here", which defeats the point. */
+      bottom: 10px;
+      right: 12px;
       font-size: 13px;
       line-height: 1;
-      color: var(--bn-accent-dark);
-      opacity: 0.9;
+      color: var(--bn-gray);
       pointer-events: none;
-      transition: transform var(--bn-transition-fast), opacity var(--bn-transition-fast);
+      transition: transform var(--bn-transition-fast);
     }
 
     .hero-stat[aria-expanded="true"] .hero-drill-cue {
-      transform: translateX(-50%) rotate(180deg);
-      opacity: 1;
-      color: var(--bn-accent-dark);
+      transform: rotate(180deg);
     }
 
-    /* Reserve the cue's strip so it never sits on top of the detail text. */
     .hero-stat[aria-controls="heroDrilldown"] {
-      padding-bottom: 20px;
+      padding-bottom: var(--bn-space-6);
     }
 
-    /* One line under the filter, saying what it does and does not narrow. */
-    .hero-scope-note {
-      margin: var(--bn-space-2) 0 0;
+    /* "Due" chip on the Next payment and Loans tiles, inside the tile's top-right corner.
+       Its show/hide is inline display from the dashboard script. */
+    .hero-stat-badge {
+      position: absolute;
+      top: var(--bn-space-3);
+      right: var(--bn-space-3);
+      z-index: 2;
+      padding: 2px var(--bn-space-2);
+      border: 0;
+      border-radius: var(--bn-radius-full);
+      background: var(--bn-danger-light);
+      color: var(--bn-danger-dark);
+      font-family: inherit;
       font-size: var(--bn-text-xs);
-      line-height: 1.45;
-      color: var(--bn-gray-600);
-      max-width: 46ch;
+      font-weight: 600;
+      line-height: 1.4;
+      cursor: pointer;
     }
+
+    /* Phone: each figure becomes a row (label and detail left, figure right). */
+    @media (max-width: 480px) {
+      .hero-stats {
+        grid-template-columns: minmax(0, 1fr);
+      }
+
+      /* The primary figure keeps its stacked layout (label, big figure, detail). */
+      .hero-stats > .hero-stat:not(.hero-stat-primary) {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        grid-template-areas:
+          "label value"
+          "details value";
+        column-gap: var(--bn-space-3);
+        align-items: center;
+        min-height: 0;
+        padding: var(--bn-space-3) var(--bn-space-8) var(--bn-space-3) var(--bn-space-4);
+      }
+
+      .hero-stat:not(.hero-stat-primary) .hero-stat-label { grid-area: label; margin-bottom: 0; }
+      .hero-stat:not(.hero-stat-primary) .hero-stat-details { grid-area: details; padding-right: 0; margin-top: 2px; }
+      .hero-stat:not(.hero-stat-primary) .hero-stat-value { grid-area: value; justify-content: flex-end; text-align: right; font-size: 1.25rem; }
+      .hero-stat-primary .hero-stat-value { font-size: 1.5rem; }
+      .hero-stat:not(.hero-stat-primary) .hero-drill-cue { top: 50%; bottom: auto; right: var(--bn-space-3); transform: translateY(-50%); }
+      .hero-stat:not(.hero-stat-primary)[aria-expanded="true"] .hero-drill-cue { transform: translateY(-50%) rotate(180deg); }
+      .hero-stat[aria-controls="heroDrilldown"]:not(.hero-stat-primary) { padding-bottom: var(--bn-space-3); }
+      /* The figure already reads "Overdue" in red; the chip would sit on top of it here. */
+      .hero-stat-badge { display: none !important; }
+    }
+
 
     /* ── Hero drill-down panel ────────────────────────────────────────────
        Opens below the grid, full width, for whichever card was tapped. Built
@@ -802,7 +391,7 @@
       background: var(--bn-white);
       border: 1px solid var(--bn-gray-lighter);
       border-radius: var(--bn-radius-lg);
-      box-shadow: var(--bn-shadow-sm);
+      box-shadow: var(--bn-shadow-xs);
       overflow: hidden;
       min-width: 0;
       /* The hero band centres its tiles, and this panel sits inside it — so it
@@ -828,11 +417,9 @@
 
     .hero-drilldown-title {
       margin: 0;
-      font-size: var(--bn-text-sm);
+      font-size: var(--bn-text-base);
       font-weight: 700;
       color: var(--bn-dark);
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
       min-width: 0;
       overflow-wrap: anywhere;
     }
@@ -928,7 +515,7 @@
       gap: var(--bn-space-3);
       margin-top: var(--bn-space-3);
       padding-top: var(--bn-space-3);
-      border-top: 2px solid var(--bn-gray-lighter);
+      border-top: 1px solid var(--bn-gray-light);
       font-weight: 700;
       min-width: 0;
     }
@@ -966,8 +553,7 @@
     /* Marks which card is currently expanded, so the panel below is visibly
        tied to the tile that opened it. */
     .hero-stat[aria-expanded="true"] {
-      outline: 2px solid var(--bn-accent);
-      outline-offset: 2px;
+      background: var(--bn-gray-50);
     }
 
     @media (max-width: 480px) {
@@ -989,10 +575,8 @@
     }
 
     .hero-stat-status {
-      font-size: 10px;
-      font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
+      font-size: var(--bn-text-xs);
+      font-weight: 600;
       margin-top: var(--bn-space-2);
       display: flex;
       align-items: center;
@@ -1011,19 +595,10 @@
     .hero-stat-status.due { color: var(--bn-danger); }
     .hero-stat-status.overdue { color: var(--bn-danger); font-weight: 700; }
 
-    .hero-stat.flash {
-      animation: cardFlash 2s ease-in-out infinite;
-    }
-
-    @keyframes cardFlash {
-      0%, 100% {
-        box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.15);
-        border-color: var(--bn-gray-lighter);
-      }
-      50% {
-        box-shadow: 0 0 0 4px rgba(239, 68, 68, 0.1);
-        border-color: var(--bn-danger);
-      }
+    /* .hero-stat.flash used to pulse a red glow. It is still set by the script (an
+       everything-overdue state) but now just states it with a red figure. */
+    .hero-stat.flash .hero-stat-value {
+      color: var(--bn-danger-dark);
     }
 
     /* The hero-stat popover PANEL is now rendered on <body> by
@@ -1090,18 +665,21 @@
 
     .content-card {
       background: var(--bn-white);
-      border-radius: var(--bn-radius-xl);
-      box-shadow: var(--bn-shadow-lg);
+      border-radius: var(--bn-radius-lg);
+      box-shadow: var(--bn-shadow-xs);
       border: 1px solid var(--bn-gray-lighter);
       overflow: hidden;
+      margin-bottom: var(--bn-space-4);
     }
 
     .content-card-header {
-      padding: var(--bn-space-5) var(--bn-space-6);
+      padding: var(--bn-space-3) var(--bn-space-4);
       border-bottom: 1px solid var(--bn-gray-lighter);
       display: flex;
       align-items: center;
       justify-content: space-between;
+      gap: var(--bn-space-3);
+      min-height: 52px;
     }
 
     .content-card-header > a,
@@ -1112,16 +690,17 @@
     }
 
     .content-card-title {
-      font-size: var(--bn-text-lg);
+      font-size: var(--bn-text-base);
       font-weight: 700;
       color: var(--bn-dark);
+      margin: 0;
       min-width: 0;
       overflow-wrap: break-word;
       word-break: break-word;
     }
 
     .content-card-body {
-      padding: var(--bn-space-6);
+      padding: var(--bn-space-4);
       width: 100%;
       overflow-x: hidden;
       box-sizing: border-box;
@@ -1129,28 +708,22 @@
 
     /* Quick Actions — icon-anchored premium pill row */
     .hero-quick-actions {
-      margin-top: var(--bn-space-10);
-      padding-top: var(--bn-space-8);
-      border-top: 1px solid var(--bn-gray-lighter);
+      margin-top: var(--bn-space-4);
     }
 
     .hero-quick-actions-label {
-      font-size: 11px;
-      font-weight: 700;
-      color: var(--bn-gray);
-      text-transform: uppercase;
-      letter-spacing: 0.10em;
-      text-align: center;
-      margin-bottom: var(--bn-space-5);
+      font-size: var(--bn-text-sm);
+      font-weight: 600;
+      color: var(--bn-gray-700);
+      text-align: left;
+      margin-bottom: var(--bn-space-2);
     }
 
     .quick-actions {
       display: flex;
       flex-wrap: wrap;
-      gap: var(--bn-space-3);
-      justify-content: center;
-      max-width: 900px;
-      margin-inline: auto;
+      gap: var(--bn-space-2);
+      justify-content: flex-start;
     }
 
     /* A quick action the member currently cannot use. Dimmed rather than
@@ -1167,25 +740,22 @@
       align-items: center;
       gap: var(--bn-space-2);
       min-height: 40px;
-      padding: var(--bn-space-2) var(--bn-space-5);
+      padding: var(--bn-space-2) var(--bn-space-4);
       background: var(--bn-white);
-      border: 1px solid var(--bn-gray-lighter);
-      border-radius: var(--bn-radius-full);
+      border: 1px solid var(--bn-gray-light);
+      border-radius: var(--bn-radius-md);
       cursor: pointer;
-      transition: all 0.2s ease;
+      transition: background var(--bn-transition-fast), border-color var(--bn-transition-fast);
       text-decoration: none;
+      font-family: inherit;
       font-size: var(--bn-text-sm);
       font-weight: 600;
-      color: var(--bn-gray-700);
-      box-shadow: var(--bn-shadow-xs);
+      color: var(--bn-dark);
     }
 
     .action-btn:hover {
-      background: var(--bn-dark);
-      border-color: var(--bn-dark);
-      color: var(--bn-white);
-      transform: translateY(-2px);
-      box-shadow: 0 6px 20px rgba(10,22,40,0.15);
+      background: var(--bn-gray-50);
+      border-color: var(--bn-gray);
     }
 
     .action-label {
@@ -1253,17 +823,14 @@
       border-radius: var(--bn-radius-md);
       transition: all var(--bn-transition-fast);
       cursor: pointer;
-      border-left: 3px solid transparent;
     }
 
     .notification-item:hover {
       background: var(--bn-gray-100);
-      border-left-color: var(--bn-primary);
     }
 
     .notification-item.unread {
-      background: rgba(4, 120, 87, 0.05);
-      border-left-color: var(--bn-primary);
+      background: var(--bn-gray-50);
     }
 
     .notification-item.unread .notification-text {
@@ -1284,8 +851,20 @@
     }
 
     .notification-item.unread .notification-icon {
-      background: var(--bn-primary-light);
+      background: var(--bn-gray-lighter);
     }
+
+    /* A plain dot instead of an emoji; colour only says approved (green) or rejected (red). */
+    .notification-icon:empty::before {
+      content: '';
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--bn-gray);
+    }
+
+    .notification-icon.is-ok:empty::before { background: var(--bn-success); }
+    .notification-icon.is-bad:empty::before { background: var(--bn-danger); }
 
     .notification-content {
       flex: 1;
@@ -1337,9 +916,7 @@
       text-align: center;
       font-size: var(--bn-text-xs);
       font-weight: 700;
-      color: var(--bn-gray);
-      text-transform: uppercase;
-      letter-spacing: 0.06em;
+      color: var(--bn-gray-700);
       padding: var(--bn-space-1);
     }
 
@@ -1648,7 +1225,7 @@
       
       .calendar-legend > div {
         gap: 4px !important;
-        font-size: 10px !important;
+        font-size: 12px !important;
       }
       
       .calendar-legend > div > div {
@@ -1658,19 +1235,14 @@
       }
       
       .calendar-legend span {
-        font-size: 10px !important;
+        font-size: 12px !important;
         font-weight: 600;
       }
       
-      /* Calendar Card Header Mobile */
+      /* Card headers (the calendar's included) keep the base row layout; they may wrap. */
       .content-card-header {
-        padding: var(--bn-space-3) var(--bn-space-3) !important;
         flex-wrap: wrap;
         gap: var(--bn-space-2);
-      }
-      
-      .content-card-title {
-        font-size: var(--bn-text-sm) !important;
       }
       
       /* Calendar Navigation Buttons Mobile */
@@ -1726,12 +1298,12 @@
         }
         
         .calendar-day-name {
-          font-size: 8px !important;
+          font-size: 12px !important;
           padding: 4px 1px !important;
         }
         
         .calendar-legend {
-          font-size: 9px !important;
+          font-size: 12px !important;
           padding: var(--bn-space-2) !important;
         }
         
@@ -1740,23 +1312,12 @@
         }
         
         .calendar-legend span {
-          font-size: 9px !important;
+          font-size: 12px !important;
         }
       }
     }
     
     @media (max-width: 480px) {
-      /* Calendar card header on small screens */
-      .content-card-header {
-        padding: var(--bn-space-3) var(--bn-space-3) !important;
-        flex-direction: column;
-        align-items: flex-start !important;
-      }
-      
-      .content-card-title {
-        font-size: var(--bn-text-sm) !important;
-        margin-bottom: var(--bn-space-2);
-      }
       
       /* Calendar navigation buttons */
       #calendarPrevMonth,
@@ -1774,7 +1335,7 @@
       
       /* Calendar legend on small screens */
       .calendar-legend {
-        font-size: 9px !important;
+        font-size: 12px !important;
         padding: var(--bn-space-2) !important;
         gap: var(--bn-space-1) !important;
       }
@@ -1784,7 +1345,7 @@
       }
       
       .calendar-legend span {
-        font-size: 9px !important;
+        font-size: 12px !important;
       }
       
       /* Calendar container wrapper */
@@ -1803,24 +1364,23 @@
     }
 
     /* Upcoming Payments */
+    /* One plain row per obligation: what and when on the left, amount and Pay on the right. */
     .payment-item {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: var(--bn-space-4);
-      background: var(--bn-gray-100);
-      border-radius: var(--bn-radius-lg);
-      margin-bottom: var(--bn-space-3);
-      transition: all var(--bn-transition-fast);
+      gap: var(--bn-space-3);
+      padding: var(--bn-space-3) 0;
+      border-bottom: 1px solid var(--bn-gray-lighter);
+    }
+
+    .payment-item:first-child {
+      padding-top: 0;
     }
 
     .payment-item:last-child {
-      margin-bottom: 0;
-    }
-
-    .payment-item:hover {
-      background: var(--bn-white);
-      box-shadow: var(--bn-shadow-sm);
+      border-bottom: 0;
+      padding-bottom: 0;
     }
 
     .payment-info h4 {
@@ -1832,11 +1392,16 @@
 
     .payment-info p {
       font-size: var(--bn-text-xs);
-      color: var(--bn-gray);
+      color: var(--bn-gray-700);
       margin: 0;
     }
 
     .payment-amount {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      flex-wrap: wrap;
+      gap: var(--bn-space-3);
       text-align: right;
     }
 
@@ -1990,9 +1555,8 @@
     }
 
     .group-card:hover:not(.selected) {
-      border-color: var(--bn-accent);
-      box-shadow: var(--bn-shadow-lg);
-      transform: translateY(-4px);
+      border-color: var(--bn-gray);
+      background: var(--bn-gray-50);
     }
 
     .group-card.selected {
@@ -2096,8 +1660,7 @@
     .modal-overlay {
       position: fixed;
       inset: 0;
-      background: rgba(10, 22, 40, 0.8);
-      backdrop-filter: blur(8px);
+      background: rgba(10, 22, 40, 0.55);
       display: flex;
       align-items: flex-end;
       justify-content: center;
@@ -2280,16 +1843,8 @@
     }
 
     @media (max-width: 768px) {
-      .hero-section {
-        padding: var(--bn-space-6) var(--bn-space-4);
-      }
-
-      /* Column count now lives in the base rules (2 -> 3 at 600px), so the
-         12-column track and the whole :nth-last-child(7) orphan-centring
-         chain that used to live here are gone: six tiles always fill their
-         rows. Only spacing is tuned per breakpoint. */
+      /* Tile padding and the summary band's columns live in the base rules above. */
       .hero-stat {
-        padding: var(--bn-space-3);
         width: 100%;
         max-width: 100%;
         box-sizing: border-box;
@@ -2334,10 +1889,6 @@
 
     /* Mobile-specific enhancements */
     @media (max-width: 480px) {
-      .hero-section {
-        padding: var(--bn-space-6) var(--bn-space-3);
-      }
-
       /* Below 480 the group name and its badge collide at half width. */
       .groups-grid {
         grid-template-columns: 1fr;
@@ -2347,31 +1898,14 @@
         font-size: var(--bn-text-2xl);
       }
 
-      /* Two columns here comes from the base rule. Tighter padding only. */
-      .hero-stat {
-        padding: var(--bn-space-3);
-        min-width: 0;
-      }
-
-      .hero-stat-label {
-        font-size: 9px;
-      }
-
-      .hero-stat-status {
-        font-size: 8px;
-      }
-
       .quick-actions {
         grid-template-columns: repeat(2, 1fr);
         gap: var(--bn-space-2);
       }
 
       .action-btn {
-        padding: var(--bn-space-3);
-      }
-
-      .action-label {
-        font-size: var(--bn-text-xs);
+        min-height: 44px;
+        padding: var(--bn-space-2) var(--bn-space-3);
       }
 
       .content-card-header {
@@ -2411,12 +1945,6 @@
         padding: var(--bn-space-3) var(--bn-space-4);
       }
 
-      /* Hero stats mobile improvements */
-      .hero-stat {
-        min-width: 120px;
-        padding: var(--bn-space-4);
-      }
-
       /* The value/label overrides that used to live here are GONE, not moved.
          They were an earlier fix for figures overflowing their card (a 16px
          indent plus white-space:nowrap), and every one of them is now handled
@@ -2425,19 +1953,10 @@
          !important` outranked the clamp, pinning the value at 18px on a 105px
          tile and forcing "MWK 100.00" onto two lines. */
 
-      .hero-stat-status {
-        font-size: 10px !important;
-        margin-top: var(--bn-space-1) !important;
-        padding: 2px 6px !important;
-      }
 
 
       /* #membersStat needs no size override either — same clamp as its peers. */
 
-      #membersStat .badge {
-        font-size: 9px !important;
-        padding: 2px 5px !important;
-      }
 
       /* Content section overflow fixes */
       .content-section,
@@ -2475,23 +1994,22 @@
     }
 
     .upcoming-payment-item.overdue {
-      border-left: 4px solid var(--bn-danger);
-      background: rgba(239, 68, 68, 0.05);
+      border-color: var(--bn-danger);
+      background: var(--bn-danger-light);
     }
 
     .upcoming-payment-item.due-soon {
-      border-left: 4px solid var(--bn-warning);
-      background: rgba(249, 115, 22, 0.05);
+      border-color: var(--bn-warning);
+      background: var(--bn-warning-light);
     }
 
     .upcoming-payment-item.projected {
-      border-left: 4px solid var(--bn-info);
+      border-style: dashed;
       opacity: 0.85;
     }
 
     .upcoming-payment-item:hover {
-      box-shadow: var(--bn-shadow-md);
-      border-color: var(--bn-primary);
+      border-color: var(--bn-gray);
     }
 
     .list-item {
@@ -2546,28 +2064,13 @@
          by admin-layout.css, not this page. */
     }
 
-    /* ============================================
-       ANIMATIONS
-       ============================================ */
-    .hero-stat {
-      animation: fadeInUp 0.5s var(--bn-ease-out) backwards;
-    }
-
-    .hero-stat:nth-child(1) { animation-delay: 0.1s; }
-    .hero-stat:nth-child(2) { animation-delay: 0.2s; }
-    .hero-stat:nth-child(3) { animation-delay: 0.3s; }
-    .hero-stat:nth-child(4) { animation-delay: 0.4s; }
-    .hero-stat:nth-child(5) { animation-delay: 0.5s; }
-
-    .content-card {
-      animation: fadeInUp 0.6s var(--bn-ease-out) 0.3s backwards;
-    }
+    /* No entrance animations: figures and cards are simply there when the page loads. */
 
     .arrears-summary-box {
       background: var(--bn-danger-light);
-      border-left: 4px solid var(--bn-danger);
-      padding: var(--bn-space-5);
-      border-bottom: 1px solid var(--bn-gray-lighter);
+      border: 1px solid var(--bn-danger);
+      border-radius: var(--bn-radius-md);
+      padding: var(--bn-space-4);
     }
 
     .table-empty-cell {
@@ -2620,48 +2123,46 @@
              full width because every other tile on this band is context for it.
              Same id, classes and popover source as before, so the dashboard JS
              and the shared info-panel wiring are untouched. -->
-        <div class="hero-stat hero-stat-primary" id="totalArrearsStat" tabindex="0" aria-describedby="totalArrearsPopover" style="position: relative;">
+        <div class="hero-stat hero-stat-primary" id="totalArrearsStat" tabindex="0" aria-describedby="totalArrearsPopover">
           <div class="hero-stat-value" id="totalArrears">MWK 0</div>
-          <div class="hero-stat-label">Total Arrears</div>
+          <div class="hero-stat-label">Total arrears</div>
           <div class="hero-stat-details" id="totalArrearsDetails"></div>
           <div class="hero-stat-popover" id="totalArrearsPopover" role="status"></div>
         </div>
-        <div class="hero-stat" id="nextPaymentStat" tabindex="0" aria-describedby="nextPaymentPopover" style="position: relative;">
+        <div class="hero-stat" id="nextPaymentStat" tabindex="0" aria-describedby="nextPaymentPopover">
           <!-- The AMOUNT lives here, written by renderNextMonthlyPayment().
                It previously showed a static "📅 Monthly" chip — a label in the
                slot where every other card puts its figure, so the one number
                this card exists to give was buried in the detail line. -->
           <div class="hero-stat-value" id="nextPaymentValue">—</div>
-          <div class="hero-stat-label">Next Payment</div>
+          <div class="hero-stat-label">Next payment</div>
           <div class="hero-stat-details" id="nextPaymentDetails"></div>
           <div class="hero-stat-popover" id="nextPaymentPopover" role="status"></div>
-          <button type="button" class="hero-stat-badge" id="nextPaymentBadge" aria-label="Dismiss payment due reminder" style="position: absolute; top: -9px; left: 10px; background: var(--bn-danger); color: var(--bn-white); font-size: 8px; padding: 2px 6px; border: none; font-family: inherit; border-radius: 10px; font-weight: 700; cursor: pointer; display: none; z-index: 10;" onclick="dismissNextPaymentBadge(event)">Due</button>
+          <button type="button" class="hero-stat-badge" id="nextPaymentBadge" aria-label="Dismiss payment due reminder" style="display: none;" onclick="dismissNextPaymentBadge(event)">Due</button>
         </div>
         <!-- J13: no inline onclick. The card now opens the repayment modal, wired
              in user_dashboard_sql.js. It previously carried
              onclick="window.location.href='loan_payments.html'", which won the
              race against the JS listener and navigated away regardless. -->
-        <div class="hero-stat" id="activeLoansStat" tabindex="0" role="button" aria-describedby="activeLoansPopover" style="cursor: pointer; position: relative;">
-          <div class="hero-stat-value" id="activeLoans" style="display: flex; align-items: center; justify-content: center; gap: 6px;">
+        <div class="hero-stat" id="activeLoansStat" tabindex="0" role="button" aria-describedby="activeLoansPopover">
+          <div class="hero-stat-value" id="activeLoans">
             <span>0</span>
-            <span style="font-size: 14px; line-height: 1;" title="Active Loans">💰</span>
           </div>
           <div class="hero-stat-label">Loans</div>
           <div class="hero-stat-details" id="activeLoansDetails"></div>
           <div class="hero-stat-popover" id="activeLoansPopover" role="status">Loans issued to you that are approved or disbursed and not yet fully repaid.</div>
-          <button type="button" class="hero-stat-badge" id="activeLoansBadge" aria-label="Dismiss loan due reminder" style="position: absolute; top: -9px; left: 10px; background: var(--bn-danger); color: var(--bn-white); font-size: 8px; padding: 2px 6px; border: none; font-family: inherit; border-radius: 10px; font-weight: 700; cursor: pointer; display: none; z-index: 10;" onclick="dismissActiveLoansBadge(event)">Due</button>
+          <button type="button" class="hero-stat-badge" id="activeLoansBadge" aria-label="Dismiss loan due reminder" style="display: none;" onclick="dismissActiveLoansBadge(event)">Due</button>
         </div>
-        <div class="hero-stat" id="pendingPaymentsStat" tabindex="0" aria-describedby="pendingPaymentsPopover" style="position: relative;">
+        <div class="hero-stat" id="pendingPaymentsStat" tabindex="0" aria-describedby="pendingPaymentsPopover">
           <div class="hero-stat-value" id="pendingPayments">0</div>
-          <div class="hero-stat-label" id="pendingPaymentsLabel">Awaiting Approval</div>
+          <div class="hero-stat-label" id="pendingPaymentsLabel">Awaiting approval</div>
           <div class="hero-stat-popover" id="pendingPaymentsPopover" role="status"></div>
         </div>
-        <a href="contacts.html" class="hero-stat" id="membersStat" aria-describedby="membersPopover" style="text-decoration: none; cursor: pointer; position: relative;">
-          <div class="hero-stat-value" id="totalMembers" style="display: flex; align-items: center; justify-content: center; gap: 8px;">
+        <a href="contacts.html" class="hero-stat" id="membersStat" aria-describedby="membersPopover" style="text-decoration: none;">
+          <div class="hero-stat-value" id="totalMembers">
             <span>0</span>
-            <span class="badge" style="background: var(--bn-accent); color: var(--bn-dark); font-size: 10px; padding: 2px 6px; border-radius: 10px; font-weight: 700;">Members</span>
           </div>
-          <div class="hero-stat-label">Group Members</div>
+          <div class="hero-stat-label">Group members</div>
           <div class="hero-stat-popover" id="membersPopover" role="status">The total number of members currently belonging to this group.</div>
         </a>
         <!-- The inline onclick that opened the all-payments modal directly was
@@ -2669,7 +2170,7 @@
              what they were FOR), and that panel carries "See every payment" to
              reach the same modal. Kept as an inline handler it would have fired
              alongside the panel from a single tap. -->
-        <button type="button" class="hero-stat" id="totalContributedStat" aria-describedby="totalContributedPopover" style="cursor: pointer; position: relative;">
+        <button type="button" class="hero-stat" id="totalContributedStat" aria-describedby="totalContributedPopover">
           <div class="hero-stat-value" id="totalContributed">MWK 0</div>
           <div class="hero-stat-label" id="totalContributedLabel">Contributed</div>
           <!-- "When did I last pay" — one of the three things a member actually
@@ -2679,9 +2180,9 @@
           <div class="hero-stat-details" id="totalContributedDetails"></div>
           <div class="hero-stat-popover" id="totalContributedPopover" role="status">Your own approved and completed contributions, totalled for the period shown by the month filter above (a single month, or the whole year).</div>
         </button>
-        <div class="hero-stat" id="borrowingPowerStat" tabindex="0" aria-describedby="borrowingPowerPopover" style="position: relative;">
+        <div class="hero-stat" id="borrowingPowerStat" tabindex="0" aria-describedby="borrowingPowerPopover">
           <div class="hero-stat-value" id="borrowingPowerValue">—</div>
-          <div class="hero-stat-label">Borrowing Power</div>
+          <div class="hero-stat-label">Borrowing power</div>
           <div class="hero-stat-details" id="borrowingPowerDetails">Checking what you qualify for…</div>
           <div class="hero-stat-popover" id="borrowingPowerPopover" role="status"></div>
         </div>
@@ -2703,19 +2204,19 @@
 
       <!-- Quick Actions (moved into the hero band) -->
       <div class="hero-quick-actions">
-        <div class="hero-quick-actions-label">Quick Actions</div>
+        <div class="hero-quick-actions-label">Quick actions</div>
         <div class="quick-actions">
           <button class="action-btn" id="requestLoanBtn">
-            <span class="action-label">Request Loan</span>
+            <span class="action-label">Request loan</span>
           </button>
           <button class="action-btn" id="uploadPaymentBtn">
-            <span class="action-label">Upload Payment</span>
+            <span class="action-label">Upload payment</span>
           </button>
           <button class="action-btn" id="upcomingPaymentsBtn">
-            <span class="action-label">Upcoming Payments</span>
+            <span class="action-label">Upcoming payments</span>
           </button>
           <button class="action-btn" id="viewPaymentDetailsBtn">
-            <span class="action-label">Payment Details</span>
+            <span class="action-label">Payment details</span>
           </button>
           <a href="contacts.html" class="action-btn" id="viewMembersBtn">
             <span class="action-label">Members</span>
@@ -2745,49 +2246,49 @@
       </div>
     </div>
     <!-- Overdue Payments -->
-    <div class="content-card" style="margin-bottom: var(--bn-space-6);" id="overduePaymentsCard" hidden>
-      <div class="content-card-header" style="border-bottom-color: var(--bn-danger-lighter, rgba(220,38,38,0.15));">
-        <h2 class="content-card-title" style="color: var(--bn-danger);">⚠️ Overdue Payments</h2>
+    <div class="content-card" id="overduePaymentsCard" hidden>
+      <div class="content-card-header">
+        <h2 class="content-card-title">Overdue payments</h2>
         <span class="badge badge-danger" id="overduePaymentsCount">0</span>
       </div>
       <div class="content-card-body" id="overduePayments">
         <div class="empty-state">
-          <div class="empty-state-icon">✅</div>
+          <div class="empty-state-icon" aria-hidden="true"></div>
           <p class="empty-state-text">No overdue payments — you're all caught up!</p>
         </div>
       </div>
     </div>
 
     <!-- Upcoming Payments -->
-    <div class="content-card" style="margin-bottom: var(--bn-space-6);">
+    <div class="content-card">
       <div class="content-card-header">
-        <h2 class="content-card-title">Upcoming Payments</h2>
+        <h2 class="content-card-title">Upcoming payments</h2>
       </div>
       <div class="content-card-body" id="upcomingPayments">
         <div class="empty-state">
-          <div class="empty-state-icon">📅</div>
+          <div class="empty-state-icon" aria-hidden="true"></div>
           <p class="empty-state-text">No upcoming payments</p>
         </div>
       </div>
     </div>
 
     <!-- Contributions: Paid vs Outstanding -->
-    <div class="content-card" style="margin-bottom: var(--bn-space-6);">
+    <div class="content-card">
       <div class="content-card-header">
-        <h2 class="content-card-title">Contributions: Paid vs Outstanding</h2>
+        <h2 class="content-card-title">Contributions: paid vs outstanding</h2>
       </div>
       <div class="content-card-body" id="contributionChart"></div>
     </div>
 
     <!-- What I Owe -->
-    <div class="content-card" style="margin-bottom: var(--bn-space-6);" id="whatIOweCard" hidden>
+    <div class="content-card" id="whatIOweCard" hidden>
       <div class="content-card-header">
-        <h2 class="content-card-title">What I Owe</h2>
+        <h2 class="content-card-title">What I owe</h2>
         <span class="badge badge-danger" id="whatIOweTotal">MWK 0</span>
       </div>
       <div class="content-card-body" id="whatIOweBody">
         <div class="empty-state">
-          <div class="empty-state-icon">📋</div>
+          <div class="empty-state-icon" aria-hidden="true"></div>
           <p class="empty-state-text">Loading what you owe...</p>
         </div>
       </div>
@@ -2797,37 +2298,37 @@
          on mutual accountability: the money lent is the members' own and every
          member carries the risk of a default, so who owes what is group business.
          Fed by loans.transparency (member-gated, scoped to this group). -->
-    <div class="content-card" style="margin-bottom: var(--bn-space-6);" id="groupLendingCard" hidden>
+    <div class="content-card" id="groupLendingCard" hidden>
       <div class="content-card-header">
-        <h2 class="content-card-title">Group Lending</h2>
+        <h2 class="content-card-title">Group lending</h2>
         <span class="badge badge-info" id="groupLendingMonth"></span>
       </div>
       <div class="content-card-body" id="groupLendingBody">
         <div class="empty-state">
-          <div class="empty-state-icon">🤝</div>
+          <div class="empty-state-icon" aria-hidden="true"></div>
           <p class="empty-state-text">Loading the group's lending position...</p>
         </div>
       </div>
     </div>
 
     <!-- My Standing -->
-    <div class="content-card" style="margin-bottom: var(--bn-space-6);" id="myStandingCard" hidden>
+    <div class="content-card" id="myStandingCard" hidden>
       <div class="content-card-header">
-        <h2 class="content-card-title">My Standing</h2>
+        <h2 class="content-card-title">My standing</h2>
         <span class="badge" id="myStandingBadge">Checking...</span>
       </div>
       <div class="content-card-body" id="myStandingBody">
         <div class="empty-state">
-          <div class="empty-state-icon">📊</div>
+          <div class="empty-state-icon" aria-hidden="true"></div>
           <p class="empty-state-text">Loading your standing...</p>
         </div>
       </div>
     </div>
 
     <!-- Payment Calendar -->
-    <div class="content-card" style="margin-bottom: var(--bn-space-6);">
+    <div class="content-card">
       <div class="content-card-header" style="padding: var(--bn-space-3) var(--bn-space-4); display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: var(--bn-space-2);">
-        <h2 class="content-card-title" style="font-size: var(--bn-text-base); margin: 0;">Payment Calendar</h2>
+        <h2 class="content-card-title">Payment calendar</h2>
         <div style="display: flex; gap: var(--bn-space-1); align-items: center;">
           <button class="btn btn-ghost btn-sm" id="calendarPrevMonth" aria-label="Previous month" style="display: inline-flex; align-items: center; justify-content: center; padding: 0; min-width: 44px; min-height: 44px;">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
@@ -2875,18 +2376,18 @@
     </div>
 
     <!-- Notifications Card -->
-    <div class="content-card" style="margin-bottom: var(--bn-space-6);">
+    <div class="content-card">
       <div class="content-card-header">
         <h2 class="content-card-title">Notifications</h2>
         <div style="display: flex; align-items: center; gap: var(--bn-space-2);">
           <span class="badge badge-danger hidden" id="unreadBadge">0</span>
-          <a href="messages.html" class="btn btn-ghost btn-sm">View All</a>
+          <a href="messages.html" class="btn btn-ghost btn-sm">View all</a>
         </div>
       </div>
       <div class="content-card-body">
         <div class="notification-list" id="notificationsList">
           <div class="empty-state">
-            <div class="empty-state-icon">📬</div>
+            <div class="empty-state-icon" aria-hidden="true"></div>
             <p class="empty-state-text">No notifications</p>
           </div>
         </div>
@@ -3004,8 +2505,8 @@
             </div>
             
             <!-- Monthly Payment Breakdown -->
-            <div id="monthlyPaymentBreakdown" style="margin-top: var(--bn-space-4); padding-top: var(--bn-space-4); border-top: 2px solid var(--bn-gray-lighter);">
-              <h4 style="font-size: var(--bn-text-sm); font-weight: 700; color: var(--bn-dark); margin-bottom: var(--bn-space-3); text-transform: uppercase; letter-spacing: 0.05em;">Monthly Payment Breakdown</h4>
+            <div id="monthlyPaymentBreakdown" style="margin-top: var(--bn-space-4); padding-top: var(--bn-space-4); border-top: 1px solid var(--bn-gray-lighter);">
+              <h4 style="font-size: var(--bn-text-sm); font-weight: 700; color: var(--bn-dark); margin-bottom: var(--bn-space-3);">Monthly payment breakdown</h4>
               <div id="monthlyPaymentsList" style="max-height: 300px; overflow-y: auto;">
                 <p style="font-size: var(--bn-text-xs); color: var(--bn-gray); text-align: center; padding: var(--bn-space-4);">
                   Enter loan amount and repayment period to see monthly breakdown
@@ -3130,7 +2631,7 @@
         
         <div id="upcomingPaymentsModalList" style="max-height: 500px; overflow-y: auto;">
           <div class="empty-state">
-            <div class="empty-state-icon">📅</div>
+            <div class="empty-state-icon" aria-hidden="true"></div>
             <p class="empty-state-text">Loading upcoming payments...</p>
           </div>
         </div>
@@ -3158,7 +2659,7 @@
       
       <div class="group-selection-list" id="groupSelectionList">
         <div class="empty-state">
-          <div class="empty-state-icon">📁</div>
+          <div class="empty-state-icon" aria-hidden="true"></div>
           <p class="empty-state-text">Loading your groups...</p>
         </div>
       </div>
@@ -3176,7 +2677,7 @@
     .group-selection-overlay {
       position: fixed;
       inset: 0;
-      background: linear-gradient(135deg, var(--bn-dark) 0%, #1a2d4d 50%, var(--bn-primary) 100%);
+      background: var(--bn-dark);
       z-index: 9999;
       display: flex;
       align-items: center;
@@ -3193,15 +2694,14 @@
     
     .group-selection-container {
       background: var(--bn-white);
-      border-radius: var(--bn-radius-2xl);
-      box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
+      border-radius: var(--bn-radius-lg);
+      box-shadow: var(--bn-shadow-lg);
       max-width: 560px;
       width: 100%;
       max-height: 90vh;
       overflow: hidden;
       display: flex;
       flex-direction: column;
-      animation: slideInUp 0.4s var(--bn-ease-out);
     }
     
     @keyframes slideInUp {
@@ -3285,9 +2785,8 @@
     }
     
     .group-selection-card:hover {
-      border-color: var(--bn-accent);
-      box-shadow: var(--bn-shadow-md);
-      transform: translateY(-2px);
+      border-color: var(--bn-gray);
+      background: var(--bn-gray-50);
     }
     
     .group-selection-card:last-child {
@@ -3449,12 +2948,12 @@
   <div class="modal-overlay hidden" id="loanRepayModal">
     <div class="modal-content" style="max-width: 640px; max-height: 90vh;" role="dialog" aria-modal="true" aria-labelledby="loanRepayTitle">
       <div class="modal-header">
-        <h2 class="modal-title" id="loanRepayTitle">💳 Make a Loan Repayment</h2>
+        <h2 class="modal-title" id="loanRepayTitle">Make a loan repayment</h2>
         <button class="modal-close" id="closeLoanRepayModal" aria-label="Close">&times;</button>
       </div>
       <div class="modal-body" id="loanRepayBody">
         <div class="empty-state">
-          <div class="empty-state-icon">⏳</div>
+          <div class="empty-state-icon" aria-hidden="true"></div>
           <p class="empty-state-text">Loading your loans…</p>
         </div>
       </div>
@@ -3465,7 +2964,7 @@
   <div class="modal-overlay hidden" id="arrearsModal">
     <div class="modal-content" style="max-width: 900px; max-height: 90vh;">
       <div class="modal-header">
-        <h2 class="modal-title">💰 Arrears Dashboard</h2>
+        <h2 class="modal-title">Arrears</h2>
         <button class="modal-close" id="closeArrearsModal" aria-label="Close">&times;</button>
       </div>
       <div class="modal-body" style="padding: 0;">
@@ -3473,7 +2972,7 @@
         <div class="arrears-summary-box">
           <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--bn-space-4);">
             <div>
-              <div style="font-size: var(--bn-text-xs); font-weight: 600; color: var(--bn-gray); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: var(--bn-space-1);">Overdue Now</div>
+              <div style="font-size: var(--bn-text-xs); font-weight: 600; color: var(--bn-gray-700); margin-bottom: var(--bn-space-1);">Overdue now</div>
               <!-- NOT "Total Arrears": #arrearsTotal is the server's `overdue`
                    figure (past-due only), while the reconciliation block below
                    also carries "Not yet due". Two different values under one
@@ -3483,18 +2982,17 @@
             </div>
             <div style="display: flex; gap: var(--bn-space-6); flex-wrap: wrap;">
               <div>
-                <div style="font-size: var(--bn-text-xs); font-weight: 600; color: var(--bn-gray); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: var(--bn-space-1);">Overdue Items</div>
+                <div style="font-size: var(--bn-text-xs); font-weight: 600; color: var(--bn-gray-700); margin-bottom: var(--bn-space-1);">Overdue items</div>
                 <div id="arrearsCount" style="font-size: var(--bn-text-xl); font-weight: 700; color: var(--bn-dark);">0</div>
               </div>
               <div>
-                <div style="font-size: var(--bn-text-xs); font-weight: 600; color: var(--bn-gray); text-transform: uppercase; letter-spacing: 0.05em; margin-bottom: var(--bn-space-1);">Next Payment Due</div>
+                <div style="font-size: var(--bn-text-xs); font-weight: 600; color: var(--bn-gray-700); margin-bottom: var(--bn-space-1);">Next payment due</div>
                 <div id="arrearsNextDue" style="font-size: var(--bn-text-lg); font-weight: 600; color: var(--bn-dark);">-</div>
               </div>
             </div>
           </div>
           <div style="margin-top: var(--bn-space-3); padding-top: var(--bn-space-3); border-top: 1px solid rgba(239, 68, 68, 0.2);">
             <p style="font-size: var(--bn-text-sm); color: var(--bn-gray); margin: 0; display: flex; align-items: center; gap: var(--bn-space-2);">
-              <span style="font-size: 18px;">⚠️</span>
               <span>These payments are overdue. Please pay them as soon as possible to avoid penalties.</span>
             </p>
           </div>
@@ -3503,7 +3001,7 @@
         <!-- Arrears Table Section -->
         <div style="padding: var(--bn-space-4); border-bottom: 1px solid var(--bn-gray-lighter);">
           <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: var(--bn-space-3);">
-            <h3 style="font-size: var(--bn-text-base); font-weight: 700; color: var(--bn-dark); margin: 0;">Outstanding Arrears</h3>
+            <h3 style="font-size: var(--bn-text-base); font-weight: 700; color: var(--bn-dark); margin: 0;">Outstanding arrears</h3>
             <span style="font-size: var(--bn-text-xs); color: var(--bn-gray);">
               Only payments with arrears are shown
             </span>

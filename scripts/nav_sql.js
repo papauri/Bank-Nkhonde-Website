@@ -487,7 +487,9 @@ function renderSidebarNav(user, opts, config) {
   sidebarName.textContent = (user && user.fullName) || "Admin";
   const sidebarRole = document.createElement("div");
   sidebarRole.className = "sidebar-user-role";
-  sidebarRole.textContent = (user && user.role) || "Administrator";
+  // The session carries no role (roles are per group), so the old fallback
+  // labelled every member "Administrator". Name the view instead.
+  sidebarRole.textContent = (user && user.role) || (navItems === ADMIN_NAV_ITEMS ? "Admin view" : "Member view");
   sidebarInfo.appendChild(sidebarName);
   sidebarInfo.appendChild(sidebarRole);
   sidebarUser.appendChild(sidebarAvatar);
@@ -933,20 +935,18 @@ function renderSubscriptionNotice(subscription) {
     text = daysLeft === 0 ?
       "Free trial: ends today. Contact us to continue." :
       `Free trial: ${daysLeft} ${daysLeft === 1 ? "day" : "days"} left. Contact us to continue.`;
-    background = "var(--bn-warning-dark)";
+    background = "warning";
   } else if (state === "lapsed" || state === "suspended") {
     text = "This group is read-only: its trial or subscription has ended. You can still view and export.";
-    background = "var(--bn-danger-dark)";
+    background = "danger";
   }
   if (!text) return;
 
   const notice = document.createElement("div");
   notice.id = NOTICE_ID;
   notice.setAttribute("role", "status");
-  notice.style.cssText =
-    "padding: var(--bn-space-2) var(--bn-space-4); color: var(--bn-white); " +
-    "font-size: var(--bn-text-sm); font-weight: 600; line-height: var(--bn-leading-snug);";
-  notice.style.background = background;
+  // Look comes from admin-layout.css (.bn-notice): a tinted strip with dark text, not a solid block.
+  notice.className = "bn-notice bn-notice-" + background;
   notice.textContent = text;
 
   const topbar = document.querySelector(".topbar");

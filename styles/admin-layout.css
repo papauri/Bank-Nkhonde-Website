@@ -25,8 +25,13 @@ body {
   z-index: var(--z-fixed);
   display: flex;
   flex-direction: column;
-  box-shadow: var(--bn-shadow-xl);
+  border-right: 1px solid rgba(255, 255, 255, 0.06);
   transition: transform var(--bn-transition-base);
+}
+
+/* Open drawer on phone/tablet floats over the page, so it keeps a shadow there. */
+.sidebar.open {
+  box-shadow: var(--bn-shadow-xl);
 }
 
 .sidebar-header {
@@ -79,12 +84,11 @@ body {
 .sidebar-logo-icon {
   width: 40px;
   height: 40px;
-  background: var(--bn-gradient-accent);
-  border-radius: var(--bn-radius-lg);
+  background: var(--bn-accent);
+  border-radius: var(--bn-radius-md);
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: var(--bn-shadow-glow);
 }
 
 .sidebar-logo-icon svg {
@@ -114,8 +118,6 @@ body {
   font-size: var(--bn-text-xs);
   font-weight: 600;
   color: var(--bn-gray);
-  text-transform: uppercase;
-  letter-spacing: var(--bn-tracking-wider);
   padding: var(--bn-space-3) var(--bn-space-4);
   margin-bottom: var(--bn-space-1);
 }
@@ -125,11 +127,9 @@ body {
 .sidebar-nav-section {
   padding: var(--bn-space-4) var(--bn-space-4) var(--bn-space-2);
   font-size: var(--bn-text-xs);
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
+  font-weight: 600;
   color: var(--bn-gray-400);
-  opacity: 0.75;
+  opacity: 0.8;
   pointer-events: none;
   user-select: none;
 }
@@ -227,10 +227,8 @@ body {
    so the block reads as one set rather than a ragged column of pills. */
 .sidebar-quick-actions-label {
   font-size: var(--bn-text-xs);
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  color: rgba(255, 255, 255, 0.45);
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.55);
   margin-bottom: var(--bn-space-2);
   padding-inline: var(--bn-space-2);
 }
@@ -477,8 +475,7 @@ body {
   position: sticky;
   top: 0;
   height: var(--topbar-height);
-  background: rgba(255, 255, 255, 0.95);
-  backdrop-filter: blur(20px);
+  background: var(--bn-white);
   border-bottom: 1px solid var(--bn-gray-lighter);
   z-index: var(--z-sticky);
   padding: 0 var(--bn-space-8);
@@ -505,11 +502,55 @@ body {
 .topbar-title {
   font-size: var(--bn-text-xl);
   font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: 0;
   color: var(--bn-dark);
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Context line under the page title: the date (and, on the dashboards, the group name).
+   Title first, context second. */
+#currentDate {
+  font-size: var(--bn-text-sm);
+  font-weight: 400;
+  line-height: 1.3;
+  color: var(--bn-gray);
+  margin-top: 2px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Dashboards put the page title and the group name in the title element as two spans. */
+.topbar-title-main {
+  display: block;
+  font-size: var(--bn-text-xl);
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--bn-dark);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.topbar-title-sub {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--bn-text-sm);
+  font-weight: 400;
+  line-height: 1.3;
+  color: var(--bn-gray);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The dashboards show the date inside the sub line, so the separate date line steps aside. */
+.topbar-title-wrapper:has(.topbar-title-sub) #currentDate {
+  display: none;
 }
 
 .topbar-search {
@@ -622,7 +663,7 @@ body {
   width: 44px;
   height: 44px;
   border-radius: var(--bn-radius-full);
-  background: var(--bn-gradient-accent);
+  background: var(--bn-accent);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -636,7 +677,7 @@ body {
 }
 
 .topbar-avatar:hover {
-  box-shadow: 0 0 0 3px rgba(201, 162, 39, 0.2);
+  box-shadow: 0 0 0 2px var(--bn-gray-lighter);
 }
 
 .topbar-avatar img {
@@ -860,17 +901,15 @@ body {
     min-width: 0;
   }
 
-  .topbar-title {
-    font-size: var(--bn-text-sm);
+  .topbar-title,
+  .topbar-title-main {
+    font-size: var(--bn-text-base);
     line-height: 1.3;
   }
 
-  #currentDate {
-    font-size: 10px !important;
-    margin-top: 1px !important;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+  #currentDate,
+  .topbar-title-sub {
+    font-size: var(--bn-text-xs);
   }
 
   .sidebar-overlay {
@@ -926,14 +965,15 @@ body {
     min-width: 0;
   }
 
-  .topbar-title {
-    font-size: var(--bn-text-sm);
+  .topbar-title,
+  .topbar-title-main {
+    font-size: var(--bn-text-base);
     line-height: 1.3;
   }
 
-  #currentDate {
-    font-size: 10px !important;
-    margin-top: 1px !important;
+  #currentDate,
+  .topbar-title-sub {
+    font-size: var(--bn-text-xs);
   }
 
   #selectGroupBtn,
@@ -966,17 +1006,11 @@ body {
    ============================================ */
 .content-section {
   background: var(--bn-white);
-  border-radius: var(--bn-radius-xl);
+  border-radius: var(--bn-radius-lg);
   padding: var(--bn-space-6);
-  box-shadow: var(--bn-shadow-sm);
+  box-shadow: var(--bn-shadow-xs);
   border: 1px solid var(--bn-gray-lighter);
   margin-bottom: var(--bn-space-6);
-  transition: box-shadow var(--bn-transition-base), border-color var(--bn-transition-base);
-}
-
-.content-section:hover {
-  box-shadow: var(--bn-shadow-md);
-  border-color: var(--bn-gray-light);
 }
 
 .content-section-header {
@@ -1010,16 +1044,9 @@ body {
   min-width: 140px;
   background: var(--bn-white);
   border-radius: var(--bn-radius-lg);
-  padding: var(--bn-space-4) var(--bn-space-5);
-  box-shadow: var(--bn-shadow-sm);
+  padding: var(--bn-space-4);
+  box-shadow: var(--bn-shadow-xs);
   border: 1px solid var(--bn-gray-lighter);
-  transition: box-shadow var(--bn-transition-base), transform var(--bn-transition-base), border-color var(--bn-transition-base);
-}
-
-.page-stat-card:hover {
-  box-shadow: var(--bn-shadow-md);
-  border-color: var(--bn-gray-light);
-  transform: translateY(-2px);
 }
 
 .page-stat-value {
@@ -1033,16 +1060,14 @@ body {
 }
 
 .page-stat-label {
-  font-size: var(--bn-text-xs);
-  color: var(--bn-gray);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
+  font-size: var(--bn-text-sm);
+  color: var(--bn-gray-700);
 }
 
 /* Empty State */
 .empty-state {
   text-align: center;
-  padding: var(--bn-space-12) var(--bn-space-6);
+  padding: var(--bn-space-8) var(--bn-space-6);
 }
 
 /* ============================================
@@ -1053,10 +1078,10 @@ body {
 .dashboard-content .page-group-selector {
   background: var(--bn-white);
   border: 1px solid var(--bn-gray-lighter);
-  border-radius: var(--bn-radius-lg);
-  padding: var(--bn-space-3) var(--bn-space-4);
-  margin-bottom: var(--bn-space-5);
-  box-shadow: var(--bn-shadow-sm);
+  border-radius: var(--bn-radius-md);
+  padding: var(--bn-space-2) var(--bn-space-4);
+  margin-bottom: var(--bn-space-4);
+  box-shadow: none;
 }
 
 .dashboard-content .page-group-selector select {
@@ -1076,67 +1101,109 @@ body {
 }
 
 .dashboard-content .page-stats {
-  /* A WRAPPING GRID, NOT A HORIZONTAL SCROLLER.
-     As a flex row with `overflow-x: auto` this strip put tiles off the side of
-     the screen: on manage_payments at 417px the fourth tile ("Contributions
-     Owed") sat at x=412–532, entirely outside the viewport, and a tap could
-     never reach it — measured, not assumed. Nothing indicated the strip
-     scrolled, so it read as "the cards do not work".
-     auto-fit wraps them instead: two per row on a phone, four across on a
-     desktop, every tile always on screen and tappable.
-     Dropping `overflow-x` also retires the clipping problem that rule caused —
-     CSS computes the other axis to `auto` alongside it, so the box used to
-     slice the "i" toggles that overhang each card's top-right corner. The
-     padding below is kept because card_info.js reserves the same gutter and
-     the two agreeing costs nothing. */
+  /* A wrapping grid, never a horizontal scroller: every tile is on screen and tappable
+     (two per row on a phone, four across on a desktop). */
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
   gap: var(--bn-space-3);
-  margin-bottom: var(--bn-space-5);
-  padding-bottom: var(--bn-space-2);
-  padding-top: 16px;
-  padding-right: 16px;
+  margin: 0 0 var(--bn-space-6);
+  padding: 0;
   min-width: 0;
 }
 
+/* METRIC CARD: label (with its "?" inline) on top, the figure, then a sub-line.
+   Left-aligned, sentence-case, one border, no shadow games. A tile that opens something
+   (class is-clickable / clickable-stat from scripts/ui.js makeStatClickable, or a link or
+   button) gets a pointer, a hover border, a focus ring and a chevron. */
 .dashboard-content .page-stat {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--bn-space-1);
   min-width: 0;
-  text-align: center;
+  text-align: left;
   background: var(--bn-white);
   border-radius: var(--bn-radius-lg);
-  padding: var(--bn-space-3) var(--bn-space-4);
-  box-shadow: var(--bn-shadow-sm);
+  padding: var(--bn-space-4);
+  box-shadow: var(--bn-shadow-xs);
   border: 1px solid var(--bn-gray-lighter);
-  transition: box-shadow var(--bn-transition-base), transform var(--bn-transition-base), border-color var(--bn-transition-base);
-}
-
-.dashboard-content .page-stat:hover {
-  box-shadow: var(--bn-shadow-md);
-  border-color: var(--bn-gray-light);
-  transform: translateY(-2px);
+  font: inherit;
+  color: inherit;
+  text-decoration: none;
+  transition: border-color var(--bn-transition-fast), box-shadow var(--bn-transition-fast);
 }
 
 .dashboard-content .page-stat-value {
-  font-size: var(--bn-text-lg);
-  font-weight: 800;
+  order: 1;
+  font-size: var(--bn-text-2xl);
+  font-weight: 700;
+  line-height: 1.2;
   color: var(--bn-dark);
   font-feature-settings: 'tnum' 1;
-  white-space: nowrap;
-  letter-spacing: var(--bn-tracking-tight);
+  white-space: normal;
+  overflow-wrap: anywhere;
+  letter-spacing: 0;
 }
 
-.dashboard-content .page-stat-value.success { color: var(--bn-success); }
-.dashboard-content .page-stat-value.warning { color: var(--bn-warning); }
-.dashboard-content .page-stat-value.danger { color: var(--bn-danger); }
+.dashboard-content .page-stat-value.success { color: var(--bn-success-dark); }
+.dashboard-content .page-stat-value.warning { color: var(--bn-warning-dark); }
+.dashboard-content .page-stat-value.danger { color: var(--bn-danger-dark); }
 .dashboard-content .page-stat-value.info { color: var(--bn-primary); }
 
 .dashboard-content .page-stat-label {
-  font-size: 10px;
+  order: 0;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  max-width: 100%;
+  padding-right: var(--bn-space-5);
+  font-size: var(--bn-text-sm);
   font-weight: 600;
+  line-height: 1.3;
+  color: var(--bn-gray-700);
+  text-transform: none;
+  letter-spacing: 0;
+  margin: 0;
+}
+
+.dashboard-content .page-stat > :not(.page-stat-label):not(.page-stat-value):not(.bn-info-toggle) {
+  order: 2;
+  font-size: var(--bn-text-sm);
   color: var(--bn-gray);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  margin-top: var(--bn-space-1);
+}
+
+.dashboard-content .page-stat:is(a[href], button, [role="button"], .is-clickable, .clickable-stat) {
+  cursor: pointer;
+}
+
+.dashboard-content .page-stat:is(a[href], button, [role="button"], .is-clickable, .clickable-stat)::after {
+  content: "";
+  position: absolute;
+  top: 20px;
+  right: var(--bn-space-4);
+  width: 7px;
+  height: 7px;
+  border-top: 2px solid var(--bn-gray-400);
+  border-right: 2px solid var(--bn-gray-400);
+  transform: rotate(45deg);
+  pointer-events: none;
+  transition: transform var(--bn-transition-fast), border-color var(--bn-transition-fast);
+}
+
+.dashboard-content .page-stat:is(a[href], button, [role="button"], .is-clickable, .clickable-stat):hover {
+  border-color: var(--bn-gray-400);
+  box-shadow: var(--bn-shadow-sm);
+}
+
+.dashboard-content .page-stat:is(a[href], button, [role="button"], .is-clickable, .clickable-stat):hover::after {
+  border-color: var(--bn-dark);
+  transform: translateX(2px) rotate(45deg);
+}
+
+.dashboard-content .page-stat:is(a[href], button, [role="button"], .is-clickable, .clickable-stat):focus-visible {
+  outline: 2px solid var(--bn-accent);
+  outline-offset: 2px;
 }
 
 /* Page filters & tabs inside dashboard */
@@ -1154,10 +1221,13 @@ body {
   overflow-x: auto;
 }
 
+/* Empty-state icon: small and grey (the pages still pass a pictogram character; it is
+   desaturated so it reads as a plain icon, not an illustration). */
 .empty-state-icon {
-  font-size: 48px;
-  margin-bottom: var(--bn-space-4);
-  opacity: 0.4;
+  font-size: 28px;
+  margin-bottom: var(--bn-space-3);
+  opacity: 0.55;
+  filter: grayscale(1);
 }
 
 .empty-state-text {
@@ -1179,6 +1249,84 @@ body {
 
   .page-stat-value {
     font-size: var(--bn-text-lg);
+  }
+}
+
+/* ============================================
+   EMAIL-CONFIRM NOTICE
+   Built by scripts/nav_sql.js with inline styles (grey strip, mustard button). Restyled here
+   to a tidy inline notice: warm tint, text on the left, a small outline button on the right.
+   Id-scoped with !important because the inline styles can only be beaten that way. The tests
+   (tests/browser/full_pass.mjs) look for "#emailVerifyNotice button" and
+   "#emailVerifyNotice span[aria-live]": structure is untouched.
+   ============================================ */
+/* Subscription notice (built by nav_sql.js): tinted strip, dark text, status colour on the edge below. */
+.bn-notice {
+  padding: var(--bn-space-2) var(--bn-space-8);
+  font-size: var(--bn-text-sm);
+  font-weight: 600;
+  line-height: var(--bn-leading-snug);
+  color: var(--bn-dark);
+  border-bottom: 1px solid var(--bn-gray-lighter);
+}
+
+.bn-notice-warning {
+  background: var(--bn-warning-light);
+  border-bottom-color: var(--bn-warning);
+}
+
+.bn-notice-danger {
+  background: var(--bn-danger-light);
+  border-bottom-color: var(--bn-danger);
+}
+
+@media (max-width: 768px) {
+  .bn-notice {
+    padding: var(--bn-space-3) var(--bn-space-4);
+  }
+}
+
+#emailVerifyNotice {
+  background: var(--bn-warning-light) !important;
+  border-bottom: 1px solid var(--bn-warning) !important;
+  color: var(--bn-dark) !important;
+  padding: var(--bn-space-2) var(--bn-space-8) !important;
+  align-items: center !important;
+  font-size: var(--bn-text-sm) !important;
+}
+
+#emailVerifyNotice > button {
+  min-height: 36px !important;
+  padding: 0 var(--bn-space-4) !important;
+  background: var(--bn-white) !important;
+  color: var(--bn-dark) !important;
+  border: 1px solid var(--bn-gray-400) !important;
+  border-radius: var(--bn-radius-md) !important;
+  font-size: var(--bn-text-sm) !important;
+  font-weight: 600 !important;
+}
+
+#emailVerifyNotice > button:hover:not(:disabled) {
+  background: var(--bn-gray-100) !important;
+}
+
+#emailVerifyNotice > button:focus-visible {
+  outline: 2px solid var(--bn-accent);
+  outline-offset: 2px;
+}
+
+#emailVerifyNotice > button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed !important;
+}
+
+@media (max-width: 768px) {
+  #emailVerifyNotice {
+    padding: var(--bn-space-3) var(--bn-space-4) !important;
+  }
+
+  #emailVerifyNotice > button {
+    min-height: 44px !important;
   }
 }
 

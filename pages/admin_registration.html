@@ -14,7 +14,7 @@
   <style>
     body {
       min-height: 100vh;
-      background: var(--bn-gradient-primary);
+      background: var(--bn-primary);
       padding: var(--bn-space-6);
     }
 
@@ -51,8 +51,8 @@
       width: 100%;
       max-width: 720px;
       background: var(--bn-white);
-      border-radius: var(--bn-radius-2xl);
-      box-shadow: var(--bn-shadow-xl);
+      border-radius: var(--bn-radius-lg);
+      box-shadow: var(--bn-shadow-lg);
       overflow: hidden;
       position: relative;
       z-index: 1;
@@ -75,7 +75,7 @@
     .registration-logo-icon {
       width: 44px;
       height: 44px;
-      background: var(--bn-gradient-accent);
+      background: var(--bn-accent);
       border-radius: var(--bn-radius-lg);
       display: flex;
       align-items: center;
@@ -90,13 +90,13 @@
 
     .registration-logo-text {
       font-size: var(--bn-text-xl);
-      font-weight: 800;
+      font-weight: 700;
       color: var(--bn-white);
     }
 
     .registration-title {
       font-size: var(--bn-text-2xl);
-      font-weight: 800;
+      font-weight: 700;
       color: var(--bn-white);
       margin-bottom: var(--bn-space-1);
     }
@@ -146,7 +146,7 @@
     }
 
     .step.active .step-number {
-      background: var(--bn-gradient-accent);
+      background: var(--bn-accent);
       border-color: var(--bn-accent);
       color: var(--bn-dark);
       transform: scale(1.1);
@@ -408,7 +408,7 @@
       padding: var(--bn-space-4);
       background: var(--bn-info-light);
       border-radius: var(--bn-radius-lg);
-      border-left: 4px solid var(--bn-info);
+      border: 1px solid var(--bn-info);
       margin-bottom: var(--bn-space-5);
     }
 
@@ -757,8 +757,15 @@
       font-size: var(--bn-text-xs);
       font-weight: 700;
       color: var(--bn-gray);
-      text-transform: uppercase;
       margin-bottom: var(--bn-space-1);
+    }
+
+    @media (max-width: 480px) {
+      .step-indicator { padding: var(--bn-space-4) var(--bn-space-3); }
+      .step-indicator-inner { gap: var(--bn-space-1); }
+      .step { min-width: 52px; }
+      .step-connector { width: 14px; }
+      .step-label { font-size: var(--bn-text-xs); }
     }
 
     @media (max-width: 480px) {
@@ -1195,7 +1202,7 @@
           <div class="form-group">
             <label class="form-label">Rules & Regulations Document (PDF)</label>
             <div class="file-upload-area" id="rulesUploadArea">
-              <div class="file-upload-icon">📄</div>
+              <div class="file-upload-icon"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="16" y2="17"/></svg></div>
               <p class="file-upload-text">
                 <strong>Click to upload</strong> or drag and drop<br>
                 PDF file up to 10MB
@@ -1204,7 +1211,7 @@
             </div>
             <div id="rulesFilePreview" style="display: none;">
               <div class="file-preview">
-                <span class="file-preview-icon">📄</span>
+                <span class="file-preview-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="16" y2="17"/></svg></span>
                 <div class="file-preview-info">
                   <div class="file-preview-name" id="rulesFileName">document.pdf</div>
                   <div class="file-preview-size" id="rulesFileSize">1.2 MB</div>

@@ -14,42 +14,16 @@
   <link rel="stylesheet" href="../styles/admin-layout.css">
   <link rel="icon" type="image/png" href="../assets/favicon.png">
   <style>
-    .action-tab {
-      padding: var(--bn-space-3) var(--bn-space-5);
-      min-height: 44px;
-      border: none;
-      background: transparent;
-      border-radius: var(--bn-radius-full);
-      font-size: var(--bn-text-sm);
-      font-weight: 600;
-      color: var(--bn-gray);
-      cursor: pointer;
-      transition: all var(--bn-transition-fast);
-      white-space: nowrap;
-    }
-    .action-tab.active {
-      background: var(--bn-white) !important;
-      color: var(--bn-dark) !important;
-      box-shadow: var(--bn-shadow-sm) !important;
-    }
-    .action-tab:hover:not(.active) {
-      color: var(--bn-dark) !important;
-    }
-    .action-tab:focus-visible {
-      outline: 2px solid var(--bn-accent);
-      outline-offset: 2px;
-    }
-
+    /* Tabs use the shared .tabs / .tab look (pages.css); this only lets the strip scroll on a phone. */
     .action-tabs {
-      display: flex;
-      gap: var(--bn-space-2);
-      margin-bottom: var(--bn-space-6);
-      padding: var(--bn-space-2);
-      background: var(--bn-gray-100);
-      border-radius: var(--bn-radius-full);
       overflow-x: auto;
+      max-width: 100%;
+      margin-bottom: var(--bn-space-4);
     }
-
+    .action-tabs .tab {
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
     .content-section-header-flex {
       display: flex;
       justify-content: space-between;
@@ -101,16 +75,13 @@
       padding: var(--bn-space-4);
       border-radius: var(--bn-radius-lg);
       margin-bottom: var(--bn-space-4);
-      border-left: 3px solid var(--bn-accent);
     }
 
     .payment-breakdown-label {
       font-size: var(--bn-text-xs);
       font-weight: 600;
-      color: var(--bn-accent-dark);
+      color: var(--bn-gray-700);
       margin-bottom: var(--bn-space-3);
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
     }
 
     .payment-breakdown-grid {
@@ -156,8 +127,6 @@
       font-size: var(--bn-text-xs);
       font-weight: 600;
       color: var(--bn-dark);
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
     }
 
     .payment-summary-grid {
@@ -214,8 +183,6 @@
     .loan-maths-title {
       font-size: var(--bn-text-xs);
       font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: 0.06em;
       color: var(--bn-gray);
       margin-bottom: var(--bn-space-2);
     }
@@ -253,8 +220,6 @@
     .loan-schedule-title {
       font-size: var(--bn-text-xs);
       font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: 0.06em;
       color: var(--bn-gray);
       margin-bottom: var(--bn-space-2);
     }
@@ -308,9 +273,12 @@
       font-size: var(--bn-text-xs);
       color: var(--bn-gray);
     }
+      .quick-action-icon svg,
+    .empty-state-icon svg { display: block; margin: 0 auto; }
+    .quick-action-icon { color: var(--bn-gray); filter: none; }
   </style>
 </head>
-<body class="user-page" data-nav-variant="user-sidebar" data-nav-active-page="loan_payments">
+<body class="user-page" data-nav-variant="user-sidebar" data-nav-active-page="loan_payments" data-nav-page-title="Loan payments">
   <!-- Page Content -->
   <main class="main-content" id="mainContent">
    <div class="dashboard-content">
@@ -327,17 +295,17 @@
       </div>
     </div>
      <!-- Loan Status Tabs -->
-     <div class="action-tabs">
-       <button class="action-tab active" data-tab="active">
+     <div class="action-tabs tabs">
+       <button class="action-tab tab active" data-tab="active">
          Still Owing
        </button>
-       <button class="action-tab" data-tab="pending">
+       <button class="action-tab tab" data-tab="pending">
          Pending Requests
        </button>
-       <button class="action-tab" data-tab="approved">
+       <button class="action-tab tab" data-tab="approved">
          Approved
        </button>
-       <button class="action-tab" data-tab="repaid">
+       <button class="action-tab tab" data-tab="repaid">
          Fully Repaid
        </button>
      </div>
@@ -392,7 +360,7 @@
       </div>
       <div class="content-section-body" id="pendingPaymentsList">
         <div class="empty-state">
-          <div class="empty-state-icon">⏳</div>
+          <div class="empty-state-icon" aria-hidden="true"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg></div>
           <p class="empty-state-text">No pending payments</p>
         </div>
       </div>
@@ -405,7 +373,7 @@
       </div>
       <div class="content-section-body" id="paymentHistoryList">
         <div class="empty-state">
-          <div class="empty-state-icon">💰</div>
+          <div class="empty-state-icon" aria-hidden="true"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2"/><path d="M6 12h.01M18 12h.01"/></svg></div>
           <p class="empty-state-text">No loan payments recorded</p>
         </div>
       </div>
@@ -526,7 +494,7 @@
       </div>
       <div class="modal-body" id="loanHistoryBody" style="padding: var(--bn-space-4); max-height: 60vh; overflow-y: auto;">
         <div class="empty-state">
-          <div class="empty-state-icon">📋</div>
+          <div class="empty-state-icon" aria-hidden="true"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="16" y2="17"/></svg></div>
           <p class="empty-state-text">Select a loan to view its payment history</p>
         </div>
       </div>

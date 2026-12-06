@@ -27,6 +27,14 @@
 let panel = null;
 /** The toggle whose content is currently shown, or null when closed. */
 let openToggle = null;
+/** True when the panel was opened by a click, tap or keypress (stays until closed on purpose);
+ *  false when it was only opened by hover or keyboard focus (closes when that ends). */
+let openPinned = false;
+/** Pending hover timers (shared: only one panel is ever open). */
+let hoverTimer = 0;
+let leaveTimer = 0;
+/** One toggle per card, so a re-render replaces it instead of stacking a second one. */
+const toggleByCard = new WeakMap();
 
 
 /** localStorage key for the "show info buttons" display preference. */
@@ -91,8 +99,20 @@ function ensurePanel() {
   panel.className = "bn-info-panel";
   panel.setAttribute("role", "status");
   panel.hidden = true;
+  // Moving the pointer from the "?" onto the panel (to use its rows and buttons) must not
+  // close a hover-opened panel; leaving the panel does.
+  panel.addEventListener("mouseenter", () => clearTimeout(leaveTimer));
+  panel.addEventListener("mouseleave", () => scheduleHoverClose());
   document.body.appendChild(panel);
   return panel;
+}
+
+/** Close a hover/focus-opened panel shortly after the pointer leaves; a pinned one stays. */
+function scheduleHoverClose() {
+  clearTimeout(leaveTimer);
+  leaveTimer = setTimeout(() => {
+    if (openToggle && !openPinned) closeInfoPanel();
+  }, 250);
 }
 
 /** Position the panel under (or above) the toggle, clamped to the viewport. */
@@ -139,6 +159,9 @@ export function closeInfoPanel() {
   if (!openToggle) return;
   openToggle.setAttribute("aria-expanded", "false");
   openToggle = null;
+  openPinned = false;
+  clearTimeout(hoverTimer);
+  clearTimeout(leaveTimer);
   if (panel) {
     panel.hidden = true;
     panel.classList.remove("is-open");
@@ -150,7 +173,7 @@ export function closeInfoPanel() {
  * @param {HTMLElement} toggle the "i" button
  * @param {function(HTMLElement):void} build fills the (already-emptied) panel
  */
-function openFor(toggle, build) {
+function openFor(toggle, build, pinned = true) {
   const p = ensurePanel();
   p.textContent = "";
   build(p);
@@ -160,6 +183,7 @@ function openFor(toggle, build) {
   place(toggle);
   toggle.setAttribute("aria-expanded", "true");
   openToggle = toggle;
+  openPinned = pinned;
 }
 
 /**
@@ -440,19 +464,46 @@ function fillDetail(host, detail) {
  *     builder that fills the panel with caller-created nodes
  * @return {?HTMLElement} the toggle button, or null when nothing was attached
  */
+/** Label elements a "?" can sit inside, in order of preference. */
+const LABEL_SELECTORS = [
+  "[data-info-label]",
+  ".page-stat-label",
+  ".stat-label",
+  ".hero-stat-label",
+  ".info-card-title",
+  ".due-payment-name",
+];
+
+/**
+ * The element whose text the "?" explains, or null. A label inside a link or button is
+ * skipped: a button inside a button is invalid and the click would hit the wrong control.
+ */
+function findLabelHost(card) {
+  for (const sel of LABEL_SELECTORS) {
+    const el = card.querySelector(sel);
+    if (!el) continue;
+    const interactive = el.closest("a[href], button, summary, [role='button']");
+    // A label inside the card's own button/link is fine (the card is the control, the "?" is
+    // caught first by its own click handler); a separate control nested in the card is not.
+    if (interactive && interactive !== card && card.contains(interactive)) continue;
+    return el;
+  }
+  return null;
+}
+
 export function attachCardInfo(card, opts) {
   if (!card || !opts || !opts.content) return null;
   // Honour the Display preference — no toggle is created when it is off.
   if (!cardInfoEnabled()) return null;
 
   // Idempotent: re-running a render must not stack duplicate toggles.
-  const existing = card.querySelector(":scope > .bn-info-toggle");
+  const existing = toggleByCard.get(card);
   if (existing) existing.remove();
 
   const toggle = document.createElement("button");
   toggle.type = "button";
   toggle.className = "bn-info-toggle";
-  toggle.textContent = "i";
+  toggle.textContent = "?";
   toggle.setAttribute("aria-label", opts.label || "More information");
   toggle.setAttribute("aria-expanded", "false");
   toggle.setAttribute("aria-haspopup", "dialog");
@@ -461,17 +512,53 @@ export function attachCardInfo(card, opts) {
     ? opts.content
     : (host) => { host.textContent = String(opts.content); };
 
+  const canHover = () => window.matchMedia("(hover: hover) and (pointer: fine)").matches;
+
   toggle.addEventListener("click", (e) => {
     // The card itself is often clickable (navigates/filters) — the info button
     // must never trigger that.
     e.preventDefault();
     e.stopPropagation();
+    clearTimeout(hoverTimer);
     if (openToggle === toggle) {
-      closeInfoPanel();
+      // Opened by hover or focus: the click makes it stay. Opened on purpose: the click closes it.
+      if (openPinned) {
+        closeInfoPanel();
+      } else {
+        openPinned = true;
+      }
       return;
     }
     closeInfoPanel();
-    openFor(toggle, build);
+    openFor(toggle, build, true);
+  });
+
+  // Hover (mouse only): opens after a short delay, stays while the pointer is on the "?" or the panel.
+  toggle.addEventListener("mouseenter", () => {
+    if (!canHover()) return;
+    clearTimeout(leaveTimer);
+    clearTimeout(hoverTimer);
+    hoverTimer = setTimeout(() => {
+      if (openToggle === toggle) return;
+      closeInfoPanel();
+      openFor(toggle, build, false);
+    }, 350);
+  });
+  toggle.addEventListener("mouseleave", () => {
+    clearTimeout(hoverTimer);
+    scheduleHoverClose();
+  });
+
+  // Keyboard focus: tabbing onto the "?" shows it; leaving closes it unless the focus moved into the panel.
+  toggle.addEventListener("focus", () => {
+    if (!toggle.matches(":focus-visible") || openToggle === toggle) return;
+    closeInfoPanel();
+    openFor(toggle, build, false);
+  });
+  toggle.addEventListener("blur", (e) => {
+    if (openToggle !== toggle || openPinned) return;
+    if (panel && e.relatedTarget && panel.contains(e.relatedTarget)) return;
+    closeInfoPanel();
   });
 
   toggle.addEventListener("keydown", (e) => {
@@ -481,85 +568,33 @@ export function attachCardInfo(card, opts) {
     }
   });
 
-  /* The toggle is position:absolute, so it needs its host to be a containing
-     block — otherwise it anchors to the nearest positioned ancestor and flies
-     off across the page. `.page-stat` is position:static, and all four of its
-     toggles on manage_payments ended up stacked in the top-right corner of
-     .dashboard-content, ~1300px from the cards they belong to. The owner's
-     report was "I cannot see it"; they were visible, just nowhere near their
-     card and piled on top of one another.
-
-     Guaranteeing it HERE, where the toggle is created, fixes every host at once
-     — including any card added later — instead of chasing each card class
-     through the stylesheets. Only promoted when it is actually static, so a host
-     that already positions itself is left alone. */
-  if (getComputedStyle(card).position === "static") {
-    card.style.position = "relative";
-  }
-
-  /* RESERVE THE CORNER. The toggle is absolutely positioned, so it is out of
-     flow and the card's own content runs straight underneath it. Measured on
-     the admin dashboard at 390px: "MWK 395,400.00" ran 19px under the button,
-     the Collections label 13px, and a stat value 18px — the figure the card
-     exists to show, sitting behind a button.
-
-     Marking the host here (rather than per card class in CSS) covers every
-     card that ever gets a toggle, including ones added later — the same reason
-     the position promotion above lives here. The width is claimed in CSS via
-     .bn-info-host so a card can still override it if it genuinely needs to. */
-  /* WHICH SIDE to reserve depends on how the card lays its content out, and
-     getting this wrong makes things worse rather than better:
-       - Left-aligned card -> reserve on the RIGHT. Content simply wraps earlier
-         and nothing moves visually.
-       - CENTRE-aligned card -> reserving on the right would shove a centred
-         value off-centre and squeeze it (the stat tiles on manage_payments are
-         only 120px wide; 42px of right padding leaves 62px for "MWK 505,100.00").
-         Reserve ABOVE instead, so the toggle's row is empty and the value keeps
-         the full width it needs.
-     Decided from the host's own computed alignment rather than a hard-coded
-     list of card classes, so a card added later is handled without touching
-     this file. */
-  /* THE TOGGLE SITS HALF OUTSIDE THE CARD, straddling the top-right corner, so
-     it never covers the card's own content.
-     That was the original intent, and it failed for one reason: a host with
-     `overflow: hidden` CLIPS anything overhanging its box, so the button simply
-     vanished (the owner's "I cannot see it"). Moving it inside fixed the
-     clipping but then it obstructed the figures instead — trading one fault for
-     the other.
-     The actual fix is to stop the host clipping it. Done here, inline, for the
-     same reason as the position promotion above: it beats any stylesheet rule
-     and covers every card at once, including ones added later. */
-  if (getComputedStyle(card).overflow !== "visible") {
-    card.style.overflow = "visible";
-  }
-
-  /* RESERVE THE OVERHANG IN THE CONTAINER — the other half of not clipping it.
-     Unclipping the host lets the button paint outside the card, but on the
-     card nearest a container's right edge that overhang lands outside the
-     CONTAINER too, and so outside the page: measured on admin_dashboard at
-     400px, the toggle's right edge sat at 408 and the document scrolled
-     sideways to 415. Hiding the toggles alone took the page back to exactly
-     400, which is what identified this as the cause rather than the wide
-     charts everyone suspected.
-     `.page-stats` already reserves 16px statically for exactly this reason.
-     Doing it here instead covers EVERY container on every page, including ones
-     added later, which is the same argument as the two fixes above.
-     Only grown, never shrunk, and marked so a container with several cards is
-     only measured once. */
-  const parent = card.parentElement;
-  if (parent && !parent.dataset.bnInfoGutter) {
-    parent.dataset.bnInfoGutter = "1";
-    const OVERHANG = 14; // 13px inset + the button's 1px border
-    const ps = getComputedStyle(parent);
-    if ((parseFloat(ps.paddingRight) || 0) < OVERHANG) {
-      parent.style.paddingRight = `${OVERHANG}px`;
+  /* WHERE IT GOES. Inline, right after the label text it explains, when the card has a label
+     that is not itself a link or button. Scripts sometimes rewrite the label's text after the
+     card is built (the month filter does), which would wipe the "?" along with it, so a small
+     observer puts it back. With no usable label it sits inside the card's top-right corner
+     (.is-corner) and the card reserves that corner. Never on or over the card border. */
+  const labelHost = findLabelHost(card);
+  if (labelHost) {
+    labelHost.appendChild(toggle);
+    const keep = new MutationObserver(() => {
+      if (!card.isConnected) {
+        keep.disconnect();
+        return;
+      }
+      if (toggle.parentNode !== labelHost && toggleByCard.get(card) === toggle) {
+        labelHost.appendChild(toggle);
+      }
+    });
+    keep.observe(labelHost, { childList: true });
+  } else {
+    toggle.classList.add("is-corner");
+    if (getComputedStyle(card).position === "static") {
+      card.style.position = "relative";
     }
-    if ((parseFloat(ps.paddingTop) || 0) < OVERHANG) {
-      parent.style.paddingTop = `${OVERHANG}px`;
-    }
+    card.classList.add("bn-info-host");
+    card.appendChild(toggle);
   }
-
-  card.appendChild(toggle);
+  toggleByCard.set(card, toggle);
   return toggle;
 }
 
@@ -572,7 +607,10 @@ document.addEventListener("click", (e) => {
 });
 
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape") closeInfoPanel();
+  if (e.key !== "Escape" || !openToggle) return;
+  const t = openToggle;
+  closeInfoPanel();
+  t.focus();
 });
 
 // The panel is fixed-positioned from a live rect, so it must follow or close
@@ -596,7 +634,9 @@ window.addEventListener("resize", () => { if (openToggle) place(openToggle); });
  */
 export function pageStatInfo(card, opts) {
   if (!card || !opts) return;
-  const label = card.querySelector(".page-stat-label")?.textContent?.trim() || opts.title;
+  const labelEl = card.querySelector(".page-stat-label");
+  const labelText = labelEl ? [...labelEl.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join("").trim() : "";
+  const label = labelText || opts.title;
   attachCardInfo(card, {
     label: `About ${label}`,
     content: infoContent({

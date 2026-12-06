@@ -13,505 +13,46 @@
   <link rel="stylesheet" href="../styles/admin-layout.css">
   <link rel="icon" type="image/png" href="../assets/favicon.png">
   <style>
-    /* Admin Dashboard Layout */
-    :root {
-      --sidebar-width: 280px;
-      --topbar-height: 72px;
-    }
-
-    body {
-      background: var(--bn-gray-100);
-      min-height: 100vh;
-    }
-
     /* ============================================
-       SIDEBAR NAVIGATION
+       ADMIN DASHBOARD
+       Sidebar, top bar, drawer and mobile rules come from the shared admin-layout.css
+       (the copies that used to sit here were deleted in the UI refresh, step b).
+       Layout: toolbar row, one summary band of four figures, then plain cards.
        ============================================ */
-    .sidebar {
-      position: fixed;
-      left: 0;
-      top: 0;
-      bottom: 0;
-      width: var(--sidebar-width);
-      background: var(--bn-dark);
-      z-index: var(--z-fixed);
-      display: flex;
-      flex-direction: column;
-      transition: transform var(--bn-transition-base);
-    }
 
-    .sidebar-header {
-      padding: var(--bn-space-6);
-      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-    }
-
-    .sidebar-logo {
-      display: flex;
-      align-items: center;
-      gap: var(--bn-space-3);
-      text-decoration: none;
-    }
-
-    .sidebar-logo-icon {
-      width: 40px;
-      height: 40px;
-      background: var(--bn-gradient-accent);
-      border-radius: var(--bn-radius-lg);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-    }
-
-    .sidebar-logo-icon svg {
-      width: 22px;
-      height: 22px;
-      color: var(--bn-dark);
-    }
-
-    .sidebar-logo-text {
-      font-size: var(--bn-text-lg);
-      font-weight: 800;
-      color: var(--bn-white);
-      letter-spacing: -0.02em;
-    }
-
-    .sidebar-nav {
-      flex: 1;
-      padding: var(--bn-space-4) var(--bn-space-3);
-      overflow-y: auto;
-    }
-
-    .sidebar-nav-section {
-      margin-bottom: var(--bn-space-6);
-    }
-
-    .sidebar-nav-label {
-      font-size: var(--bn-text-xs);
-      font-weight: 600;
-      color: var(--bn-gray);
-      text-transform: uppercase;
-      letter-spacing: var(--bn-tracking-wider);
-      padding: var(--bn-space-3) var(--bn-space-4);
-      margin-bottom: var(--bn-space-1);
-    }
-
-    .sidebar-nav-item {
-      display: flex;
-      align-items: center;
-      gap: var(--bn-space-3);
-      padding: var(--bn-space-3) var(--bn-space-4);
-      font-size: var(--bn-text-sm);
-      font-weight: 500;
-      color: var(--bn-gray-400);
-      text-decoration: none;
-      border-radius: var(--bn-radius-lg);
-      transition: all var(--bn-transition-fast);
-      margin-bottom: var(--bn-space-1);
-    }
-
-    .sidebar-nav-item:hover {
-      background: rgba(255, 255, 255, 0.05);
-      color: var(--bn-white);
-    }
-
-    .sidebar-nav-item.active {
-      background: rgba(201, 162, 39, 0.15);
-      color: var(--bn-accent);
-    }
-
-    .sidebar-nav-item svg {
-      width: 20px;
-      height: 20px;
-      flex-shrink: 0;
-    }
-
-    .sidebar-nav-badge {
-      margin-left: auto;
-      background: var(--bn-danger);
-      color: var(--bn-white);
-      font-size: var(--bn-text-xs);
-      font-weight: 700;
-      padding: 2px 8px;
-      border-radius: var(--bn-radius-full);
-      min-width: 20px;
-      text-align: center;
-    }
-
-    .sidebar-footer {
-      padding: var(--bn-space-4);
-      border-top: 1px solid rgba(255, 255, 255, 0.08);
-    }
-
-    .sidebar-user {
-      display: flex;
-      align-items: center;
-      gap: var(--bn-space-3);
-      padding: var(--bn-space-3);
-      border-radius: var(--bn-radius-lg);
-      cursor: pointer;
-      transition: background var(--bn-transition-fast);
-    }
-
-    .sidebar-user:hover {
-      background: rgba(255, 255, 255, 0.05);
-    }
-
-    .sidebar-user-avatar {
-      width: 40px;
-      height: 40px;
-      border-radius: var(--bn-radius-full);
-      background: var(--bn-gradient-accent);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-weight: 700;
-      font-size: var(--bn-text-sm);
-      color: var(--bn-dark);
-      /* No `overflow: hidden` here. The avatar is now a click-to-change control
-         whose 44x44 tap target is an invisible ::before expander, and an
-         overflow-hidden host clips its own pseudo-element away. The circular
-         clip lives on the img below instead. Mirrors styles/admin-layout.css. */
-    }
-
-    .sidebar-user-avatar img {
-      width: 100%;
-      height: 100%;
-      object-fit: cover;
-      border-radius: var(--bn-radius-full);
-    }
-
-    .sidebar-user-info {
-      flex: 1;
-      min-width: 0;
-    }
-
-    .sidebar-user-name {
-      font-size: var(--bn-text-sm);
-      font-weight: 600;
-      color: var(--bn-white);
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
-
-    .sidebar-user-role {
-      font-size: var(--bn-text-xs);
-      color: var(--bn-gray);
-    }
-
-    .sidebar-user {
-      position: relative;
-    }
-
-    .user-menu-item {
-      display: flex;
-      align-items: center;
-      gap: var(--bn-space-3);
-      padding: var(--bn-space-3) var(--bn-space-4);
-      color: var(--bn-dark);
-      text-decoration: none;
-      font-size: var(--bn-text-sm);
-      font-weight: 500;
-      transition: background var(--bn-transition-fast);
-      border: none;
-      width: 100%;
-      text-align: left;
-      background: none;
-      cursor: pointer;
-    }
-
-    .user-menu-item:hover {
-      background: var(--bn-gray-100);
-    }
-
-    .user-menu-item.danger {
-      color: var(--bn-danger);
-      border-top: 1px solid var(--bn-gray-lighter);
-    }
-
-    .user-menu-item svg {
-      width: 18px;
-      height: 18px;
-      flex-shrink: 0;
-    }
-
-    /* ============================================
-       MAIN CONTENT AREA
-       ============================================ */
-    .main-content {
-      margin-left: var(--sidebar-width);
-      min-height: 100vh;
-    }
-
-    /* Top Bar */
-    .topbar {
-      position: sticky;
-      top: 0;
-      height: var(--topbar-height);
-      background: rgba(255, 255, 255, 0.95);
-      backdrop-filter: blur(20px);
-      border-bottom: 1px solid var(--bn-gray-lighter);
-      z-index: var(--z-sticky);
-      padding: 0 var(--bn-space-8);
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: var(--bn-space-6);
-    }
-
-    .topbar-left {
-      display: flex;
-      align-items: center;
-      gap: var(--bn-space-6);
-      flex: 1;
-      min-width: 0; /* Allow flex items to shrink */
-    }
-
-    .topbar-title {
-      font-size: var(--bn-text-xl);
-      font-weight: 700;
-      color: var(--bn-dark);
-      min-width: 0; /* Allow text to truncate */
-    }
-    
-    .topbar-title-wrapper {
-      min-width: 0;
-      flex: 1;
-      display: flex;
-      flex-direction: column;
-      align-items: flex-start;
-    }
-
-    .topbar-search {
-      position: relative;
-      width: 320px;
-    }
-
-    .topbar-search-input {
-      width: 100%;
-      padding: var(--bn-space-3) var(--bn-space-4) var(--bn-space-3) var(--bn-space-12);
-      font-size: var(--bn-text-sm);
-      background: var(--bn-gray-100);
-      border: 1px solid transparent;
-      border-radius: var(--bn-radius-lg);
-      outline: none;
-      transition: all var(--bn-transition-fast);
-    }
-
-    .topbar-search-input:focus {
-      background: var(--bn-white);
-      border-color: var(--bn-accent);
-      box-shadow: 0 0 0 3px var(--bn-accent-subtle);
-    }
-
-    .topbar-search-icon {
-      position: absolute;
-      left: var(--bn-space-4);
-      top: 50%;
-      transform: translateY(-50%);
-      color: var(--bn-gray);
-      pointer-events: none;
-    }
-
-    .topbar-right {
-      display: flex;
-      align-items: center;
-      gap: var(--bn-space-3);
-    }
-
-    .topbar-btn {
-      position: relative;
-      width: 44px;
-      height: 44px;
-      border-radius: var(--bn-radius-md);
-      background: var(--bn-gray-100);
-      border: none;
-      color: var(--bn-gray-700);
-      cursor: pointer;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      transition: all var(--bn-transition-fast);
-    }
-
-    .topbar-btn:hover {
-      background: var(--bn-gray-lighter);
-      color: var(--bn-dark);
-    }
-
-    /* Notification Badge - Modern & Polished - Smaller */
-    .notification-badge,
-    .topbar-btn-badge {
-      position: absolute;
-      top: 2px;
-      right: 2px;
-      min-width: 14px;
-      height: 14px;
-      padding: 0 3px;
-      background: linear-gradient(135deg, var(--bn-danger) 0%, var(--bn-danger-dark) 100%);
-      color: var(--bn-white);
-      border-radius: 8px;
-      border: 1.5px solid var(--bn-white);
-      font-size: 9px;
-      font-weight: 700;
-      display: none;
-      align-items: center;
-      justify-content: center;
-      line-height: 1;
-      box-shadow: 0 1px 3px rgba(220, 38, 38, 0.4), 0 0 0 1.5px rgba(220, 38, 38, 0.1);
-      animation: pulse 2s ease-in-out infinite;
-      z-index: 10;
-    }
-
-    .notification-badge:empty,
-    .topbar-btn-badge:empty {
-      min-width: 8px;
-      width: 8px;
-      height: 8px;
-      padding: 0;
-      border-radius: 50%;
-    }
-
-    @keyframes pulse {
-      0%, 100% {
-        box-shadow: 0 1px 3px rgba(220, 38, 38, 0.4), 0 0 0 1.5px rgba(220, 38, 38, 0.1);
-      }
-      50% {
-        box-shadow: 0 1px 5px rgba(220, 38, 38, 0.6), 0 0 0 3px rgba(220, 38, 38, 0.15);
-      }
-    }
-
-    .topbar-avatar {
-      width: 40px;
-      height: 40px;
-      border-radius: var(--bn-radius-full);
-      background: var(--bn-gradient-primary);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-weight: 700;
-      font-size: var(--bn-text-sm);
-      color: var(--bn-white);
-      cursor: pointer;
-      overflow: hidden;
-      border: 2px solid var(--bn-gray-lighter);
-      transition: border-color var(--bn-transition-fast);
-    }
-
-    .topbar-avatar:hover {
-      border-color: var(--bn-accent);
-    }
-
-    .topbar-avatar img {
-      width: 100%;
-      height: 100%;
-      object-fit: cover;
-    }
-
-    /* View Toggle */
-    .view-toggle {
-      display: flex;
-      align-items: center;
-      gap: var(--bn-space-1);
-      background: var(--bn-gray-100);
-      border-radius: var(--bn-radius-full);
-      padding: 3px;
-    }
-
-    .view-toggle-label {
-      display: none;
-    }
-
-    .view-toggle-btn {
-      padding: var(--bn-space-2) var(--bn-space-4);
-      font-size: var(--bn-text-xs);
-      font-weight: 600;
-      border: none;
-      background: transparent;
-      color: var(--bn-gray);
-      border-radius: var(--bn-radius-full);
-      cursor: pointer;
-      transition: all var(--bn-transition-fast);
-    }
-
-    .view-toggle-btn.active {
-      background: var(--bn-white);
-      color: var(--bn-dark);
-      box-shadow: var(--bn-shadow-sm);
-    }
-
-    .view-toggle-btn:hover:not(.active) {
-      color: var(--bn-dark);
-    }
-
-    @media (max-width: 768px) {
-      .view-toggle {
-        display: none;
-      }
-    }
-
-    .mobile-menu-btn {
-      display: none;
-      background: none;
-      border: none;
-      padding: var(--bn-space-2);
-      cursor: pointer;
-    }
-
-    .mobile-menu-btn span {
-      display: block;
-      width: 24px;
-      height: 2px;
-      background: var(--bn-dark);
-      margin: 5px 0;
-      transition: all var(--bn-transition-fast);
-    }
-
-    /* ============================================
-       DASHBOARD CONTENT
-       ============================================ */
-    /* .dashboard-content sizing (max-width + centring + padding) now lives in
-       the shared admin-layout.css so every page matches. The per-page override
-       that used to sit here is removed deliberately — it was the reason this
-       page's container differed from every other page's. */
-
-    /* System Alerts */
+    /* System alerts (empty by default). Tinted row, no coloured edge. */
     .system-alerts {
-      margin-bottom: var(--bn-space-6);
+      margin-bottom: var(--bn-space-4);
+    }
+
+    .system-alerts:empty {
+      display: none;
     }
 
     .alert-item {
       display: flex;
       align-items: center;
-      gap: var(--bn-space-4);
-      padding: var(--bn-space-4) var(--bn-space-5);
-      background: var(--bn-white);
-      border-radius: var(--bn-radius-lg);
-      border-left: 4px solid var(--bn-success);
-      box-shadow: var(--bn-shadow-sm);
-      margin-bottom: var(--bn-space-3);
-      animation: slideInRight 0.5s var(--bn-ease-out);
+      gap: var(--bn-space-3);
+      padding: var(--bn-space-3) var(--bn-space-4);
+      background: var(--bn-success-light);
+      border: 1px solid var(--bn-success);
+      border-radius: var(--bn-radius-md);
+      margin-bottom: var(--bn-space-2);
     }
 
-    .alert-item.warning { border-left-color: var(--bn-warning); }
-    .alert-item.danger { border-left-color: var(--bn-danger); }
-    .alert-item.info { border-left-color: var(--bn-info); }
+    .alert-item.warning { background: var(--bn-warning-light); border-color: var(--bn-warning); }
+    .alert-item.danger { background: var(--bn-danger-light); border-color: var(--bn-danger); }
+    .alert-item.info { background: var(--bn-info-light); border-color: var(--bn-info); }
 
     .alert-icon {
-      width: 32px;
-      height: 32px;
-      border-radius: var(--bn-radius-md);
+      width: 24px;
+      height: 24px;
       display: flex;
       align-items: center;
       justify-content: center;
-      font-size: 1rem;
+      font-size: var(--bn-text-base);
       flex-shrink: 0;
     }
-
-    .alert-item .alert-icon { background: var(--bn-success-light); }
-    .alert-item.warning .alert-icon { background: var(--bn-warning-light); }
-    .alert-item.danger .alert-icon { background: var(--bn-danger-light); }
-    .alert-item.info .alert-icon { background: var(--bn-info-light); }
 
     .alert-content {
       flex: 1;
@@ -522,18 +63,17 @@
       font-size: var(--bn-text-sm);
       font-weight: 600;
       color: var(--bn-dark);
-      margin-bottom: var(--bn-space-1);
     }
 
     .alert-time {
       font-size: var(--bn-text-xs);
-      color: var(--bn-gray);
+      color: var(--bn-gray-700);
     }
 
     .alert-close {
       background: none;
       border: none;
-      color: var(--bn-gray);
+      color: var(--bn-gray-700);
       cursor: pointer;
       padding: var(--bn-space-1);
       transition: color var(--bn-transition-fast);
@@ -543,77 +83,128 @@
       color: var(--bn-dark);
     }
 
-    /* Stats Grid - CSS Grid for consistent stacking */
+    /* Toolbar: month picker and one line saying what it narrows. */
+    .dashboard-month-filter {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: var(--bn-space-2) var(--bn-space-3);
+      margin-bottom: var(--bn-space-4);
+    }
+
+    .dashboard-month-filter-label {
+      font-size: var(--bn-text-sm);
+      font-weight: 600;
+      color: var(--bn-gray-700);
+      white-space: nowrap;
+    }
+
+    .dashboard-month-filter select {
+      /* .form-select is 100% wide by default (built for stacked form fields). */
+      width: auto;
+      min-width: 160px;
+      min-height: 40px;
+    }
+
+    /* Says which figures the month filter does NOT narrow. A balance is a position as of
+       today, so filtering it by month would invent a figure the group never recorded. */
+    .dashboard-month-filter .stat-scope-note {
+      flex: 1 1 260px;
+      margin: 0;
+      font-size: var(--bn-text-xs);
+      color: var(--bn-gray-700);
+      line-height: 1.45;
+      max-width: 62ch;
+    }
+
+    /* Summary band: four figures in one bordered box, 1px dividers between them (the
+       grid gap shows the container colour). Two columns by default, four on wide screens,
+       four rows on a phone. */
     .stats-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-      gap: var(--bn-space-4);
-      margin-bottom: var(--bn-space-6);
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 1px;
+      background: var(--bn-gray-lighter);
+      border: 1px solid var(--bn-gray-lighter);
+      border-radius: var(--bn-radius-lg);
+      overflow: hidden;
+      margin-bottom: var(--bn-space-4);
+    }
+
+    .stat-card-wrap {
+      position: relative;
+      min-width: 0;
+      background: var(--bn-white);
+      display: flex;
+    }
+
+    .stat-card-wrap .stat-card {
+      width: 100%;
     }
 
     .stat-card {
-      background: var(--bn-white);
-      border-radius: var(--bn-radius-lg);
-      padding: var(--bn-space-4) var(--bn-space-5);
-      box-shadow: var(--bn-shadow-sm);
-      border: 1px solid var(--bn-gray-lighter);
-      transition: all var(--bn-transition-base);
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 2px;
+      position: relative;
+      appearance: none;
+      background: transparent;
+      border: 0;
+      border-radius: 0;
+      box-shadow: none;
+      padding: var(--bn-space-4) var(--bn-space-5) var(--bn-space-4);
+      text-align: left;
+      color: inherit;
       cursor: default;
       font-family: inherit;
+      min-width: 0;
+      transition: background var(--bn-transition-fast);
     }
 
     .stat-card.clickable {
       cursor: pointer;
     }
 
-    .stat-card.clickable:hover {
-      border-color: var(--bn-accent);
-      transform: translateY(-2px);
-      box-shadow: var(--bn-shadow-md);
+    .stat-card.clickable:hover,
+    .stat-card[aria-expanded="true"] {
+      background: var(--bn-gray-50);
+      transform: none;
+      box-shadow: none;
     }
 
-    /* Hover/focus/tap-triggered detail popover on each stat card. Positioning
-       + visibility toggle is functional (JS-owned); styling below reuses the
-       app's established floating-panel convention (.current-group-menu). */
-    .stat-card-wrap {
-      position: relative;
-    }
-    .stat-card-wrap .stat-card {
-      width: 100%;
-    }
-    .stat-card-info-toggle {
-      position: absolute;
-      top: var(--bn-space-2);
-      right: var(--bn-space-2);
-      z-index: 10;
-      width: 44px;
-      height: 44px;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-family: inherit;
-      font-size: var(--bn-text-sm);
-      font-weight: 700;
-      font-style: italic;
-      color: var(--bn-gray-700);
-      background: var(--bn-gray-100);
-      border: none;
-      border-radius: var(--bn-radius-full);
-      cursor: pointer;
-      transition: all var(--bn-transition-fast);
-    }
-    .stat-card-info-toggle:hover {
-      background: var(--bn-gray-lighter);
-      color: var(--bn-dark);
-    }
-    .stat-card-info-toggle:focus-visible {
+    .stat-card:focus-visible {
       outline: 2px solid var(--bn-accent);
-      outline-offset: 2px;
+      outline-offset: -2px;
     }
-    /* The stat-card popover PANEL now renders on <body> via
-       scripts/card_info.js (shared .bn-info-* styles). The in-card div is kept
-       hidden as the content SOURCE only, so the .stat-card-popover-line rules
-       below are retained — cloned nodes carry that class into the panel. */
+
+    /* Label first, figure second, whatever order the markup has: scripts find the label
+       as the figure's next sibling, so the markup order stays and CSS does the ordering. */
+    .stat-label {
+      order: -1;
+      display: block;
+      font-size: var(--bn-text-sm);
+      font-weight: 600;
+      color: var(--bn-gray-700);
+      text-transform: none;
+      letter-spacing: 0;
+      overflow-wrap: break-word;
+    }
+
+    .stat-value {
+      font-size: 1.75rem;
+      font-weight: 700;
+      line-height: 1.2;
+      color: var(--bn-dark);
+      font-feature-settings: 'tnum' 1;
+      white-space: nowrap;
+    }
+
+    /* Detail/popover sources. The panel itself renders on <body> via card_info.js. */
+    .stat-card-info-toggle {
+      display: none;
+    }
+
     .stat-card-popover-line {
       margin: 0;
       padding: var(--bn-space-2) 0;
@@ -631,11 +222,7 @@
       padding: var(--bn-space-1) 0;
       font-size: var(--bn-text-sm);
       font-weight: 600;
-      color: var(--bn-accent-dark);
-      text-decoration: none;
-    }
-    .stat-card-popover-link:hover,
-    .stat-card-popover-link:focus-visible {
+      color: var(--bn-primary);
       text-decoration: underline;
     }
     .stat-card-popover-link:focus-visible {
@@ -644,101 +231,49 @@
       border-radius: var(--bn-radius-sm);
     }
 
-    /* Collection Trends range select — sits inline in a content-card-header,
-       so it's sized to content rather than the default full-width form field. */
+    /* Collection Trends range select sits inline in a card header, sized to its content. */
     .content-card-header-select {
       width: auto;
       padding: var(--bn-space-2) var(--bn-space-4);
       font-size: var(--bn-text-sm);
     }
 
-    .stat-value {
-      font-size: var(--bn-text-xl);
-      font-weight: 800;
-      color: var(--bn-dark);
-      margin-bottom: var(--bn-space-1);
-      font-feature-settings: 'tnum' 1;
-      white-space: nowrap;
-    }
-
-    .stat-label {
-      font-size: var(--bn-text-xs);
-      color: var(--bn-gray);
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
-      /* Month filter lets #totalCollections' label read e.g. "Collections —
-         Jul 2026" — longer than the static labels this rule was written
-         for, so let it wrap onto a second line inside the card instead of
-         overflowing. */
-      overflow-wrap: break-word;
-    }
-
-    /* Month filter — re-scopes the Collections stat tile only; sits in the
-       light dashboard-content area, so it reuses the app's existing
-       filter-card idiom (.page-group-selector: white card, shadow-sm,
-       radius-lg) rather than inventing a new treatment. */
-    .dashboard-month-filter {
-      display: flex;
-      align-items: center;
-      flex-wrap: wrap;
-      gap: var(--bn-space-3);
-      background: var(--bn-white);
-      border: 1px solid var(--bn-gray-lighter);
-      border-radius: var(--bn-radius-lg);
-      padding: var(--bn-space-3) var(--bn-space-4);
-      margin-bottom: var(--bn-space-3);
-      box-shadow: var(--bn-shadow-sm);
-    }
-
-    .dashboard-month-filter-label {
-      font-size: var(--bn-text-sm);
-      font-weight: 600;
-      color: var(--bn-gray-700);
-      white-space: nowrap;
-    }
-
-    .dashboard-month-filter select {
-      /* .form-select is 100%-width by default (built for stacked form
-         fields); size this one to its content like the Collection Trends
-         range select instead. */
-      width: auto;
-      min-width: 160px;
-      min-height: 44px;
-    }
-
     /* Content Grid */
     .content-grid {
       display: grid;
-      /* minmax(0, …) NOT plain 2fr/1fr: an `fr` track carries an implicit `auto`
-         MINIMUM, so a grid item can refuse to shrink below its min-content width
-         and push the track wider than the grid. The Collection Trends chart did
-         exactly that — a 466px track inside a 385px container, clipped (not
-         scrollable) because body sets overflow-x: hidden. */
+      /* minmax(0, …) not plain fr: an fr track has an implicit auto minimum, so a wide
+         child (the trend chart) could push the track wider than the grid. */
       grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
-      gap: var(--bn-space-6);
-      margin-bottom: var(--bn-space-8);
+      gap: var(--bn-space-4);
+      margin-bottom: var(--bn-space-6);
     }
 
-    /* Grid items default to min-width: auto — the other half of the same
-       blowout. Belt and braces so a future wide child cannot re-break it. */
     .content-grid > * {
       min-width: 0;
     }
 
+    /* Card: 1px border + the smallest shadow. Every section on the page is one of these. */
     .content-card {
       background: var(--bn-white);
-      border-radius: var(--bn-radius-xl);
-      box-shadow: var(--bn-shadow-sm);
+      border-radius: var(--bn-radius-lg);
+      box-shadow: var(--bn-shadow-xs);
       border: 1px solid var(--bn-gray-lighter);
       overflow: hidden;
+      margin-bottom: var(--bn-space-4);
+    }
+
+    .content-grid > .content-card {
+      margin-bottom: 0;
     }
 
     .content-card-header {
-      padding: var(--bn-space-5) var(--bn-space-6);
+      padding: var(--bn-space-3) var(--bn-space-4);
       border-bottom: 1px solid var(--bn-gray-lighter);
       display: flex;
       align-items: center;
       justify-content: space-between;
+      gap: var(--bn-space-3);
+      min-height: 52px;
     }
 
     .content-card-header > a,
@@ -748,19 +283,25 @@
     }
 
     .content-card-title {
-      font-size: var(--bn-text-lg);
+      font-size: var(--bn-text-base);
       font-weight: 700;
       color: var(--bn-dark);
       display: flex;
       align-items: center;
       gap: var(--bn-space-2);
       min-width: 0;
+      margin: 0;
       overflow-wrap: break-word;
       word-break: break-word;
     }
 
     .content-card-body {
-      padding: var(--bn-space-6);
+      padding: var(--bn-space-4);
+    }
+
+    /* Lists that run edge to edge inside a card (rows carry their own padding). */
+    .content-card-body-flush {
+      padding: 0;
     }
 
     /* Chart Container - Pie Charts Grid */
@@ -982,10 +523,10 @@
     /* The one fact that makes the figure above it actionable — who owes it, how
        much is still out, how long the oldest claim has waited. */
     .stat-card-detail {
-      margin-top: 4px;
+      margin-top: 2px;
       font-size: var(--bn-text-xs);
       color: var(--bn-gray-700);
-      font-weight: 600;
+      font-weight: 400;
       line-height: 1.4;
       overflow-wrap: anywhere;
     }
@@ -995,12 +536,12 @@
        aria-expanded so the cue can never disagree with what is open. */
     .stat-card-cue {
       position: absolute;
-      right: 10px;
-      bottom: 8px;
+      right: 12px;
+      bottom: 10px;
       font-size: 13px;
       line-height: 1;
-      color: var(--bn-accent-dark);
-      opacity: 0.85;
+      color: var(--bn-gray);
+      opacity: 1;
       pointer-events: none;
       transition: transform var(--bn-transition-fast), opacity var(--bn-transition-fast);
     }
@@ -1016,7 +557,7 @@
       background: var(--bn-white);
       border: 1px solid var(--bn-gray-lighter);
       border-radius: var(--bn-radius-lg);
-      box-shadow: var(--bn-shadow-sm);
+      box-shadow: var(--bn-shadow-xs);
       overflow: hidden;
       min-width: 0;
     }
@@ -1036,11 +577,9 @@
 
     .stat-drilldown-title {
       margin: 0;
-      font-size: var(--bn-text-sm);
+      font-size: var(--bn-text-base);
       font-weight: 700;
       color: var(--bn-dark);
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
       min-width: 0;
       overflow-wrap: anywhere;
     }
@@ -1111,7 +650,7 @@
       gap: var(--bn-space-3);
       margin-top: var(--bn-space-3);
       padding-top: var(--bn-space-3);
-      border-top: 2px solid var(--bn-gray-lighter);
+      border-top: 1px solid var(--bn-gray-light);
       font-weight: 700;
       min-width: 0;
     }
@@ -1148,15 +687,6 @@
       .sd-actions .btn { flex: 1 1 100%; }
     }
 
-    .stat-card.clickable {
-      position: relative;
-      padding-bottom: 24px;
-    }
-
-    .stat-card.clickable:hover .stat-card-cue {
-      opacity: 1;
-      transform: translateX(2px);
-    }
 
     /* ── Group Health at a Glance ──────────────────────────────────────────
        Three blocks: collections split by stream, the same split month by
@@ -1174,11 +704,9 @@
     }
 
     .health-section-title h3 {
-      font-size: var(--bn-text-sm);
+      font-size: var(--bn-text-base);
       font-weight: 700;
-      color: var(--bn-gray-700);
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
+      color: var(--bn-dark);
       margin: 0;
     }
 
@@ -1195,7 +723,7 @@
     }
 
     .health-stream {
-      background: var(--bn-gray-50);
+      background: var(--bn-white);
       border: 1px solid var(--bn-gray-lighter);
       border-radius: var(--bn-radius-lg);
       padding: var(--bn-space-4);
@@ -1449,10 +977,8 @@
     }
 
     .health-pill {
-      font-size: 10px;
-      font-weight: 700;
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
+      font-size: var(--bn-text-xs);
+      font-weight: 600;
       padding: 2px 8px;
       border-radius: 999px;
       white-space: nowrap;
@@ -1558,11 +1084,9 @@
 
     /* Secondary breakdown pies, shown below the monthly trend. */
     .trend-breakdown-heading {
-      font-size: var(--bn-text-sm);
+      font-size: var(--bn-text-base);
       font-weight: 700;
-      color: var(--bn-gray-700);
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
+      color: var(--bn-dark);
       margin: var(--bn-space-6) 0 var(--bn-space-3);
     }
 
@@ -1573,19 +1097,19 @@
     }
 
     .pie-chart-container {
-      background: var(--bn-gray-50);
+      background: var(--bn-white);
       border-radius: var(--bn-radius-lg);
-      padding: var(--bn-space-5);
+      padding: var(--bn-space-4);
       border: 1px solid var(--bn-gray-lighter);
       min-width: 0;
     }
 
     .pie-chart-title {
-      font-size: var(--bn-text-base);
+      font-size: var(--bn-text-sm);
       font-weight: 600;
-      color: var(--bn-dark);
-      text-align: center;
-      margin-bottom: var(--bn-space-4);
+      color: var(--bn-gray-700);
+      text-align: left;
+      margin-bottom: var(--bn-space-3);
     }
 
     .pie-chart-wrapper {
@@ -1654,37 +1178,37 @@
       flex-shrink: 0;
     }
 
-    /* Pending Approvals List */
+    /* Pending approvals: plain rows with a hairline between them. */
     .approval-list {
-      max-height: 320px;
+      max-height: 360px;
       overflow-y: auto;
     }
 
     .approval-item {
       display: flex;
       align-items: center;
-      gap: var(--bn-space-4);
-      padding: var(--bn-space-4);
-      border-radius: var(--bn-radius-lg);
+      gap: var(--bn-space-3);
+      padding: var(--bn-space-3) var(--bn-space-4);
+      border-bottom: 1px solid var(--bn-gray-lighter);
       transition: background var(--bn-transition-fast);
       cursor: pointer;
     }
 
     .approval-item:hover {
-      background: var(--bn-gray-100);
+      background: var(--bn-gray-50);
     }
 
     .approval-avatar {
-      width: 40px;
-      height: 40px;
+      width: 32px;
+      height: 32px;
       border-radius: var(--bn-radius-full);
-      background: var(--bn-gradient-primary);
+      background: var(--bn-gray-100);
       display: flex;
       align-items: center;
       justify-content: center;
       font-weight: 600;
       font-size: var(--bn-text-sm);
-      color: var(--bn-white);
+      color: var(--bn-gray-700);
       flex-shrink: 0;
     }
 
@@ -1697,12 +1221,12 @@
       font-size: var(--bn-text-sm);
       font-weight: 600;
       color: var(--bn-dark);
-      margin-bottom: var(--bn-space-1);
+      overflow-wrap: anywhere;
     }
 
     .approval-detail {
       font-size: var(--bn-text-xs);
-      color: var(--bn-gray);
+      color: var(--bn-gray-700);
     }
 
     .approval-amount {
@@ -1710,11 +1234,14 @@
       font-weight: 700;
       color: var(--bn-dark);
       text-align: right;
+      white-space: nowrap;
+      font-feature-settings: 'tnum' 1;
     }
 
     .approval-type {
       font-size: var(--bn-text-xs);
-      color: var(--bn-gray);
+      color: var(--bn-gray-700);
+      text-align: right;
     }
 
     .approval-actions {
@@ -1723,20 +1250,27 @@
     }
 
     .approval-btn {
-      width: 44px;
-      height: 44px;
+      width: 40px;
+      height: 40px;
       border-radius: var(--bn-radius-md);
-      border: none;
+      border: 1px solid transparent;
+      font-family: inherit;
+      font-size: var(--bn-text-base);
       cursor: pointer;
       display: flex;
       align-items: center;
       justify-content: center;
-      transition: all var(--bn-transition-fast);
+      transition: background var(--bn-transition-fast), color var(--bn-transition-fast);
+    }
+
+    .approval-btn:focus-visible {
+      outline: 2px solid var(--bn-accent);
+      outline-offset: 2px;
     }
 
     .approval-btn-approve {
       background: var(--bn-success-light);
-      color: var(--bn-success);
+      color: var(--bn-success-dark);
     }
 
     .approval-btn-approve:hover {
@@ -1746,7 +1280,7 @@
 
     .approval-btn-reject {
       background: var(--bn-danger-light);
-      color: var(--bn-danger);
+      color: var(--bn-danger-dark);
     }
 
     .approval-btn-reject:hover {
@@ -1754,182 +1288,124 @@
       color: var(--bn-white);
     }
 
-    /* Quick Actions Grid - Minimal cards */
+    /* "Showing 5 of 7" under the list. */
+    .approval-more {
+      margin: 0;
+      padding: var(--bn-space-3) var(--bn-space-4);
+      font-size: var(--bn-text-xs);
+      color: var(--bn-gray-700);
+    }
+
+    /* Quick actions: a plain row of outline buttons that wraps; no tiles. */
     .actions-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
-      gap: var(--bn-space-3);
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--bn-space-2);
     }
 
     .action-card {
-      display: flex;
+      display: inline-flex;
       align-items: center;
       justify-content: center;
-      padding: var(--bn-space-4);
-      background: var(--bn-gray-100);
-      border-radius: var(--bn-radius-lg);
-      border: none;
+      min-height: 40px;
+      padding: var(--bn-space-2) var(--bn-space-4);
+      background: var(--bn-white);
+      border: 1px solid var(--bn-gray-light);
+      border-radius: var(--bn-radius-md);
       text-decoration: none;
-      transition: all var(--bn-transition-base);
+      transition: background var(--bn-transition-fast), border-color var(--bn-transition-fast);
     }
 
     .action-card:hover {
-      background: var(--bn-accent);
-      transform: translateY(-2px);
+      background: var(--bn-gray-50);
+      border-color: var(--bn-gray);
     }
 
-    .action-card:hover .action-label {
-      color: var(--bn-dark);
+    .action-card:focus-visible {
+      outline: 2px solid var(--bn-accent);
+      outline-offset: 2px;
     }
 
     .action-label {
       font-size: var(--bn-text-sm);
       font-weight: 600;
       color: var(--bn-dark);
-      text-align: center;
-      transition: color var(--bn-transition-fast);
+      white-space: nowrap;
     }
 
-    /* Groups Section */
-    .groups-section {
-      margin-top: var(--bn-space-8);
-    }
+    @media (max-width: 768px) {
+      .action-card {
+        min-height: 44px;
+        flex: 1 1 calc(50% - var(--bn-space-2));
+      }
 
-    .section-header {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      margin-bottom: var(--bn-space-5);
-    }
-
-    .section-title {
-      font-size: var(--bn-text-xl);
-      font-weight: 700;
-      color: var(--bn-dark);
-    }
-
-    .groups-grid {
-      display: grid;
-      grid-template-columns: repeat(3, 1fr);
-      gap: var(--bn-space-5);
-    }
-
-    .group-card {
-      background: var(--bn-white);
-      border-radius: var(--bn-radius-xl);
-      padding: var(--bn-space-6);
-      border: 1px solid var(--bn-gray-lighter);
-      text-decoration: none;
-      transition: all var(--bn-transition-base);
-      position: relative;
-    }
-
-    .group-card:hover:not(.selected) {
-      border-color: var(--bn-accent);
-      box-shadow: var(--bn-shadow-lg);
-      transform: translateY(-4px);
-    }
-
-    .group-card.selected {
-      background: var(--bn-gray-100);
-      opacity: 0.7;
-      cursor: default;
-      border-color: var(--bn-gray-300);
-    }
-
-    .group-card.selected:hover {
-      transform: none;
-      box-shadow: none;
-    }
-
-    .group-card-active-badge {
-      position: absolute;
-      top: var(--bn-space-3);
-      right: var(--bn-space-3);
-      background: var(--bn-accent);
-      color: var(--bn-dark);
-      font-size: var(--bn-text-xs);
-      font-weight: 600;
-      padding: var(--bn-space-1) var(--bn-space-3);
-      border-radius: var(--bn-radius-full);
-    }
-
-    .group-name {
-      font-size: var(--bn-text-lg);
-      font-weight: 700;
-      color: var(--bn-dark);
-      margin-bottom: var(--bn-space-2);
-    }
-
-    .group-stats {
-      display: flex;
-      gap: var(--bn-space-6);
-      margin-top: var(--bn-space-4);
-      padding-top: var(--bn-space-4);
-      border-top: 1px solid var(--bn-gray-lighter);
-    }
-
-    .group-stat-item {
-      flex: 1;
-    }
-
-    .group-stat-value {
-      font-size: var(--bn-text-lg);
-      font-weight: 700;
-      color: var(--bn-dark);
-    }
-
-    .group-stat-label {
-      font-size: var(--bn-text-xs);
-      color: var(--bn-gray);
+      .action-label {
+        white-space: normal;
+        text-align: center;
+      }
     }
 
     /* Empty state styling (.empty-state / .empty-state-icon / .empty-state-text)
        is inherited from design-system.css for consistency with other pages. */
 
-    /* Due Payments Cards */
+    /* Members who owe: one plain row per member, name and breakdown left, amount right.
+       No coloured stripe; red on the amount is the only colour (owed = red). */
+    .due-list {
+      display: block;
+    }
+
     .due-payment-card {
-      background: var(--bn-white);
-      border: 1px solid var(--bn-gray-lighter);
-      border-radius: var(--bn-radius-lg);
-      padding: var(--bn-space-4);
-      transition: all var(--bn-transition-fast);
-      border-left: 3px solid var(--bn-warning);
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      grid-template-areas:
+        "top amount"
+        "meta amount";
+      column-gap: var(--bn-space-3);
+      row-gap: 2px;
+      align-items: center;
       width: 100%;
-      display: flex;
-      flex-direction: column;
-      gap: var(--bn-space-3);
+      padding: var(--bn-space-3) var(--bn-space-4);
+      background: var(--bn-white);
+      border: 0;
+      border-bottom: 1px solid var(--bn-gray-lighter);
+      border-radius: 0;
+      font-family: inherit;
+      text-align: left;
       position: relative;
     }
 
+    .due-payment-card:last-child {
+      border-bottom: 0;
+    }
+
     .due-payment-card:hover {
-      border-color: var(--bn-warning);
-      box-shadow: var(--bn-shadow-sm);
-      transform: translateY(-2px);
+      background: var(--bn-gray-50);
     }
 
     .due-payment-card:focus-visible {
       outline: 2px solid var(--bn-accent);
-      outline-offset: 2px;
+      outline-offset: -2px;
     }
 
     .due-payment-top {
+      grid-area: top;
       display: flex;
       align-items: center;
       gap: var(--bn-space-3);
+      min-width: 0;
     }
 
     .due-payment-avatar {
-      width: 36px;
-      height: 36px;
+      width: 32px;
+      height: 32px;
       border-radius: var(--bn-radius-full);
-      background: var(--bn-gradient-primary);
+      background: var(--bn-gray-100);
       display: flex;
       align-items: center;
       justify-content: center;
-      font-weight: 700;
+      font-weight: 600;
       font-size: var(--bn-text-sm);
-      color: var(--bn-white);
+      color: var(--bn-gray-700);
       flex-shrink: 0;
     }
 
@@ -1939,30 +1415,57 @@
       color: var(--bn-dark);
       flex: 1;
       min-width: 0;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-    }
-
-    .due-payment-amount {
-      font-size: var(--bn-text-sm);
-      font-weight: 700;
-      color: var(--bn-warning-dark);
-      white-space: nowrap;
-      font-feature-settings: 'tnum' 1;
-      line-height: 1.3;
-      letter-spacing: -0.01em;
-      max-width: 100%;
       overflow-wrap: anywhere;
     }
 
-    .due-payment-meta {
-      font-size: var(--bn-text-xs);
-      color: var(--bn-gray);
-      line-height: 1.5;
-      overflow: hidden;
-      text-overflow: ellipsis;
+    .due-payment-amount {
+      grid-area: amount;
+      font-size: var(--bn-text-sm);
+      font-weight: 700;
+      color: var(--bn-danger-dark);
       white-space: nowrap;
+      font-feature-settings: 'tnum' 1;
+      line-height: 1.3;
+      text-align: right;
+    }
+
+    .due-payment-meta {
+      grid-area: meta;
+      padding-left: 44px;
+      font-size: var(--bn-text-xs);
+      color: var(--bn-gray-700);
+      line-height: 1.5;
+      overflow-wrap: anywhere;
+    }
+
+    @media (max-width: 480px) {
+      /* Amount drops to the meta line so a long name keeps the full row width. */
+      .due-payment-card {
+        grid-template-areas:
+          "top top"
+          "meta amount";
+      }
+
+      .due-payment-meta {
+        padding-left: 44px;
+      }
+    }
+
+    /* The "and N more" row: a link to the full list, not a card. */
+    .due-payment-more {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      cursor: pointer;
+      font-size: var(--bn-text-sm);
+      font-weight: 600;
+      color: var(--bn-primary);
+    }
+
+    .due-payment-more::after {
+      content: "\203A";
+      font-size: var(--bn-text-lg);
+      color: var(--bn-gray);
     }
 
     /* ============================================
@@ -1980,185 +1483,26 @@
     }
 
     /* ============================================
-       RESPONSIVE
+       RESPONSIVE (sidebar, top bar and drawer rules are owned by admin-layout.css)
        ============================================ */
-    @media (max-width: 1280px) {
+    @media (min-width: 1500px) {
       .stats-grid {
-        grid-template-columns: repeat(2, 1fr);
+        grid-template-columns: repeat(4, minmax(0, 1fr));
       }
 
+      .stat-value {
+        font-size: 1.5rem;
+      }
+    }
+
+    @media (max-width: 1280px) {
       .content-grid {
         grid-template-columns: minmax(0, 1fr);
       }
 
-      .groups-grid {
-        grid-template-columns: repeat(2, 1fr);
-      }
-    }
-
-    @media (max-width: 1024px) {
-      .sidebar {
-        transform: translateX(-100%);
-      }
-
-      .sidebar.open {
-        transform: translateX(0);
-      }
-
-      .main-content {
-        margin-left: 0;
-      }
-
-      .mobile-menu-btn {
-        display: block;
-        flex-shrink: 0;
-      }
-
-      .topbar-search {
-        display: none;
-      }
-      
-      .topbar-left {
-        gap: var(--bn-space-2);
-        flex: 1;
-        min-width: 0;
-      }
-      
-      .topbar-title-wrapper {
-        min-width: 0;
-        flex: 1;
-        overflow: hidden;
-      }
-      
-      .topbar-title {
-        font-size: var(--bn-text-sm);
-        line-height: 1.3;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-        width: 100%;
-      }
-      
-      .topbar-title span:first-child {
-        display: block;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-        max-width: 100%;
-      }
-      
-      .topbar-title span:last-child {
-        font-size: 10px;
-        display: block;
-        margin-top: 1px;
-      }
-      
-      #currentDate {
-        font-size: 10px !important;
-        margin-top: 1px !important;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-      }
-
-      .actions-grid {
-        grid-template-columns: repeat(2, 1fr);
-      }
     }
 
     @media (max-width: 768px) {
-      .dashboard-content {
-        padding: var(--bn-space-4);
-      }
-
-      .topbar {
-        padding: 0 var(--bn-space-4);
-      }
-      
-      .topbar-left {
-        gap: var(--bn-space-2);
-        flex: 1;
-        min-width: 0;
-      }
-      
-      .topbar-title-wrapper {
-        min-width: 0;
-        flex: 1;
-        overflow: hidden;
-      }
-      
-      .topbar-title {
-        font-size: var(--bn-text-sm);
-        line-height: 1.3;
-      }
-      
-      .topbar-title span:first-child {
-        display: block;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-        max-width: 100%;
-      }
-      
-      .topbar-title span:last-child {
-        font-size: 10px;
-        display: block;
-        margin-top: 1px;
-      }
-      
-      #currentDate {
-        font-size: 10px !important;
-        margin-top: 1px !important;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
-      }
-      
-      /* Hide select group button and currency selector on mobile */
-      #selectGroupBtn {
-        display: none !important;
-      }
-      
-      #currencySelector {
-        display: none !important;
-      }
-
-      .stats-grid {
-        display: grid;
-        grid-template-columns: repeat(2, 1fr);
-        gap: var(--bn-space-3);
-        /* Two-column grid never needs horizontal scroll, so drop the
-           desktop overflow-x:auto here — it was implicitly clipping the
-           popover on the Y axis per the CSS overflow-x/overflow-y pairing
-           rule (visible auto-converts to auto when paired with a non-visible
-           axis), cutting the popover off below each card. */
-        overflow: visible;
-      }
-
-      .stat-card {
-        min-width: auto;
-        padding: var(--bn-space-3) var(--bn-space-4);
-      }
-
-      .stat-card-popover {
-        /* Constrain to the viewport instead of the card's own (often
-           narrower, in a 2-col grid) width so long lines don't force a
-           horizontal scrollbar. */
-        max-width: calc(100vw - var(--bn-space-8));
-      }
-
-      .stat-value {
-        font-size: var(--bn-text-lg);
-      }
-
-      .groups-grid {
-        grid-template-columns: 1fr;
-      }
-
-      .actions-grid {
-        grid-template-columns: repeat(2, 1fr);
-      }
-
       .content-grid {
         gap: var(--bn-space-4);
       }
@@ -2166,39 +1510,56 @@
       .content-card-body {
         padding: var(--bn-space-4);
       }
-    }
 
-    /* Mobile nav styles are now in unified-mobile-nav.css */
-    
-    @media (max-width: 1024px) {
-      .dashboard-content {
-        padding-bottom: calc(var(--bn-space-8) + 80px);
+      .content-card-body-flush {
+        padding: 0;
+      }
+
+      .content-card-header {
+        padding: var(--bn-space-3) var(--bn-space-4);
+      }
+
+      .dashboard-month-filter select {
+        min-height: 44px;
       }
     }
 
-    /* Sidebar Overlay */
-    .sidebar-overlay {
-      display: none;
-      position: fixed;
-      inset: 0;
-      background: rgba(10, 22, 40, 0.5);
-      z-index: calc(var(--z-fixed) - 1);
-    }
-
-    @media (max-width: 1024px) {
-      .sidebar-overlay.open {
-        display: block;
+    /* Phone: the four figures become four rows (label and detail left, figure right) so a
+       long amount never has to share a half-width cell. */
+    @media (max-width: 560px) {
+      .stats-grid {
+        grid-template-columns: minmax(0, 1fr);
       }
+
+      .stat-card {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        grid-template-areas:
+          "label value"
+          "detail value";
+        column-gap: var(--bn-space-3);
+        align-items: center;
+        padding: var(--bn-space-3) var(--bn-space-4);
+        padding-right: var(--bn-space-8);
+      }
+
+      .stat-card .stat-label { grid-area: label; }
+      .stat-card .stat-card-detail { grid-area: detail; margin-top: 0; }
+      .stat-card .stat-value { grid-area: value; text-align: right; font-size: 1.25rem; }
+      .stat-card .stat-card-cue { top: 50%; bottom: auto; right: var(--bn-space-3); transform: translateY(-50%); }
+      .stat-card[aria-expanded="true"] .stat-card-cue { transform: translateY(-50%) rotate(180deg); }
+      .stat-card.clickable:hover .stat-card-cue { transform: translateY(-50%); }
+      .stat-card[aria-expanded="true"].clickable:hover .stat-card-cue { transform: translateY(-50%) rotate(180deg); }
     }
 
     /* ============================================
-       STAT MODAL
+       STAT MODAL (also the Record payment dialog)
+       Solid overlay, one 12px-radius dialog, no blur or scale-in.
        ============================================ */
     .stat-modal-overlay {
       position: fixed;
       inset: 0;
-      background: rgba(10, 22, 40, 0.6);
-      backdrop-filter: blur(4px);
+      background: rgba(10, 22, 40, 0.55);
       z-index: 10000;
       display: flex;
       align-items: center;
@@ -2206,7 +1567,7 @@
       padding: var(--bn-space-4);
       opacity: 0;
       visibility: hidden;
-      transition: opacity 0.3s ease, visibility 0.3s ease;
+      transition: opacity 0.2s ease, visibility 0.2s ease;
     }
 
     .stat-modal-overlay.open {
@@ -2216,43 +1577,44 @@
 
     .stat-modal {
       background: var(--bn-white);
-      border-radius: var(--bn-radius-2xl);
-      box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
+      border-radius: var(--bn-radius-lg);
+      box-shadow: var(--bn-shadow-lg);
       max-width: 900px;
       width: 100%;
       max-height: 90vh;
       overflow: hidden;
       display: flex;
       flex-direction: column;
-      transform: scale(0.95) translateY(20px);
-      transition: transform 0.3s var(--bn-ease-out);
-    }
-
-    .stat-modal-overlay.open .stat-modal {
-      transform: scale(1) translateY(0);
     }
 
     .stat-modal-header {
-      padding: var(--bn-space-6) var(--bn-space-8);
+      padding: var(--bn-space-4) var(--bn-space-6);
       border-bottom: 1px solid var(--bn-gray-lighter);
       display: flex;
       align-items: center;
       justify-content: space-between;
-      background: var(--bn-gray-50);
+      background: var(--bn-white);
     }
 
     .stat-modal-title {
-      font-size: var(--bn-text-xl);
+      font-size: var(--bn-text-lg);
       font-weight: 700;
       color: var(--bn-dark);
       display: flex;
       align-items: center;
       gap: var(--bn-space-3);
+      margin: 0;
+    }
+
+    /* The title used to carry an emoji; the spans stay (scripts write to them) but show nothing. */
+    #statModalIcon {
+      display: none;
     }
 
     .stat-modal-close {
       width: 44px;
       height: 44px;
+      margin-right: -10px;
       border-radius: var(--bn-radius-md);
       background: transparent;
       border: none;
@@ -2261,52 +1623,55 @@
       display: flex;
       align-items: center;
       justify-content: center;
-      transition: all var(--bn-transition-fast);
+      transition: background var(--bn-transition-fast), color var(--bn-transition-fast);
     }
 
     .stat-modal-close:hover {
-      background: var(--bn-gray-200);
+      background: var(--bn-gray-100);
       color: var(--bn-dark);
+    }
+
+    .stat-modal-close:focus-visible {
+      outline: 2px solid var(--bn-accent);
+      outline-offset: 2px;
     }
 
     .stat-modal-body {
       flex: 1;
       overflow-y: auto;
-      padding: var(--bn-space-6) var(--bn-space-8);
+      padding: var(--bn-space-4) var(--bn-space-6) var(--bn-space-6);
     }
 
     .stat-modal-list {
       display: flex;
       flex-direction: column;
-      gap: var(--bn-space-3);
+      gap: var(--bn-space-2);
     }
 
     .stat-modal-item {
       display: flex;
       align-items: center;
-      gap: var(--bn-space-4);
-      padding: var(--bn-space-4) var(--bn-space-5);
+      gap: var(--bn-space-3);
+      padding: var(--bn-space-3) var(--bn-space-4);
       background: var(--bn-white);
       border: 1px solid var(--bn-gray-lighter);
-      border-radius: var(--bn-radius-lg);
-      transition: all var(--bn-transition-fast);
+      border-radius: var(--bn-radius-md);
     }
 
     .stat-modal-item:hover {
-      border-color: var(--bn-accent);
-      box-shadow: var(--bn-shadow-sm);
+      border-color: var(--bn-gray-light);
     }
 
     .stat-modal-item-avatar {
-      width: 48px;
-      height: 48px;
+      width: 36px;
+      height: 36px;
       border-radius: var(--bn-radius-full);
-      background: var(--bn-gradient-primary);
+      background: var(--bn-primary);
       display: flex;
       align-items: center;
       justify-content: center;
       font-weight: 600;
-      font-size: var(--bn-text-base);
+      font-size: var(--bn-text-sm);
       color: var(--bn-white);
       flex-shrink: 0;
     }
@@ -2320,20 +1685,21 @@
       font-size: var(--bn-text-base);
       font-weight: 600;
       color: var(--bn-dark);
-      margin-bottom: var(--bn-space-1);
+      margin-bottom: 2px;
     }
 
     .stat-modal-item-detail {
       font-size: var(--bn-text-sm);
-      color: var(--bn-gray);
+      color: var(--bn-gray-700);
     }
 
     .stat-modal-item-amount {
-      font-size: var(--bn-text-lg);
+      font-size: var(--bn-text-base);
       font-weight: 700;
       color: var(--bn-dark);
       text-align: right;
-      margin-right: var(--bn-space-4);
+      margin-right: var(--bn-space-3);
+      font-feature-settings: 'tnum' 1;
     }
 
     .stat-modal-item-actions {
@@ -2344,15 +1710,21 @@
 
     .stat-modal-action-btn {
       padding: var(--bn-space-2) var(--bn-space-4);
+      min-height: 40px;
       border-radius: var(--bn-radius-md);
-      border: none;
+      border: 1px solid transparent;
       font-size: var(--bn-text-sm);
       font-weight: 600;
       cursor: pointer;
-      transition: all var(--bn-transition-fast);
+      transition: background var(--bn-transition-fast), border-color var(--bn-transition-fast);
       display: flex;
       align-items: center;
       gap: var(--bn-space-2);
+    }
+
+    .stat-modal-action-btn:focus-visible {
+      outline: 2px solid var(--bn-accent);
+      outline-offset: 2px;
     }
 
     .stat-modal-action-btn-primary {
@@ -2365,44 +1737,51 @@
     }
 
     .stat-modal-action-btn-secondary {
-      background: var(--bn-gray-100);
+      background: var(--bn-white);
+      border-color: var(--bn-gray-light);
       color: var(--bn-dark);
     }
 
     .stat-modal-action-btn-secondary:hover {
-      background: var(--bn-gray-200);
+      background: var(--bn-gray-50);
     }
 
     .stat-modal-empty {
       text-align: center;
-      padding: var(--bn-space-12) var(--bn-space-6);
+      padding: var(--bn-space-8) var(--bn-space-6);
     }
 
+    /* Plain icon, not an emoji: the glyph the markup carries is hidden and a flat
+       outline circle is drawn instead (same rule as .empty-state-icon in design-system.css). */
     .stat-modal-empty-icon {
-      font-size: 64px;
-      margin-bottom: var(--bn-space-4);
-      opacity: 0.4;
+      font-size: 0;
+      width: 40px;
+      height: 40px;
+      margin: 0 auto var(--bn-space-3);
+      background: var(--bn-gray-400);
+      -webkit-mask: var(--bn-empty-icon) center / contain no-repeat;
+      mask: var(--bn-empty-icon) center / contain no-repeat;
     }
 
     .stat-modal-empty-text {
-      font-size: var(--bn-text-base);
-      color: var(--bn-gray);
+      font-size: var(--bn-text-sm);
+      color: var(--bn-gray-700);
     }
 
     @media (max-width: 768px) {
       .stat-modal {
         max-width: 100%;
         max-height: 95vh;
-        border-radius: var(--bn-radius-xl) var(--bn-radius-xl) 0 0;
+        border-radius: var(--bn-radius-lg) var(--bn-radius-lg) 0 0;
         margin-top: auto;
       }
 
       .stat-modal-header {
-        padding: var(--bn-space-4) var(--bn-space-5);
+        padding: var(--bn-space-3) var(--bn-space-4);
       }
 
       .stat-modal-body {
-        padding: var(--bn-space-4) var(--bn-space-5);
+        padding: var(--bn-space-3) var(--bn-space-4) var(--bn-space-4);
       }
 
       .stat-modal-item {
@@ -2412,7 +1791,7 @@
       .stat-modal-item-amount {
         width: 100%;
         text-align: left;
-        margin: var(--bn-space-2) 0;
+        margin: var(--bn-space-1) 0;
       }
 
       .stat-modal-item-actions {
@@ -2421,28 +1800,13 @@
       }
     }
 
-    /* Grid tracks moved out of inline styles so breakpoints below can
-       override them (an inline grid-template-columns beats a media query). */
-    #duePaymentsCards {
-      grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
-    }
-
+    /* Grid tracks live here, not inline, so breakpoints can override them. */
     #chartContainer {
       grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
     }
 
     @media (max-width: 768px) {
-      #duePaymentsCards {
-        grid-template-columns: repeat(2, 1fr);
-      }
-
       #chartContainer {
-        grid-template-columns: 1fr;
-      }
-    }
-
-    @media (max-width: 480px) {
-      #duePaymentsCards {
         grid-template-columns: 1fr;
       }
     }
@@ -2491,7 +1855,7 @@
       </div>
 
       <!-- Stats Grid - Compact single row -->
-      <div class="stats-grid" style="margin-bottom: var(--bn-space-6);">
+      <div class="stats-grid">
         <div class="stat-card-wrap">
           <button class="stat-card clickable" onclick="navigateToStatPage('collections')" aria-describedby="totalCollectionsPopover">
             <div class="stat-value" id="totalCollections">MWK 0</div>
@@ -2503,7 +1867,7 @@
         <div class="stat-card-wrap">
           <button class="stat-card clickable" onclick="navigateToStatPage('loans')" aria-describedby="activeLoansPopover">
             <div class="stat-value" id="activeLoans">0</div>
-            <div class="stat-label">Active Loans</div>
+            <div class="stat-label">Active loans</div>
           </button>
           <button type="button" class="stat-card-info-toggle" aria-expanded="false" aria-controls="activeLoansPopover" aria-label="Active loans breakdown">i</button>
           <div class="stat-card-popover" id="activeLoansPopover" role="status"></div>
@@ -2519,7 +1883,7 @@
         <div class="stat-card-wrap">
           <button class="stat-card clickable" onclick="navigateToStatPage('arrears')" aria-describedby="totalArrearsPopover">
             <div class="stat-value" id="totalArrears">MWK 0</div>
-            <div class="stat-label">Contributions Owed</div>
+            <div class="stat-label">Contributions overdue</div>
           </button>
           <button type="button" class="stat-card-info-toggle" aria-expanded="false" aria-controls="totalArrearsPopover" aria-label="Arrears breakdown">i</button>
           <div class="stat-card-popover" id="totalArrearsPopover" role="status"></div>
@@ -2541,14 +1905,9 @@
       </section>
 
       <!-- Quick Actions -->
-      <div class="content-card" style="margin-bottom: var(--bn-space-6);">
+      <div class="content-card">
         <div class="content-card-header">
-          <h2 class="content-card-title">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
-            </svg>
-            Quick Actions
-          </h2>
+          <h2 class="content-card-title">Quick actions</h2>
         </div>
         <div class="content-card-body">
           <div class="actions-grid">
@@ -2581,21 +1940,15 @@
       </div>
 
       <!-- Due Payments This Month -->
-      <div class="content-card" style="margin-bottom: var(--bn-space-6);">
+      <div class="content-card" id="duePaymentsCard">
         <div class="content-card-header">
-          <h2 class="content-card-title">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <circle cx="12" cy="12" r="10"/>
-              <polyline points="12 6 12 12 16 14"/>
-            </svg>
-            Due Payments This Month
-          </h2>
-          <a href="manage_payments.html" class="btn btn-ghost btn-sm">View All</a>
+          <h2 class="content-card-title" data-info-label>Members who owe</h2>
+          <a href="manage_payments.html" class="btn btn-ghost btn-sm">View all</a>
         </div>
-        <div class="content-card-body">
-          <div id="duePaymentsCards" style="display: grid; gap: var(--bn-space-3);">
-            <div class="empty-state" style="padding: var(--bn-space-4);">
-              <div class="empty-state-icon">📅</div>
+        <div class="content-card-body content-card-body-flush">
+          <div id="duePaymentsCards" class="due-list">
+            <div class="empty-state">
+              <div class="empty-state-icon" aria-hidden="true"></div>
               <p class="empty-state-text">Loading due payments...</p>
             </div>
           </div>
@@ -2608,14 +1961,14 @@
            payments.accountingSummary) rendered by renderGroupHealth(); the
            browser computes none of it, including the collection-rate bar, which
            uses the server's own percentCollected. -->
-      <div class="content-card" style="margin-bottom: var(--bn-space-8);">
+      <div class="content-card" id="groupHealthCard">
         <div class="content-card-header">
-          <h2 class="content-card-title">Group Health at a Glance</h2>
+          <h2 class="content-card-title" data-info-label>Group health</h2>
           <span class="badge" id="groupHealthBadge" style="display: none;"></span>
         </div>
         <div class="content-card-body" id="groupHealth">
           <div class="empty-state">
-            <div class="empty-state-icon">⏳</div>
+            <div class="empty-state-icon" aria-hidden="true"></div>
             <p class="empty-state-text">Loading group health…</p>
           </div>
         </div>
@@ -2624,16 +1977,9 @@
       <!-- Content Grid -->
       <div class="content-grid">
         <!-- Chart Card -->
-        <div class="content-card">
+        <div class="content-card" id="collectionTrendsCard">
           <div class="content-card-header">
-            <h2 class="content-card-title">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <line x1="18" y1="20" x2="18" y2="10"/>
-                <line x1="12" y1="20" x2="12" y2="4"/>
-                <line x1="6" y1="20" x2="6" y2="14"/>
-              </svg>
-              Collection Trends
-            </h2>
+            <h2 class="content-card-title" data-info-label>Collection trends</h2>
             <select class="form-select content-card-header-select" id="collectionTrendsRangeSelect">
               <option value="6">Last 6 months</option>
               <option value="12">Last year</option>
@@ -2641,28 +1987,22 @@
             </select>
           </div>
           <div class="content-card-body">
-            <div class="charts-grid" id="chartContainer" style="display: grid; gap: var(--bn-space-6); padding: var(--bn-space-4) 0;">
+            <div class="charts-grid" id="chartContainer">
               <!-- Pie charts will be inserted here -->
             </div>
           </div>
         </div>
 
         <!-- Pending Approvals Card -->
-        <div class="content-card">
+        <div class="content-card" id="pendingApprovalsCard">
           <div class="content-card-header">
-            <h2 class="content-card-title">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <circle cx="12" cy="12" r="10"/>
-                <polyline points="12 6 12 12 16 14"/>
-              </svg>
-              Pending Approvals
-            </h2>
-            <a href="approve_registrations.html" class="btn btn-ghost btn-sm">View All</a>
+            <h2 class="content-card-title" data-info-label>Pending approvals</h2>
+            <a href="approve_registrations.html" class="btn btn-ghost btn-sm">View all</a>
           </div>
-          <div class="content-card-body">
+          <div class="content-card-body content-card-body-flush">
             <div class="approval-list" id="pendingApprovalsList">
               <div class="empty-state">
-                <div class="empty-state-icon">✅</div>
+                <div class="empty-state-icon" aria-hidden="true"></div>
                 <p class="empty-state-text">No pending approvals</p>
               </div>
             </div>
@@ -2695,7 +2035,7 @@
       </div>
       <div class="stat-modal-body" id="statModalBody">
         <div class="stat-modal-empty">
-          <div class="stat-modal-empty-icon">⏳</div>
+          <div class="stat-modal-empty-icon" aria-hidden="true"></div>
           <p class="stat-modal-empty-text">Loading...</p>
         </div>
       </div>
@@ -2712,7 +2052,6 @@
     <div class="stat-modal" onclick="event.stopPropagation()" role="dialog" aria-modal="true" aria-labelledby="recordPaymentTitleText">
       <div class="stat-modal-header">
         <h2 class="stat-modal-title">
-          <span>💵</span>
           <span id="recordPaymentTitleText">Record Payment</span>
         </h2>
         <button class="stat-modal-close" onclick="closeRecordPaymentModal()" aria-label="Close record payment">
@@ -2724,7 +2063,7 @@
       </div>
       <div class="stat-modal-body" id="recordPaymentBody">
         <div class="stat-modal-empty">
-          <div class="stat-modal-empty-icon">⏳</div>
+          <div class="stat-modal-empty-icon" aria-hidden="true"></div>
           <p class="stat-modal-empty-text">Loading…</p>
         </div>
       </div>
@@ -2745,13 +2084,13 @@
           </div>
           <span class="group-selection-logo-text">Bank Nkhonde</span>
         </div>
-        <h1 class="group-selection-title">Select a Group</h1>
+        <h1 class="group-selection-title">Select a group</h1>
         <p class="group-selection-subtitle">Choose a group to manage and view its dashboard</p>
       </div>
       
       <div class="group-selection-list" id="groupSelectionList">
         <div class="empty-state">
-          <div class="empty-state-icon">📁</div>
+          <div class="empty-state-icon" aria-hidden="true"></div>
           <p class="empty-state-text">Loading your groups...</p>
         </div>
       </div>
@@ -2762,7 +2101,7 @@
             <line x1="12" y1="5" x2="12" y2="19"/>
             <line x1="5" y1="12" x2="19" y2="12"/>
           </svg>
-          Create New Group
+          Create new group
         </a>
       </div>
     </div>
@@ -2773,7 +2112,7 @@
     .group-selection-overlay {
       position: fixed;
       inset: 0;
-      background: linear-gradient(135deg, var(--bn-dark) 0%, #1a2d4d 50%, var(--bn-primary) 100%);
+      background: var(--bn-dark);
       z-index: 9999;
       display: flex;
       align-items: center;
@@ -2790,15 +2129,14 @@
     
     .group-selection-container {
       background: var(--bn-white);
-      border-radius: var(--bn-radius-2xl);
-      box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
+      border-radius: var(--bn-radius-lg);
+      box-shadow: var(--bn-shadow-lg);
       max-width: 560px;
       width: 100%;
       max-height: 90vh;
       overflow: hidden;
       display: flex;
       flex-direction: column;
-      animation: slideInUp 0.4s var(--bn-ease-out);
     }
     
     @keyframes slideInUp {
@@ -2830,7 +2168,7 @@
     .group-selection-logo-icon {
       width: 48px;
       height: 48px;
-      background: var(--bn-gradient-accent);
+      background: var(--bn-accent);
       border-radius: var(--bn-radius-lg);
       display: flex;
       align-items: center;
@@ -2874,17 +2212,16 @@
       gap: var(--bn-space-4);
       padding: var(--bn-space-5);
       background: var(--bn-white);
-      border: 2px solid var(--bn-gray-lighter);
-      border-radius: var(--bn-radius-xl);
+      border: 1px solid var(--bn-gray-lighter);
+      border-radius: var(--bn-radius-lg);
       margin-bottom: var(--bn-space-3);
       cursor: pointer;
       transition: all var(--bn-transition-fast);
     }
     
     .group-selection-card:hover {
-      border-color: var(--bn-accent);
-      box-shadow: var(--bn-shadow-md);
-      transform: translateY(-2px);
+      border-color: var(--bn-gray);
+      background: var(--bn-gray-50);
     }
     
     .group-selection-card:last-child {
@@ -2895,7 +2232,7 @@
       width: 56px;
       height: 56px;
       border-radius: var(--bn-radius-lg);
-      background: var(--bn-gradient-primary);
+      background: var(--bn-primary);
       display: flex;
       align-items: center;
       justify-content: center;

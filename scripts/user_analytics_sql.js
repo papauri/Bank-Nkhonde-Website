@@ -89,8 +89,23 @@ const groupStatsSectionEl = () => document.getElementById("groupStatsSection");
 const statementYearFilterEl = () => document.getElementById("statementYearFilter");
 const statementExportBtnEl = () => document.getElementById("statementExportBtn");
 
+// "?" helpers for the figures that have no breakdown panel of their own.
+const FIGURE_HELP = [
+  ["heroBorrowed", "Borrowed", "The principal of every loan you have been given in this group, including loans you have already repaid. All time."],
+  ["heroOutstanding", "Loan balance", "What you still have to repay on your loans in this group, as worked out by the server. Today's position."],
+  ["heroActiveLoans", "Loans taken", "How many loans you have been given in this group (approved, paid out, repaid or defaulted). Repaid loans are still counted. All time."],
+  ["heroGroups", "Groups", "How many groups you belong to."],
+];
+function attachFigureHelp() {
+  FIGURE_HELP.forEach(([id, title, description]) => {
+    const card = document.getElementById(id);
+    if (card) attachCardInfo(card, { label: `About ${title}`, content: infoContent({ title, description }) });
+  });
+}
+
 export async function init() {
   setupEventListeners();
+  attachFigureHelp();
 
   try {
     currentUser = await requireSession(); // redirects to login on 401
@@ -123,12 +138,12 @@ function setupEventListeners() {
       if (container) {
         container.textContent = "";
         container.parentElement?.querySelector("#chartMonthsToggle")?.remove();
-        container.appendChild(emptyState("📊", "Select a group to view contribution trends"));
+        container.appendChild(emptyState("", "Select a group to view contribution trends"));
       }
       const activity = document.getElementById("recentActivity");
       if (activity) {
         activity.textContent = "";
-        activity.appendChild(emptyState("📊", "Select a group to view recent activity"));
+        activity.appendChild(emptyState("", "Select a group to view recent activity"));
       }
       clearStatementSections();
       const acctBody = document.getElementById("accountingDownloadBody");
@@ -466,7 +481,6 @@ function renderContributionTrendChart() {
   const months = obligations?.monthlyContributions?.months || [];
   if (months.length === 0) {
     container.appendChild(uiEmptyState({
-      icon: "📊",
       title: "No contributions recorded yet",
       description: "Once you start making monthly contributions, your trend will build up here.",
       actions: [{label: "Go to dashboard", href: "user_dashboard.html", variant: "accent"}],
@@ -588,7 +602,7 @@ function renderPaymentBreakdown(ob) {
     const row = document.createElement("div");
     row.style.cssText = "display:flex; justify-content:space-between; align-items:baseline; gap:var(--bn-space-3); padding:var(--bn-space-2) 0; border-bottom:1px solid var(--bn-gray-lighter);";
     const label = document.createElement("span");
-    label.style.cssText = "font-size:var(--bn-text-sm); color:var(--bn-gray-600);";
+    label.style.cssText = "font-size:var(--bn-text-sm); color:var(--bn-gray);";
     label.textContent = r.label;
     const value = document.createElement("span");
     value.style.cssText = "font-weight:700; white-space:nowrap; color:" + r.accent + ";";
@@ -662,13 +676,12 @@ function renderRepaymentHistory() {
   container.textContent = "";
 
   if (!currentGroupId) {
-    container.appendChild(emptyState("📊", "Select a group to view recent activity"));
+    container.appendChild(emptyState("", "Select a group to view recent activity"));
     return;
   }
 
   if (myRepayments.length === 0) {
     container.appendChild(uiEmptyState({
-      icon: "🗓️",
       title: "No activity yet",
       description: "Your payments and loan repayments will appear here as you make them.",
     }));
@@ -745,17 +758,17 @@ function clearStatementSections() {
   const contributions = document.getElementById("statementContributions");
   if (contributions) {
     contributions.textContent = "";
-    contributions.appendChild(emptyState("📄", "Select a group to view your statement"));
+    contributions.appendChild(emptyState("", "Select a group to view your statement"));
   }
   const loanAccount = document.getElementById("statementLoanAccount");
   if (loanAccount) {
     loanAccount.textContent = "";
-    loanAccount.appendChild(emptyState("📄", "Select a group to view your statement"));
+    loanAccount.appendChild(emptyState("", "Select a group to view your statement"));
   }
   const penalties = document.getElementById("statementPenalties");
   if (penalties) {
     penalties.textContent = "";
-    penalties.appendChild(emptyState("📄", "Select a group to view your statement"));
+    penalties.appendChild(emptyState("", "Select a group to view your statement"));
   }
 }
 
@@ -932,11 +945,9 @@ function el(tag, className) {
 
 function emptyState(icon, text) {
   const wrap = el("div", "empty-state");
-  const i = el("div", "empty-state-icon");
-  i.textContent = icon;
   const p = el("p", "empty-state-text");
   p.textContent = text;
-  wrap.append(i, p);
+  wrap.append(p);
   return wrap;
 }
 

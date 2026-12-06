@@ -326,7 +326,7 @@ function renderMemberTable(rows) {
     const tr = document.createElement("tr");
     const td = document.createElement("td");
     td.colSpan = (showsCapital ? 9 : 8) + (showsLoanOffset ? 2 : 0);
-    td.appendChild(emptyState("👥", "No members to show for this cycle."));
+    td.appendChild(emptyState("", "No members to show for this cycle."));
     tr.appendChild(td);
     tbody.appendChild(tr);
     return;
@@ -613,11 +613,9 @@ function el(tag, className) {
 
 function emptyState(icon, text) {
   const wrap = el("div", "empty-state");
-  const i = el("div", "empty-state-icon");
-  i.textContent = icon;
   const p = el("p", "empty-state-text");
   p.textContent = text;
-  wrap.append(i, p);
+  wrap.append(p);
   return wrap;
 }
 

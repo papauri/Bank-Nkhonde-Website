@@ -488,11 +488,9 @@ async function showLoanHistory(loanId) {
 
   if (!rows.length) {
     const empty = el("div", "empty-state");
-    const icon = el("div", "empty-state-icon");
-    icon.textContent = "📋";
     const text = el("p", "empty-state-text");
     text.textContent = "No repayments recorded for this loan yet.";
-    empty.append(icon, text);
+    empty.append(text);
     body.appendChild(empty);
   } else {
     /* TOTAL REPAID COMES FROM THE SERVER.
@@ -543,7 +541,7 @@ async function showLoanHistory(loanId) {
   if (Array.isArray(schedule) && schedule.length) {
     const schedHeading = el("div");
     schedHeading.style.cssText =
-      "margin-top: var(--bn-space-4); margin-bottom: var(--bn-space-2); font-size: var(--bn-text-xs); font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--bn-gray);";
+      "margin-top: var(--bn-space-4); margin-bottom: var(--bn-space-2); font-size: var(--bn-text-xs); font-weight: 700; color: var(--bn-gray);";
     schedHeading.textContent = "Repayment schedule";
     body.appendChild(schedHeading);
 
@@ -608,30 +606,25 @@ function loansEmptyRow(filter) {
 
   const byFilter = {
     pending: {
-      icon: "⏳",
       title: "No loan requests waiting",
       description: "Requests you submit stay here until an admin approves them.",
     },
     approved: {
-      icon: "📄",
       title: "No approved loans",
       description: "Approved loans appear here once an admin signs them off.",
     },
     active: {
-      icon: "✅",
       title: "No active loans",
       description: "You have nothing to repay right now.",
       good: true,
     },
     repaid: {
-      icon: "🎉",
       title: "No loans fully repaid yet",
       description: "Loans you finish paying off are kept here as a record.",
     },
   };
 
   const fallback = {
-    icon: "💰",
     title: "You have no loans yet",
     description: "When you request a loan and it is approved, it will show here "
       + "with its repayment schedule.",
@@ -662,7 +655,6 @@ function displayPendingPayments() {
 
   if (pendingPayments.length === 0) {
     list.appendChild(uiEmptyState({
-      icon: "✅",
       title: "No payments awaiting approval",
       description: "Payments you submit appear here until an admin approves them.",
       good: true,
@@ -679,7 +671,6 @@ function displayPaymentHistory() {
 
   if (paymentHistory.length === 0) {
     list.appendChild(uiEmptyState({
-      icon: "📋",
       title: "No payments yet",
       description: "Once you make a repayment it will be listed here with its date and amount.",
     }));
@@ -714,7 +705,7 @@ function createPaymentRow(payment, status) {
   if (payment.notes) {
     const notes = el("div");
     notes.style.cssText = "margin-top:4px; font-size:0.875rem; color: var(--bn-gray);";
-    notes.textContent = `📝 ${payment.notes}`;
+    notes.textContent = `Note: ${payment.notes}`;
     body.appendChild(notes);
   }
   if (status === "rejected" && payment.rejectionReason) {
@@ -1144,11 +1135,11 @@ function clearDisplay() {
   }
   if (pending) {
     pending.textContent = "";
-    pending.appendChild(emptyState("⏳", "Select a group to view payments"));
+    pending.appendChild(emptyState("", "Select a group to view payments"));
   }
   if (history) {
     history.textContent = "";
-    history.appendChild(emptyState("📋", "Select a group to view history"));
+    history.appendChild(emptyState("", "Select a group to view history"));
   }
 
   allLoans = [];
@@ -1160,11 +1151,9 @@ function clearDisplay() {
 
 function emptyState(icon, text) {
   const wrap = el("div", "empty-state");
-  const i = el("div", "empty-state-icon");
-  i.textContent = icon;
   const p = el("p", "empty-state-text");
   p.textContent = text;
-  wrap.append(i, p);
+  wrap.append(p);
   return wrap;
 }
 

@@ -225,7 +225,7 @@ async function loadPendingPenalties() {
 
   if (members.length === 0) {
     container.textContent = "";
-    container.appendChild(emptyState("⚖️", "No members in this group yet"));
+    container.appendChild(emptyState("", "No members in this group yet"));
     return;
   }
 
@@ -287,7 +287,7 @@ async function loadPendingPenalties() {
     renderPendingPenalties(rows);
   } catch (error) {
     container.textContent = "";
-    container.appendChild(emptyState("❌", "Error loading penalties"));
+    container.appendChild(emptyState("", "Error loading penalties"));
     handleApiError(error, "Failed to load penalties data");
   }
 }
@@ -298,7 +298,7 @@ function renderPendingPenalties(rows) {
   container.textContent = "";
 
   if (rows.length === 0) {
-    container.appendChild(emptyState("⚖️", "No outstanding arrears"));
+    container.appendChild(emptyState("", "No outstanding arrears"));
     return;
   }
 
@@ -390,7 +390,7 @@ async function loadCollectedInterest() {
     renderCollectedInterest(interestLoans);
   } catch (error) {
     container.textContent = "";
-    container.appendChild(emptyState("❌", "Error loading interest data"));
+    container.appendChild(emptyState("", "Error loading interest data"));
     handleApiError(error, "Failed to load loan interest data");
   }
 }
@@ -401,7 +401,7 @@ function renderCollectedInterest(loans) {
   container.textContent = "";
 
   if (loans.length === 0) {
-    container.appendChild(emptyState("💰", "No interest collected yet"));
+    container.appendChild(emptyState("", "No interest collected yet"));
     return;
   }
 
@@ -668,11 +668,9 @@ function el(tag, className) {
 
 function emptyState(icon, text) {
   const wrap = el("div", "empty-state");
-  const i = el("div", "empty-state-icon");
-  i.textContent = icon;
   const p = el("p", "empty-state-text");
   p.textContent = text;
-  wrap.append(i, p);
+  wrap.append(p);
   return wrap;
 }
 

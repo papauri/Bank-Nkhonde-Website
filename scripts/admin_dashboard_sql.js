@@ -413,7 +413,7 @@ function currentGroupId() {
 /**
  * Say plainly which figures the month filter does NOT re-scope.
  *
- * Active Loans, Pending and Contributions Owed are positions as of today. A
+ * Active loans, Pending and Contributions overdue are positions as of today. A
  * month filter cannot narrow them without fabricating a historical balance the
  * group never recorded, so they carry an explicit "as of today" instead.
  * @param {string} scope month name, or "all"
@@ -422,9 +422,9 @@ function currentGroupId() {
 function applyScopeToBalanceCards(scope, year) {
   // Labels stay clean; the qualifier is said ONCE below.
   [
-    ["activeLoans", "Active Loans"],
+    ["activeLoans", "Active loans"],
     ["pendingApprovals", "Pending"],
-    ["totalArrears", "Contributions Owed"],
+    ["totalArrears", "Contributions overdue"],
   ].forEach(([id, base]) => {
     const v = document.getElementById(id);
     const label = v ? v.nextElementSibling : null;
@@ -452,7 +452,7 @@ function applyScopeToBalanceCards(scope, year) {
     filter.appendChild(note);
   }
   note.textContent = `Showing ${scope} ${year} collections. Active loans, pending approvals `
-    + "and contributions owed are always today's position.";
+    + "and contributions overdue are always today's position.";
 }
 
 /* ------------------------------------------------------------------ *
@@ -987,8 +987,17 @@ function loadPendingApprovals() {
     return;
   }
 
-  for (const item of pending.slice(0, 5)) {
+  const shown = pending.slice(0, 5);
+  for (const item of shown) {
     list.appendChild(buildApprovalRow(item));
+  }
+  // The Pending figure at the top counts payments and loans together; say how many of them
+  // this list shows so the two numbers can be reconciled.
+  if (pending.length > shown.length) {
+    const more = document.createElement("p");
+    more.className = "approval-more";
+    more.textContent = `Showing ${shown.length} of ${pending.length}`;
+    list.appendChild(more);
   }
 }
 
@@ -1121,7 +1130,6 @@ async function loadDuePayments() {
 
   // Show a loading placeholder while the server call is in flight.
   const loading = buildEmptyState("⏳", "Loading due payments…");
-  loading.style.gridColumn = "1 / -1";
   container.appendChild(loading);
 
   let breakdown;
@@ -1131,7 +1139,6 @@ async function loadDuePayments() {
     handleSessionError(e);
     container.replaceChildren();
     const err = buildEmptyState("⚠️", "Could not load due payments");
-    err.style.gridColumn = "1 / -1";
     container.appendChild(err);
     return;
   }
@@ -1154,8 +1161,7 @@ async function loadDuePayments() {
   due.sort((a, b) => toMinor(b.amountStr) - toMinor(a.amountStr));
 
   if (!due.length) {
-    const empty = buildEmptyState("✅", "No payments due this month");
-    empty.style.gridColumn = "1 / -1";
+    const empty = buildEmptyState("", "Nobody owes anything right now");
     container.appendChild(empty);
     return;
   }
@@ -1415,22 +1421,13 @@ function attachDuePaymentCardInfo(card, payment, groupId) {
 function buildMoreDueCard(more, groupId) {
   const card = document.createElement("button");
   card.type = "button";
-  card.className = "due-payment-card";
-  card.style.cssText =
-    "border-left-color: var(--bn-gray-lighter); cursor: pointer; display: flex; align-items: center; justify-content: center; flex-direction: column;";
+  card.className = "due-payment-card due-payment-more";
   card.addEventListener("click", () => {
     window.location.href = `manage_payments.html?groupId=${encodeURIComponent(groupId)}&tab=arrears`;
   });
 
-  const count = document.createElement("div");
-  count.style.cssText =
-    "font-size: var(--bn-text-2xl); margin-bottom: var(--bn-space-2);";
-  count.textContent = `+${more}`;
-  const label = document.createElement("div");
-  label.style.cssText =
-    "font-size: var(--bn-text-xs); color: var(--bn-gray); text-align: center;";
-  label.textContent = "More payments";
-  card.appendChild(count);
+  const label = document.createElement("span");
+  label.textContent = `${more} more ${more === 1 ? "member" : "members"} owing`;
   card.appendChild(label);
   return card;
 }
@@ -1455,11 +1452,11 @@ function openStatModal(type) {
   if (!overlay || !titleEl || !iconEl || !body) return;
 
   const config = {
-    arrears: { title: "Arrears Details", icon: "⚠️" },
-    loans: { title: "Active Loans", icon: "\u{1F4B0}" },
-    pending: { title: "Pending Approvals", icon: "⏳" },
-    collections: { title: "Collections Overview", icon: "\u{1F4B5}" },
-  }[type] || { title: "Details", icon: "\u{1F4CA}" };
+    arrears: { title: "Contributions overdue", icon: "" },
+    loans: { title: "Active loans", icon: "" },
+    pending: { title: "Pending approvals", icon: "" },
+    collections: { title: "Collections overview", icon: "" },
+  }[type] || { title: "Details", icon: "" };
 
   titleEl.textContent = config.title;
   iconEl.textContent = config.icon;
@@ -1688,7 +1685,7 @@ function renderStatModalItems(items, type, body) {
     empty.className = "stat-modal-empty";
     const icon = document.createElement("div");
     icon.className = "stat-modal-empty-icon";
-    icon.textContent = "✅";
+    icon.setAttribute("aria-hidden", "true");
     const text = document.createElement("p");
     text.className = "stat-modal-empty-text";
     text.textContent = "No items found";
@@ -2838,6 +2835,48 @@ function setupEventListeners() {
   }
 
   setupStatCardPopovers();
+  setupCardTitleHelpers();
+}
+
+/**
+ * A "?" after the title of each section card, saying what the card counts, from where and for
+ * which period. The text is fixed (no figures), so it is built once at start-up.
+ */
+function setupCardTitleHelpers() {
+  const specs = [
+    {
+      cardId: "duePaymentsCard",
+      title: "Members who owe",
+      description:
+        "Members with an overdue balance of any age (overdue contributions plus penalties), largest amount first, top 6 shown. Figures come from the group's obligations as of today, not from one month.",
+    },
+    {
+      cardId: "groupHealthCard",
+      title: "Group health",
+      description:
+        "Collections by type against what was due, month by month, who owes what, and the group's main positions. Collections follow the month picked at the top of the page; balances such as loans outstanding and what is owed are as of today.",
+    },
+    {
+      cardId: "collectionTrendsCard",
+      title: "Collection trends",
+      description:
+        "Verified contributions collected and loans paid out, month by month, for the range picked in the card header. Only payments an admin has verified are counted.",
+    },
+    {
+      cardId: "pendingApprovalsCard",
+      title: "Pending approvals",
+      description:
+        "Payments members have uploaded and loans they have requested that are waiting for an admin decision, all periods. The list shows the first 5; the Pending figure at the top counts all of them.",
+    },
+  ];
+  for (const s of specs) {
+    const card = document.getElementById(s.cardId);
+    if (!card) continue;
+    attachCardInfo(card, {
+      label: `About ${s.title}`,
+      content: infoContent({ title: s.title, description: s.description }),
+    });
+  }
 }
 
 /**
@@ -2862,9 +2901,15 @@ function setupStatCardPopovers() {
     if (oldToggle) oldToggle.remove();
 
     const key = source ? STAT_CARD_KEY_BY_POPOVER_ID[source.id] : null;
-    const label = wrap.querySelector(".stat-label")?.textContent?.trim();
+    // Text nodes only: the "?" lives inside the label, and a re-run must not read it as text.
+    const labelEl = wrap.querySelector(".stat-label");
+    const label = labelEl
+      ? [...labelEl.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join("").trim()
+      : "";
 
-    attachCardInfo(wrap, {
+    // The host is the card button itself, so the "?" sits inline after the label instead of
+    // floating outside the card (card_info.js allows a label inside the host's own button).
+    attachCardInfo(wrap.querySelector(".stat-card") || wrap, {
       label: label ? `About ${label}` : "More information",
       // Built at OPEN time, not at attach time, so the panel always reflects the
       // latest loaded data (and the month filter) without re-attaching.
@@ -2915,14 +2960,14 @@ const STAT_CARD_INFO = {
   collections: {
     title: "Collections",
     description:
-      "Money members have paid in that an admin has verified. A payment a member has uploaded but nobody has approved yet is not counted here — it sits under Pending.",
+      "Money members have paid in that an admin has verified. The card shows the month picked at the top of the page; the Verified collections row below covers all periods. A payment a member has uploaded but nobody has approved yet is not counted here; it sits under Pending.",
     modal: "collections",
     actionLabel: "See who has paid →",
     rows: () => {
       const s = groupData.summary || {};
       return [
         {
-          label: "Verified collections",
+          label: "Verified collections, all periods",
           value: formatCurrency(s.verifiedCollected ?? "0.00"),
           // Per-member figures come from the SERVER (payments.memberBreakdown),
           // never from re-adding payment rows in the browser.
@@ -3030,9 +3075,9 @@ const STAT_CARD_INFO = {
     },
   },
   arrears: {
-    title: "Arrears",
+    title: "Contributions overdue",
     description:
-      "What members owe the group and have not paid: overdue contributions plus any penalties on them. This counts obligations nobody has recorded a payment against, not just late payment rows.",
+      "Overdue contributions plus any penalties on them, as of today. Amounts that are not yet due are not included; the full position, including what is not yet due, is under Group health. This also counts obligations nobody has recorded a payment against, not just late payment rows.",
     modal: "arrears",
     actionLabel: "See who owes what →",
     rows: () => {
@@ -3164,14 +3209,18 @@ function updateTopbarGroupName() {
   topbarTitle.replaceChildren();
 
   const name = document.createElement("span");
-  name.style.cssText =
-    "font-size: 14px; font-weight: 600; color: var(--bn-dark); display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%;";
-  name.textContent = currentGroup.groupName || "Dashboard";
+  name.className = "topbar-title-main";
+  name.textContent = document.body.dataset.navPageTitle || "Dashboard";
 
   const sub = document.createElement("span");
-  sub.style.cssText =
-    "font-size: 11px; color: var(--bn-gray); font-weight: 400; display: block; margin-top: 1px;";
-  sub.textContent = "Admin Dashboard";
+  sub.className = "topbar-title-sub";
+  const today = new Date().toLocaleDateString("en-US", {
+    weekday: "long",
+    year: "numeric",
+    month: "long",
+    day: "numeric",
+  });
+  sub.textContent = `${currentGroup.groupName || "Group"} \u00B7 ${today}`;
 
   topbarTitle.appendChild(name);
   topbarTitle.appendChild(sub);
@@ -3261,11 +3310,13 @@ function paymentTypeLabel(type) {
  * @return {HTMLElement}
  */
 function buildEmptyState(icon, text) {
+  // The first argument used to be an emoji. It is ignored now: the icon element stays empty and
+  // the stylesheet draws one plain outline icon (design-system.css, .empty-state-icon).
   const wrap = document.createElement("div");
   wrap.className = "empty-state";
   const iconEl = document.createElement("div");
   iconEl.className = "empty-state-icon";
-  iconEl.textContent = icon;
+  iconEl.setAttribute("aria-hidden", "true");
   const textEl = document.createElement("p");
   textEl.className = "empty-state-text";
   textEl.textContent = text;
