@@ -1,7 +1,7 @@
 -- Bank Nkhonde schema, generated 2026-12-07 from the test DB by tools/dump_schema.php.
 -- Load into an EMPTY database.
 -- Owner-approved launch snapshot (2026-12-03), the exception to CLAUDE.md's no-.sql-files rule.
--- Structure only: 27 tables, 0 views, no rows.
+-- Structure only: 28 tables, 0 views, no rows.
 -- The legacy plaintext password column is omitted (owner Q2, 2026-12-03).
 
 SET NAMES utf8mb4;
@@ -74,6 +74,8 @@ CREATE TABLE `cycle_payouts` (
   `loanOffsetAmount` decimal(15,2) DEFAULT NULL,
   `payoutComputed` decimal(15,2) DEFAULT NULL,
   `adjustmentReason` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `expenseShare` decimal(15,2) NOT NULL DEFAULT '0.00',
+  `groupExpenses` decimal(15,2) NOT NULL DEFAULT '0.00',
   PRIMARY KEY (`payoutId`),
   UNIQUE KEY `uq_cycle_payout` (`groupId`,`uid`,`cycleStartDate`),
   KEY `idx_cycle_payouts_groupId` (`groupId`),
@@ -97,6 +99,29 @@ CREATE TABLE `group_admins` (
   KEY `idx_group_admins_uid` (`uid`),
   CONSTRAINT `fk_group_admins_groupId` FOREIGN KEY (`groupId`) REFERENCES `groups` (`groupId`) ON DELETE CASCADE ON UPDATE CASCADE,
   CONSTRAINT `fk_group_admins_uid` FOREIGN KEY (`uid`) REFERENCES `users` (`uid`) ON DELETE RESTRICT ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `group_expenses` (
+  `expenseId` varchar(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `groupId` varchar(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `expenseDate` date NOT NULL,
+  `amount` decimal(15,2) NOT NULL,
+  `category` enum('bank_charge','transfer_fee','other') CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'other',
+  `note` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `recordedBy` varchar(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `createdAt` datetime NOT NULL,
+  `idempotencyKey` varchar(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `voidedAt` datetime DEFAULT NULL,
+  `voidedBy` varchar(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `voidReason` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  PRIMARY KEY (`expenseId`),
+  UNIQUE KEY `uq_group_expenses_idem` (`groupId`,`idempotencyKey`),
+  KEY `idx_group_expenses_group_date` (`groupId`,`expenseDate`),
+  KEY `idx_group_expenses_recordedBy` (`recordedBy`),
+  KEY `idx_group_expenses_voidedBy` (`voidedBy`),
+  CONSTRAINT `fk_group_expenses_groupId` FOREIGN KEY (`groupId`) REFERENCES `groups` (`groupId`) ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT `fk_group_expenses_recordedBy` FOREIGN KEY (`recordedBy`) REFERENCES `users` (`uid`) ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT `fk_group_expenses_voidedBy` FOREIGN KEY (`voidedBy`) REFERENCES `users` (`uid`) ON DELETE RESTRICT ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE `group_rules` (

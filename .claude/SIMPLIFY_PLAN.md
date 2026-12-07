@@ -291,3 +291,63 @@ settled window).
 OWNER ANSWER 2026-12-08 (AskUserQuestion, BINDING): ONE-ADMIN GROUPS -> "Allow, mark it": when no OTHER active admin,
 senior_admin or treasurer exists in the group, the admin's own payment/repayment counts at once and is flagged
 selfApproved (shown in history + audit row); as soon as a second admin exists the different-admin rule applies.
+
+## S2 corrections (spec-check 2026-12-08, BINDING for D1 + C3 + C4; pasted by the main session)
+1. Old scenario F is void (under Q1, A's 20,000 fees absorb a 12,000 charge). Use F1-F3 (item 13).
+2. Expenses NEVER go through cycle_payout_from_figures / poolAdjust (refund_to_payer throws at cycle.php 554-560; it also
+   serves exits/estates, unchanged per Q3). The formula + its gate (671) + pool gate (1119-1126) stay byte-for-byte. NEW pure
+   cycle_shareout_apply_expenses, called by cycle_shareout_compute after the formula and BEFORE cycle_shareout_net; D8 adjusts
+   the post-expense gross; payoutComputed = formula gross after expenses.
+3. Q1 order, integer minor. E = SUM non-voided group_expenses with CAST(expenseDate AS DATETIME) >= cycleStart (and < cycleEnd
+   if set). T1 = min(E, serviceFeesKeptMinor of this cycle (1129-1149)); R = E - T1. T2a = min(R, penaltiesNotShared +
+   policyWithheld) (no member effect); R -= T2a. T2b: bearers = figure members with isResigned false (resigned, incl.
+   principal_plus_share, bear 0 per Q3); W_i = interestRefund_i + penaltyShare_i, W = sum; T2b = min(R, W);
+   d_i = floor(T2b*W_i/W), leftover by largest remainder, ties to the earliest joiner (figure order); R -= T2b.
+   T3 (returnsCapital=1): equal split over bearers' capitalReturn_i, capped: slice = intdiv(R,k), first (R mod k) bearers by
+   joinedAt pay +1; a bearer below the slice pays all, rest re-split (repeat). T3 (returnsCapital=0): min(R, capitalNotReturned)
+   from kept savings, no member effect. R -= T3. If R > 0: summary.expensesUncovered, canSettle false, settle 409 nothing
+   written, preview stays 200 (never throw). Assert T1+T2a+T2b+T3+R = E. payoutMinor_i -= expenseShare_i; payoutSumMinor =
+   post-expense sum (1286, 1388 compare against it).
+4. Every gate site adds the expense term: paid + withheld + SUM(expenseShare) = pool + distributed + capital (preview 1756/1781,
+   settle 2021-2024, 2100). summary.expensesThisCycle {total, fromFees, fromKept, fromProfit, fromSavings, uncovered}; keptByGroup
+   lines shown after T1/T2a/T3.
+5. cycle_shareout_cash_held subtracts ALL non-voided expenses all time; cash checks (1404, 2130) keep their form; exact gate and
+   cash check stay independent.
+6. D1 DDL (money_reversals pattern; proof text "CREATED" then "already present", apply_launch_ddl.php 285/311):
+   CREATE TABLE IF NOT EXISTS `group_expenses` (`expenseId` varchar(128) PK; `groupId` varchar(128) NOT NULL; `expenseDate` date
+   NOT NULL; `amount` decimal(15,2) NOT NULL; `category` enum('bank_charge','transfer_fee','other') NOT NULL DEFAULT 'other';
+   `note` varchar(255) NULL; `recordedBy` varchar(128) NOT NULL; `createdAt` datetime NOT NULL; `idempotencyKey` varchar(64) NULL;
+   `voidedAt` datetime NULL; `voidedBy` varchar(128) NULL; `voidReason` varchar(255) NULL; all strings utf8mb4 /
+   utf8mb4_unicode_ci; UNIQUE uq_group_expenses_idem (groupId, idempotencyKey); KEY idx_group_expenses_group_date (groupId,
+   expenseDate); KEY (recordedBy); KEY (voidedBy); FKs groupId -> groups, recordedBy/voidedBy -> users(uid) ON DELETE RESTRICT
+   ON UPDATE CASCADE; InnoDB). ALTER TABLE cycle_payouts ADD `expenseShare` decimal(15,2) NOT NULL DEFAULT '0.00', ADD
+   `groupExpenses` decimal(15,2) NOT NULL DEFAULT '0.00' (old rows 0 -> still balance). TEST DB only; no code ships before it.
+7. Settle writes interestRefund/penaltyShare/capitalReturn = formula figures (pre-expense); payoutAmount = post-expense; each row
+   also expenseShare + groupExpenses (E). cycle_payouts_list (2670) and cycle.pool's settled branch (2390-2445) read them with
+   the item-4 identity.
+8. cycle.pool (unsettled): interestPool/penaltyPool/penaltiesCollected stay gross; add expense totals + me.expenseShare;
+   dividendPool = pool + distributed - T2b; equalShare (2502) = that / bearers.
+9. C3 expenses.record / expenses.void: POST, NOT write-gate exempt; require_role on the group (void: group from the expense row,
+   never the body); one tx: groups FOR UPDATE first (as 1912), check, write. 422: amount !~ ^\d{1,13}(\.\d{1,2})?$ or 0; date in
+   the future; date before the current cycleDurationStartDate. 409: CAST(expenseDate AS DATETIME) < MAX(settled cycleEndDate)
+   (same for void). Void = UPDATE ... WHERE voidedAt IS NULL, rowCount 0 -> 409; reason 3-255. idempotencyKey duplicate (1062)
+   returns the first result. Audit row on record and void.
+10. Cash readers: cashPosition (payments.php 2937) subtracts expenses row by row, response gains groupExpenses; screens NEVER
+    subtract again (A4 reworded: "cashPosition already excludes expenses"); analytics_sql.js 582/596 tooltip formulas add
+    "- group expenses"; bn_money_oracle (tests/lib/scenario.php 191) subtracts non-voided expenses; C5 box 1 subtracts expenses
+    with expenseDate <= month end.
+11. Estates: priced by cycle_compute_payout, bear NO expenses (Q3); survivors bear every expense of the cycle incl. those dated
+    before the death (recorded assumption).
+12. cycle.php 248 -> ORDER BY joinedAt ASC, uid ASC (ties break D6 today).
+13. Tests: ExpensesTest + ShareOutTest scenario F on a fresh Scenario A, distinct joinedAt (chair < M1 < M2 < M3):
+    F1 12,000.00 (+ a voided 1,000.00): gross 136,875.00 each, fromFees 12,000.00, held now 498,000.00, to pay out 490,000.00,
+    left after 8,000.00; after settle cashPosition = oracle = 8,000.00, settled record balances.
+    F2 40,000.00: fromFees 20,000.00, fromProfit 20,000.00 (5,000.00 each), gross 131,875.00 each, M2 net 74,375.00, total net
+    470,000.00 = held now, left after 0.00.
+    F3 57,500.03: fees 20,000.00, profit 27,500.00, savings 10,000.03 (chair, M1, M2 2,500.01; M3 2,500.00), gross 127,499.99 x3
+    and 127,500.00 (M3), M2 net 69,999.99, total net 452,499.97 = held now, left after 0.00.
+    Also: 567,500.01 -> 0.01 uncovered, settle 409, snapshot unchanged; expense dated in a settled window and a void after settle
+    -> 409; member 403; a pure refund_to_payer T2b split test.
+ASSUMPTIONS (main session, recorded; owner may override): T2a — penalties the group keeps and withheld interest absorb expenses
+before members' profit; returnsCapital=0 — expenses come from the savings the group keeps. Risk: after a share-out settled with no
+end date, an expense dated that same day is refused (and future dates are refused) -> record it the next day; the 409 says so.

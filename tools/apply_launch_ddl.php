@@ -20,6 +20,13 @@
  *     "already present", anything else -> stop, exit 2, nothing written.
  *     Reverse: MODIFY back to the old ENUM, safe only while no row holds 'reversed'.
  *   - penalty_settlements.loanPaymentId VARCHAR(128) NULL + index.
+ *
+ * SIMPLIFY_PLAN S2 corrections item 6 (2026-12-08), group expenses (D1):
+ *   - CREATE TABLE group_expenses (guarded by INFORMATION_SCHEMA.TABLES).
+ *   - cycle_payouts.expenseShare + cycle_payouts.groupExpenses DECIMAL(15,2)
+ *     NOT NULL DEFAULT '0.00' (old rows 0 -> still balance).
+ *     Reverse: none (DROP TABLE / DROP COLUMN forbidden; an empty table and
+ *     0.00 defaults change nothing).
  */
 
 if (PHP_SAPI !== 'cli') {
@@ -90,6 +97,7 @@ foreach ($enumWidenings as [$table, $col, $oldType, $newType, $nullable, $defaul
     }
 }
 echo "Pre-check: ", json_encode($enumState), "\n";
+echo '  cycle_payouts rows before: ', $pdo->query('SELECT COUNT(*) FROM cycle_payouts')->fetchColumn(), "\n";
 
 $columns = [
     'groups' => [
@@ -133,6 +141,10 @@ $columns = [
         // settle) and the reason (pinned rows). NULL = no adjustment.
         'payoutComputed'   => 'DECIMAL(15,2) NULL DEFAULT NULL',
         'adjustmentReason' => 'VARCHAR(255) NULL DEFAULT NULL',
+        // SIMPLIFY_PLAN S2 item 6 (2026-12-08): this member's share of the
+        // cycle's group expenses, and the cycle's expense total E. 0 = none.
+        'expenseShare'     => "DECIMAL(15,2) NOT NULL DEFAULT '0.00'",
+        'groupExpenses'    => "DECIMAL(15,2) NOT NULL DEFAULT '0.00'",
     ],
     // SHAREOUT final review (2026-12-07): the profit part of a deceased
     // member's estate payout (lifecycle.settle), taken off the cycle-end
@@ -315,6 +327,44 @@ if ($hasReversals) {
     }
 }
 
+// S2 item 6: group_expenses (one row per bank charge / transfer fee / other cost).
+$tblExists->execute(['group_expenses']);
+$hasExpenses = (int) $tblExists->fetchColumn() > 0;
+$tblExists->closeCursor();
+if ($hasExpenses) {
+    echo "  group_expenses: already present\n";
+} else {
+    $sql = "CREATE TABLE IF NOT EXISTS `group_expenses` (
+  `expenseId` VARCHAR(128) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `groupId` VARCHAR(128) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `expenseDate` DATE NOT NULL,
+  `amount` DECIMAL(15,2) NOT NULL,
+  `category` ENUM('bank_charge','transfer_fee','other') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'other',
+  `note` VARCHAR(255) COLLATE utf8mb4_unicode_ci NULL DEFAULT NULL,
+  `recordedBy` VARCHAR(128) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `createdAt` DATETIME NOT NULL,
+  `idempotencyKey` VARCHAR(64) COLLATE utf8mb4_unicode_ci NULL DEFAULT NULL,
+  `voidedAt` DATETIME NULL DEFAULT NULL,
+  `voidedBy` VARCHAR(128) COLLATE utf8mb4_unicode_ci NULL DEFAULT NULL,
+  `voidReason` VARCHAR(255) COLLATE utf8mb4_unicode_ci NULL DEFAULT NULL,
+  PRIMARY KEY (`expenseId`),
+  UNIQUE KEY `uq_group_expenses_idem` (`groupId`,`idempotencyKey`),
+  KEY `idx_group_expenses_group_date` (`groupId`,`expenseDate`),
+  KEY `idx_group_expenses_recordedBy` (`recordedBy`),
+  KEY `idx_group_expenses_voidedBy` (`voidedBy`),
+  CONSTRAINT `fk_group_expenses_groupId` FOREIGN KEY (`groupId`) REFERENCES `groups` (`groupId`) ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT `fk_group_expenses_recordedBy` FOREIGN KEY (`recordedBy`) REFERENCES `users` (`uid`) ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT `fk_group_expenses_voidedBy` FOREIGN KEY (`voidedBy`) REFERENCES `users` (`uid`) ON DELETE RESTRICT ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci";
+    try {
+        $pdo->exec($sql);
+        echo "  group_expenses: CREATED  (", preg_replace('/\s+/', ' ', $sql), ")\n";
+    } catch (PDOException $e) {
+        $failed = true;
+        echo "  group_expenses: FAILED (", $e->getMessage(), ")\n";
+    }
+}
+
 // S1 item 14: append 'reversed' to the two status ENUMs (state from the pre-check).
 foreach ($enumWidenings as [$table, $col, $oldType, $newType, $nullable, $default]) {
     if ($enumState["{$table}.{$col}"] === 'present') {
@@ -418,6 +468,46 @@ if ((int) $tblExists->fetchColumn() > 0) {
     echo "  money_reversals MISSING\n";
     $failed = true;
 }
+$tblExists->execute(['group_expenses']);
+if ((int) $tblExists->fetchColumn() > 0) {
+    $tblExists->closeCursor();
+    $cols = [];
+    foreach ($pdo->query('SHOW FULL COLUMNS FROM `group_expenses`') as $r) {
+        $cols[] = "{$r['Field']} {$r['Type']}" . ($r['Null'] === 'YES' ? ' null' : '')
+            . ($r['Default'] !== null ? " default={$r['Default']}" : '')
+            . ($r['Collation'] !== null ? " {$r['Collation']}" : '');
+    }
+    echo "  group_expenses columns: ", implode('; ', $cols), "\n";
+    $keys = [];
+    foreach ($pdo->query('SHOW INDEX FROM `group_expenses`') as $r) {
+        $keys[$r['Key_name']][] = $r['Column_name'] . ($r['Non_unique'] ? '' : '!');
+    }
+    foreach ($keys as $k => $c) {
+        echo "  group_expenses key {$k} (", implode(',', $c), ")\n";
+    }
+    foreach ($pdo->query(
+        "SELECT k.CONSTRAINT_NAME, k.COLUMN_NAME, k.REFERENCED_TABLE_NAME, k.REFERENCED_COLUMN_NAME, r.DELETE_RULE, r.UPDATE_RULE
+           FROM INFORMATION_SCHEMA.KEY_COLUMN_USAGE k
+           JOIN INFORMATION_SCHEMA.REFERENTIAL_CONSTRAINTS r
+             ON r.CONSTRAINT_SCHEMA = k.TABLE_SCHEMA AND r.CONSTRAINT_NAME = k.CONSTRAINT_NAME
+          WHERE k.TABLE_SCHEMA = DATABASE() AND k.TABLE_NAME = 'group_expenses' AND k.REFERENCED_TABLE_NAME IS NOT NULL"
+    ) as $r) {
+        echo "  group_expenses fk {$r['CONSTRAINT_NAME']} {$r['COLUMN_NAME']} -> {$r['REFERENCED_TABLE_NAME']}.{$r['REFERENCED_COLUMN_NAME']}",
+            " delete={$r['DELETE_RULE']} update={$r['UPDATE_RULE']}\n";
+    }
+    echo '  group_expenses rows: ', $pdo->query('SELECT COUNT(*) FROM group_expenses')->fetchColumn(), "\n";
+} else {
+    $tblExists->closeCursor();
+    echo "  group_expenses MISSING\n";
+    $failed = true;
+}
+echo '  cycle_payouts rows after: ', $pdo->query('SELECT COUNT(*) FROM cycle_payouts')->fetchColumn(), "\n";
+$st = $pdo->query(
+    'SELECT COUNT(*) n, COALESCE(SUM(expenseShare <> 0), 0) es, COALESCE(SUM(groupExpenses <> 0), 0) ge FROM cycle_payouts'
+);
+$r = $st->fetch();
+$st->closeCursor();
+echo "  cycle_payouts rows with expenseShare<>0: {$r['es']}, groupExpenses<>0: {$r['ge']}\n";
 echo '  users WHERE rawPassword IS NOT NULL: ',
     $pdo->query('SELECT COUNT(*) FROM users WHERE rawPassword IS NOT NULL')->fetchColumn(), "\n";
 

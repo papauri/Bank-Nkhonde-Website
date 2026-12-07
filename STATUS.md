@@ -243,6 +243,13 @@ Plan detail and progress live in `.claude/LAUNCH_PLAN.md` (created by the planne
       db-builder applying the reverse-entry DDL on the TEST DB (money_reversals table; loan_payments + penalty_settlements
       status 'reversed'; penalty_settlements.loanPaymentId). U1a resumed. U1b BUILT, awaiting full_pass + review.
       NEXT: C2 record-and-approve (builder-critical, S1 corrections) -> rc + fr; then C2b reverse entry.
+    - 2026-12-08 COMMITTED: share-out screen 0b21da9; other admin pages f31c178; reverse-entry DDL c689a98 (TEST DB);
+      money pages 5543352 (Payments tab "Still owed" fix). Tree clean after these.
+      RUNNING: C2 record-and-approve (builder-critical: payments.php, repayments.php, sheet.php, tests/db incl. NEW
+      RecordApproveTest.php; also the top-up paidAt fix); spec-check S2 for group expenses (returns corrections to paste).
+      LATER: full_pass.mjs ~489 flow 6 avatar check reads naturalWidth with no wait (flaky); broadcast "Message Type"
+      select shown but never sent; Sheet "Due to date" grand total no longer shown; Loans opens on an empty Active tab
+      when every loan is repaid; share-out Gross "?" wrong after an adjustment.
     - C1a-c root causes found (SIMPLIFY_PLAN "C1 root causes"); fixes BUILT, reviewer-critical RUNNING (builder-critical; payments.php,
       loans.php, dashboard/analytics/payments/interest pages, ContributionsTest).
     - Table fix BUILT (uncommitted: styles/design-system.css "TABLE v3" block at the end, scripts/bn_table_grid.js):
