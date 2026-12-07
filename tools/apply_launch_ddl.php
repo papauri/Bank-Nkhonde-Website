@@ -59,6 +59,9 @@ $columns = [
         'overdueLoanPolicy'      => "ENUM('keep_on_loan','rollover') NOT NULL DEFAULT 'keep_on_loan'",
         'loansEnabled'           => 'TINYINT(1) NOT NULL DEFAULT 1',
         'loanMaxSavingsMultiple' => 'DECIMAL(6,2) NULL DEFAULT NULL',
+        // SHAREOUT_PLAN D4 (2026-12-07): members see the live dividend pool
+        // (cycle.pool) unless the group admin switches it off. 1 = shown.
+        'showDividendPool'       => 'TINYINT(1) NOT NULL DEFAULT 1',
     ],
     'loans' => [
         'overduePolicy'  => "ENUM('keep_on_loan','rollover') NOT NULL DEFAULT 'keep_on_loan'",
@@ -75,6 +78,19 @@ $columns = [
     // repayment). NULL = no offset; the cash handed over is payoutAmount - this.
     'cycle_payouts' => [
         'loanOffsetAmount' => 'DECIMAL(15,2) NULL DEFAULT NULL',
+        // SHAREOUT_PLAN D8 (2026-12-07): when the owner adjusted payouts, the
+        // gross the formula computed before the adjustment (every row of that
+        // settle) and the reason (pinned rows). NULL = no adjustment.
+        'payoutComputed'   => 'DECIMAL(15,2) NULL DEFAULT NULL',
+        'adjustmentReason' => 'VARCHAR(255) NULL DEFAULT NULL',
+    ],
+    // SHAREOUT final review (2026-12-07): the profit part of a deceased
+    // member's estate payout (lifecycle.settle), taken off the cycle-end
+    // pools so survivors never split it again. NULL = settled before this
+    // was stored (the share-out refuses such an estate in its window).
+    'members' => [
+        'exitInterestShare' => 'DECIMAL(15,2) NULL DEFAULT NULL',
+        'exitPenaltyShare'  => 'DECIMAL(15,2) NULL DEFAULT NULL',
     ],
     // P3-12 (2026-12-03): the part of interestPortion that paid rollover
     // interest (charged past the term). NULL = none (every row before P3-12).

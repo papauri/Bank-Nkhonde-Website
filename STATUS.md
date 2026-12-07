@@ -198,7 +198,39 @@ Plan detail and progress live in `.claude/LAUNCH_PLAN.md` (created by the planne
       then savings equally; an admin's OWN payment waits for another admin; BUILD "Reverse entry" with record-and-approve;
       leavers' payouts ignore expenses.
     - Share-out run (a) BUILT 2026-12-07 (uncommitted: api/handlers/cycle.php, rules.php, scripts/rule_presets.js,
-      tests/db/ShareOutTest.php): suite 254/0/0. Next: reviewer-critical -> commit (G2) -> run (b).
+      tests/db/ShareOutTest.php): suite 254/0/0. reviewer-critical PASS; COMMITTED 44a7247 (G2 open). Table fix
+      committed 3378ec7 (G1 open). Run (b) RUNNING (cycle.pool + showDividendPool DDL + D8 adjustments + cash-refusal
+      test + resigned member's cleared interest into the pool per owner "equal share of ALL interest"). Also running:
+      U3 page shell (ui-builder), C1a-c root-cause investigation (read-only, writes into SIMPLIFY_PLAN.md).
+      Share-out page LATER (UI phase): negative net on shortfall rows, raw server text on settle refusals.
+    - Run (b) BUILT 2026-12-07 (uncommitted: cycle.php, rules.php, routes.php, tools/apply_launch_ddl.php,
+      database/schema.sql, BUILD_PLAN.md s5, ShareOutTest.php): suite 261/0/0. DDL APPLIED on p601229 (the DB the .env
+      points at): group_rules.showDividendPool TINYINT(1) NOT NULL DEFAULT 1; cycle_payouts.payoutComputed DECIMAL(15,2)
+      NULL; cycle_payouts.adjustmentReason VARCHAR(255) NULL. Any OTHER DB running this code needs these 3 ALTERs first
+      (php tools/apply_launch_ddl.php) or rules.get / cycle.* return 500. New: GET cycle.pool, POST cycle.payout.adjust.
+      Resigned members' cleared interest is NOT pooled (C9 keeps ExitCycleTest green): shown as
+      keptByGroup.exitOffsetCharges. reviewer-critical RUNNING; then final-review (Fable) on (a)+(b), then the UI.
+    - Share-out (a)+(b) FINAL REVIEW (Fable) FAILED 2026-12-07 on 2 blockers, fix round RUNNING (builder-critical):
+      (1) a deceased member's estate / principal_plus_share leaver is paid 1/N of profit mid-cycle, then survivors split the
+      whole pool again (double pay). DECISION (main session, preserves the existing leaver rule): the profit share already
+      paid to a leaver comes off the cycle-end pools before the split. (2) cycle.pool after settle recomputed a fresh
+      "wouldReceive"; must return settled:true; equalShare null unless split_equally. Run (b) still uncommitted.
+    - U3 page shell COMMITTED 34af40f. C1 figure fixes COMMITTED 2c41080.
+    - 2026-12-08 (after a usage-limit stop, resumed): U1c member pages BUILT (uncommitted: pages/user_dashboard,
+      user_analytics, loan_payments, view_rules + their *_sql.js + sheet_pass.mjs; full_pass 67/0) -> review RUNNING.
+      U1a+U2 cuts for Dashboard/Payments/Loans/Sheet RUNNING. Share-out fix round RUNNING (adds: settle refused while
+      a deceased member's estate in the cycle is unsettled; estate settle refused after the cycle's share-out; two-estate
+      total test). DDL applied on p601229: members.exitInterestShare / exitPenaltyShare DECIMAL(15,2) NULL.
+      Owner 2026-12-08: "Be clear. Remove unnecessary UI and cards, be compact, be thorough."
+    - U1c COMMITTED 029fa8b. Share-out fix round done (270/0/0); final-review re-check: both blockers FIXED, one NEW gap:
+      estate settle ignored the deceased's pending payments/repayments -> fixed inline by the main session
+      (lifecycle.php estate settle 409 while anything of theirs is pending; test
+      lifecycle_estate_refused_while_the_deceased_has_a_pending_payment). Suite run queued behind the browser runs;
+      then a narrow final-review re-check, then commit run (b) + fixes. LATER: estate settle takes no groups lock; an
+      estate with no exitDate does not block settle; approve_payment/approve_repayment don't refuse a settled deceased.
+      U1a (dashboard/payments/loans/sheet) and U1b (other admin pages) RUNNING.
+    - C1a-c root causes found (SIMPLIFY_PLAN "C1 root causes"); fixes BUILT, reviewer-critical RUNNING (builder-critical; payments.php,
+      loans.php, dashboard/analytics/payments/interest pages, ContributionsTest).
     - Table fix BUILT (uncommitted: styles/design-system.css "TABLE v3" block at the end, scripts/bn_table_grid.js):
       40px rows, 28px buttons, More menu for >2 actions; fixture-proven only (no demo login). Needs: review, the
       ?v= cache string bumped in every importer, full_pass on real pages.

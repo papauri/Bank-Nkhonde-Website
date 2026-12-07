@@ -133,6 +133,10 @@ const ROUTES = [
     'cycle.settle'         => ['POST', 'cycle_settle'],
     'cycle.forced.preview' => ['GET', 'forced_loans_preview'],
     'cycle.payouts.list'   => ['GET', 'cycle_payouts_list'],
+    // SHAREOUT_PLAN D4: the live dividend pool (all four roles).
+    'cycle.pool'           => ['GET', 'cycle_pool'],
+    // SHAREOUT_PLAN D8: the preview with the owner's manual adjustments (POST body).
+    'cycle.payout.adjust'  => ['POST', 'cycle_payout_adjust_preview'],
 
     // Member lifecycle. senior_admin only — these move money out of the group.
     'lifecycle.preview' => ['GET', 'lifecycle_exit_preview'],
@@ -207,6 +211,7 @@ const BN_WRITE_GATE_EXEMPT = [
     'groups.create',
     'platform.*',
     'cycle.settle',
+    'cycle.payout.adjust',   // D4 + SHAREOUT D8: previews adjustments, writes nothing; settle re-checks
     'lifecycle.exit',
     'lifecycle.settle',
 ];

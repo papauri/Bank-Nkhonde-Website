@@ -99,7 +99,7 @@ fr = final-review (Fable). JS check = `node --input-type=module --check < <file>
 ### Lead 1: builder-critical (server money + money-writing client modules), sequential, reuse via SendMessage
 | # | What | Files (exact) | Risk / review | Owner | Depends | Proof (command -> expected) |
 |---|------|---------------|---------------|-------|---------|-----------------------------|
-| C1a | Overdue + owing list (N1, N5). Root cause FIRST, written into this plan, then fix at the source (no hiding). Dashboard 1,790,000 vs 1,735,000 elsewhere (gap = 55,000 penalties): ONE meaning everywhere, "Overdue" (no fees) + separate "Late fees", from one server field. The Dashboard "Members who owe" list must include members who owe only loan interest (Analytics lists 6, Dashboard 5). | api/handlers/payments.php (group_member_breakdown :1648, group_arrears_summary :2066); scripts/admin_dashboard_sql.js (:871, :1242, :2469); scripts/analytics_sql.js; tests/db/ContributionsTest.php | C money; rc | builder-critical | read-only part now; fix after G2 | php tests/run.php -> 0 failed; new asserts: dashboard overdue = group arrears overdue; an interest-only debtor is in the owing list |
+| C1a | Overdue + owing list (N1, N5). Root cause FIRST, written into this plan, then fix at the source (no hiding). Dashboard 1,790,000 vs 1,735,000 elsewhere (gap = 55,000 penalties): ONE meaning everywhere, "Overdue" (no fees) + separate "Late fees", from one server field. The Dashboard "Members who owe" list must include members who owe only loan interest (Analytics lists 6, Dashboard 5). | api/handlers/payments.php (group_member_breakdown :1648, group_arrears_summary :2066); scripts/admin_dashboard_sql.js (:871, :1242, :2469); scripts/analytics_sql.js; tests/db/ContributionsTest.php | C money; rc | builder-critical | read-only part now; fix after G2 | php tests/run.php -> 0 failed; new asserts: dashboard overdue = group arrears overdue; an interest-only debtor is in the owing list (PREMISE FALSE 2026-12-07, see "C1 root causes" below: planner rewrites this assert and U7's "C1 N5") |
 | C1b | Payments "Collected this month 250,000" card vs the "200,000 of 400,000" bar (N2): root cause, then one definition with a plain caption. | api/handlers/payments.php (group_compliance_summary :2141, group_collections_breakdown :3841); scripts/manage_payments_sql.js (:756-806, :1279) | C money; rc | builder-critical | C1a | php tests/run.php -> 0 failed; new assert: card and bar read the same month total |
 | C1c | Interest 247,500 / 217,500 / 67,500 (N3): root cause; label each figure for what it is (charged on loans / received this cycle / received all time) or fix the reader that is wrong. | scripts/manage_loans_sql.js (:1097-1108); scripts/interest_penalties_sql.js (:434); scripts/analytics_sql.js; api/handlers/payments.php (:2654-2860) | C money; rc | builder-critical | C1b | php tests/run.php -> 0 failed; the cause and the chosen labels are written in this plan |
 | C2 | RECORD AND APPROVE. (1) Extract approve_payment's in-tx body into payment_approve_core_in_tx(PDO, caller, payment row). approve_payment calls it; no second copy. (2) payment_record_core_in_tx: when the caller role is in PAYMENT_ADMIN_ROLES and onBehalf, call the approve core in the SAME transaction (approvedBy = recorder, penalty settled as on approve). (3) record_repayment: admin role and borrower != caller -> insert approved and run repayment_apply_approved in one transaction. (4) The envelope's awaitingApproval reflects the real status. (5) A claim already pending still refuses with 409 (the admin approves or rejects it first). (6) The caller recording their OWN payment stays pending (Q2). The sheet bulk save inherits all of this: update the sheet.php:617 comment. Flip the tests listed above; NEW test file. | api/handlers/payments.php (:2936, :3292, :3326, :3396); api/handlers/repayments.php (:634, :798, :969); api/handlers/sheet.php (:543, :617); tests/db/RecordCoreTest.php; tests/db/ContributionsTest.php; tests/db/SheetSaveTest.php; tests/db/RecordApproveTest.php (NEW) | C money, decision logic, state; S1 then rc + fr | builder-critical | G3, S1 | php tests/run.php -> 0 failed; RecordApproveTest: admin record -> approved, approvedBy = recorder, penalty_settlements row, standing recomputed; member upload -> pending; own payment -> pending; repayment by admin -> approved, schedule moved |
@@ -110,6 +110,46 @@ fr = final-review (Fable). JS check = `node --input-type=module --check < <file>
 | C7 | Give loan + expense entry modules. Extract openNewLoanModal/loans.force (manage_loans_sql.js:1805-1900) into a NEW shared module (Loans uses it unchanged). NEW expense form: record + void with reason, calls expenses.* only. | scripts/give_loan.js (NEW); scripts/expense_form.js (NEW); scripts/manage_loans_sql.js (:1805-1900) | C money; rc | builder-critical | C3, C6 | JS check -> exit 0; full_pass -> NEW step "New loan from Loans still works" PASS |
 | C8 | Rates in ONE place (decision 3). Rules > Governance, renamed "Group settings", gains: loanInterestRateMonth1/2/3, loanInterestCalculationMethod, contribution/loan PenaltyDailyAmount + GracePeriodDays, seedMoneyAmount, monthlyContributionAmount, monthlyContributionDayOfMonth. Each enabled flag and its price go in ONE rules.update (the 95b3283 guard refuses an enabled penalty with no price). senior_admin only, as today. The Payments "Rates & penalties" modal and the Loans interest/penalty fields become links (manage_rules.html?tab=governance). Loans keeps min/max/max-active, the arrears/penalties gates and forced loans (the only path). interest_penalties.html redirects to Rules. | pages/manage_rules.html (:486-760); scripts/manage_rules_sql.js (:213-470); scripts/manage_payments_sql.js (:2550-2623); scripts/manage_loans_sql.js (:2274-2382); pages/interest_penalties.html (redirect tag only); scripts/spa-router.js | C money rules, decision logic, access; rc | builder-critical | G2, B0, U2 | JS check -> exit 0; full_pass -> NEW step "Group settings saves rates -> rules.get shows them; Payments/Loans show the link" PASS |
 | C9 | Invite on Members, Broadcast in Messages (decision 4). Move the invite link + email invite + list from approve_registrations_sql.js into a NEW panel that Members opens with an "Invite" button (Members gets an "Invited" tab). Move compose + recent from broadcast_notifications_sql.js into a NEW panel that Messages opens for admins ("Message everyone"). Sending code moves unchanged. The old pages redirect (manage_members.html?tab=invited, messages.html?tab=everyone). Update full_pass :286-299 and :483. | scripts/invite_panel.js (NEW); scripts/broadcast_panel.js (NEW); scripts/manage_members_new_sql.js; pages/manage_members.html; scripts/messages_sql.js; pages/messages.html; pages/approve_registrations.html + pages/broadcast_notifications.html (redirect tag only); scripts/spa-router.js (both leave PAGE_CONFIG); tests/browser/full_pass.mjs | C outbound messages, people's data; rc | builder-critical | B0, U3 | full_pass -> flow 2 "send an email invite" PASS from Members; NEW step "Message everyone from Messages -> broadcasts.list shows it" PASS |
+
+#### C1 root causes (read-only investigation 2026-12-07; figures confirmed on the TEST DB, Demo Savings Group, today 2026-12-07)
+**C1a Overdue / owing list.** Cause: two correct server figures under one word. payments.groupArrears (payments.php:2094):
+arrears 1,735,000 + penaltyAccrued 55,000 (25,000 + 25,000 seed, 5,000 October) = totalArrears 1,790,000, which the Dashboard
+calls "overdue" (admin_dashboard_sql.js:345-350, :811, :2690). No-fee readers: Payments compliance toDate.overdue/outstanding
+(manage_payments_sql.js:1209-1211), Sheet "Still owed" (sheet.php:66, group_sheet_sql.js:321), Analytics loadLiveArrears
+(analytics_sql.js:311-367, browser sum of payments.obligations over members.list, not active only); equal today only as
+notYetDue = 0. Top debtor: memberBreakdown?figure=arrears (payments.php:1648; dashboard :871/:1242) adds fees into the same
+member total (:1803/:1819/:1835): 1,070,000 + 25,000 = 1,095,000. List 5 vs 6: Analytics (:1166-1171) adds cycle.equity
+interestOwed (cycle.php:1090, committed - paid, NOT date-bound); the 6th (30,000) took a 3-month loan 2026-12-06 and has
+repaid 550,000 of 780,000: nothing due, AHEAD. PREMISE FALSE: Dashboard (5) right, Analytics wrong; planner drops "add
+interest-only debtor". Also "past due" = membersInArrears (fee-only debtors too, :2021) vs Payments membersBehind.
+Fix: "Overdue" = groupArrears.arrears + "Late fees" = penaltyAccrued, apart (dashboard :350/:811/:2690); memberBreakdown
+per member overdue + lateFees; Analytics drops interestOwed from the flag, no browser sums. Test (ContributionsTest): arrears
+= compliance overdue = sum(breakdown overdue) with notYetDue > 0 + a fee owed; fee-only debtor same on both; early payer not listed.
+
+**C1b Collected this month 250,000 vs bar 200,000.** Cause: two different questions. Card = manage_payments_sql.js:1173-1182:
+the BROWSER sums (numberOf, float) every approved/completed payment of ANY type whose paidAt/createdAt falls in the
+browser's current month (inAcctPeriod :569) = cash received in December: 4 x 50,000 December + 50,000 September paid
+late on 6 Dec = 250,000. Bar = compliance collectedThisMonth (payments.php:2284-2292, payment_settled_minor for
+monthly_contribution with month = December, by obligation month not pay date) = December dues paid, 200,000 of
+400,000. Both are real; the card breaks the no-client-maths rule and uses the browser clock. The period drill
+(payments.php:2461, by obligation month) has no by-pay-date figure to reuse.
+Fix: server field (compliance `receivedInPeriod` for every selector value all/month/quarter/year/q1-q4, SUM of settled
+amountPaid by COALESCE(paidAt, createdAt) on the server clock, integer minor) replaces the browser sum. Labels: card "Money received in December (any month owed)";
+bar "December contributions paid". Test: fixture pays a past month in the current month -> received = bar + that
+payment; bar = sum of current-month contribution rows only.
+
+**C1c Interest 247,500 / 217,500 / 67,500.** Cause: 247,500 = loans.list summary.totalInterest (loans.php:701, every
+row's scheduled totalInterest: 180,000 active + 67,500 completed) = interest CHARGED, all time; right figure, right
+label (manage_loans_sql.js:1097). 217,500 = accountingSummary interestEarned (payments.php:2741-2750, interestPortion
+of approved loan_payments, no cycle filter) = interest RECEIVED, all time (150,000 + 67,500), read by Dashboard
+(admin_dashboard_sql.js:1720-1725), Reports (financial_reports_sql.js:407), Analytics (:387); Analytics info says "this
+cycle" (:1295) - wrong. 247,500 - 217,500 = 30,000 = interest still to be paid. 67,500 = WRONG READER: interest_penalties_sql.js:402 keeps only status
+disbursed/completed (the repaying loan here is `approved`, so it is dropped) and :429 sums scheduled
+totalInterest (charged, not collected) in the browser, labelled "Total Interest Collected" (:434). It equals the
+completed loan's charged interest by coincidence. Fix: Interest & Penalties reads accountingSummary.interestEarned as
+"Interest received (all time)"; Analytics :1295 -> "all time"; loans.php:701 totalInterest scoped to issued statuses
+like :711. Labels: "Interest charged on loans" / "Interest received" / "Interest still to be paid". Test: part-repaid
+`approved` loan -> charged - received = still to pay; Interest & Penalties figure = interestEarned.
 
 ### Lead 2: db-builder
 | # | What | Files (exact) | Risk / review | Owner | Depends | Proof |
@@ -180,3 +220,13 @@ OPEN QUESTIONS FOR THE OWNER (answered above):
 - Q4 (risk from C2, not built unasked): once admin records count at once, payments.reject / repayments.reject only act on
   pending rows, so a typed mistake (also a bulk Sheet save) has NO correction route. Recommended: a "reverse entry" with a
   reason (like expense void) as a follow-up FEATURE; until then the admin corrects with a member-side adjustment only.
+
+## LATER (from reviews, 2026-12-07)
+- C1 (2c41080): c1b test uses only seed money (bar 0): add a past-month contribution paid this month, assert received = bar + it.
+- C1: a top-up rewrites paidAt (payments.php ~3317), so the whole row counts in the top-up month.
+- C1: browser money sums remain at manage_payments_sql.js ~971 (category cards) and analytics_sql.js ~324/342/457 -> fold into U2/U7.
+- C1: stale comment manage_payments_sql.js ~1066-1073; Analytics follow-up list sorted by total owed but shows overdue.
+- U3 (34af40f): Close-only payment-details modal button now sits left; Rules top bar lost the group name (manage_rules_sql.js ~148);
+  Dashboard long en-US date (admin_dashboard_sql.js ~2817/~3006); messages_sql.js ~539/547 "Go to Manage Loans/Payments".
+- Share-out (b): cycle.payout.adjust amount > 13 digits -> 500 not 422; cycle.payouts.list lacks payoutComputed/adjustmentReason;
+  in 2-3 member groups the open-loan totals on cycle.pool reveal another member's loan; early settle leaves payments with no window.

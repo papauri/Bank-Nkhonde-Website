@@ -1,4 +1,4 @@
--- Bank Nkhonde schema, generated 2026-12-03 from the test DB by tools/dump_schema.php.
+-- Bank Nkhonde schema, generated 2026-12-07 from the test DB by tools/dump_schema.php.
 -- Load into an EMPTY database.
 -- Owner-approved launch snapshot (2026-12-03), the exception to CLAUDE.md's no-.sql-files rule.
 -- Structure only: 26 tables, 0 views, no rows.
@@ -72,6 +72,8 @@ CREATE TABLE `cycle_payouts` (
   `memberStatus` varchar(20) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `capitalReturn` decimal(15,2) NOT NULL DEFAULT '0.00',
   `loanOffsetAmount` decimal(15,2) DEFAULT NULL,
+  `payoutComputed` decimal(15,2) DEFAULT NULL,
+  `adjustmentReason` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   PRIMARY KEY (`payoutId`),
   UNIQUE KEY `uq_cycle_payout` (`groupId`,`uid`,`cycleStartDate`),
   KEY `idx_cycle_payouts_groupId` (`groupId`),
@@ -169,6 +171,7 @@ CREATE TABLE `group_rules` (
   `overdueLoanPolicy` enum('keep_on_loan','rollover') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'keep_on_loan',
   `loansEnabled` tinyint(1) NOT NULL DEFAULT '1',
   `loanMaxSavingsMultiple` decimal(6,2) DEFAULT NULL,
+  `showDividendPool` tinyint(1) NOT NULL DEFAULT '1',
   PRIMARY KEY (`groupRuleId`),
   UNIQUE KEY `uq_group_rules_groupId` (`groupId`),
   CONSTRAINT `fk_group_rules_groupId` FOREIGN KEY (`groupId`) REFERENCES `groups` (`groupId`) ON DELETE CASCADE ON UPDATE CASCADE
@@ -426,6 +429,8 @@ CREATE TABLE `members` (
   `exitSettledBy` varchar(128) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `exitLoanWrittenOff` decimal(15,2) DEFAULT NULL,
   `exitPaidTo` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `exitInterestShare` decimal(15,2) DEFAULT NULL,
+  `exitPenaltyShare` decimal(15,2) DEFAULT NULL,
   PRIMARY KEY (`groupId`,`uid`),
   KEY `idx_members_uid` (`uid`),
   KEY `idx_members_invitedBy` (`invitedBy`),

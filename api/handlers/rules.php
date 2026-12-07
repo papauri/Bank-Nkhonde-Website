@@ -32,7 +32,7 @@ const RULES_SELECT_COLUMNS = 'groupId, '
     . 'loanPenaltyPeriod, loanPenaltyMonthlyAmount, '
     . 'contributionPenaltyDailyRate, contributionPenaltyMonthlyRate, contributionPenaltyType, '
     . 'contributionPenaltyGracePeriodDays, contributionPenaltyDailyAmount, shareOutPenalties, '
-    . 'shareOutInterestMethod, shareOutReturnsCapital, loanPenaltyEnabled, contributionPenaltyEnabled, '
+    . 'shareOutInterestMethod, shareOutReturnsCapital, showDividendPool, loanPenaltyEnabled, contributionPenaltyEnabled, '
     . 'contributionPenaltyPeriod, contributionPenaltyMonthlyAmount, '
     . 'cycleDurationStartDate, cycleDurationEndDate, cycleDurationMonths, cycleDurationAutoRenew, '
     . 'loanRulesMaxLoanAmount, loanRulesMinCycleLoanAmount, loanRulesMaxActiveLoansByMember, '
@@ -760,7 +760,9 @@ if (!function_exists('update_rules')) {
              their own savings back alongside the dividend.
            - seedMoneyAllowPartialPayment: whether seed money may be paid in parts.
            - loansEnabled (D1): 0 = a savings-only club; loans.request and
-             loans.force refuse. Existing loans are unaffected. */
+             loans.force refuse. Existing loans are unaffected.
+           - showDividendPool (SHAREOUT_PLAN D4): 0 = members get 403 on
+             cycle.pool; admins always see it. */
         foreach (
             [
                 'loanPenaltyEnabled',
@@ -768,6 +770,7 @@ if (!function_exists('update_rules')) {
                 'shareOutReturnsCapital',
                 'seedMoneyAllowPartialPayment',
                 'loansEnabled',
+                'showDividendPool',
             ] as $boolFlag
         ) {
             if (array_key_exists($boolFlag, $body)) {

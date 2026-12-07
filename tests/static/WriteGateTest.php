@@ -42,7 +42,7 @@ bn_test('write_gate_exempt_list_is_pinned', function () {
     bn_assert_same([
         'register', 'login', 'logout', 'password.reset.*', 'email.verify.*', 'profile.*',
         'notifications.read', 'notifications.readAll', 'notifications.dismiss',
-        'groups.create', 'platform.*', 'cycle.settle', 'lifecycle.exit', 'lifecycle.settle',
+        'groups.create', 'platform.*', 'cycle.settle', 'cycle.payout.adjust', 'lifecycle.exit', 'lifecycle.settle',
     ], BN_WRITE_GATE_EXEMPT, 'BN_WRITE_GATE_EXEMPT');
 
     // Every entry matches at least one real route (no stale or misspelt entry).
@@ -60,6 +60,7 @@ bn_test('write_gate_exempt_list_is_pinned', function () {
 
 bn_test('write_gate_flag_matching', function () {
     bn_assert_same(false, bn_route_is_write('cycle.settle', 'POST'), 'cycle.settle (D4)');
+    bn_assert_same(false, bn_route_is_write('cycle.payout.adjust', 'POST'), 'cycle.payout.adjust (D4, preview only)');
     bn_assert_same(false, bn_route_is_write('lifecycle.exit', 'POST'), 'lifecycle.exit (D4)');
     bn_assert_same(false, bn_route_is_write('profile.update', 'POST'), 'profile.* wildcard');
     bn_assert_same(false, bn_route_is_write('password.reset.perform', 'POST'), 'password.reset.* wildcard');

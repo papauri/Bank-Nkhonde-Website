@@ -395,6 +395,14 @@ bn_test('shareout_e_resigned_principal_only_with_loan_and_d6_rounding', function
     bn_assert_same('131000.01', $s['heldNow'], 'held now');
     bn_assert_same('128000.01', $s['toPayOut'], 'to pay out');
     bn_assert_same('3000.00', $s['leftAfter'], 'left after = R interest kept by the group');
+    // Reviewer LATER (run b): R's exit-offset interest is not pooled (C9 keeps
+    // ExitCycleTest's resigned offsets unchanged) but is now REPORTED as kept.
+    bn_assert_same('3000.00', $s['keptByGroup']['exitOffsetCharges'], 'R offset interest reported as kept');
+    $keptMinor = 0;
+    foreach ($s['keptByGroup'] as $v) {
+        $keptMinor += money_to_minor($v);
+    }
+    bn_assert_same('3000.00', money_from_minor($keptMinor), 'here every kept line adds up to left after');
     bn_assert_same(true, $s['canSettle'], 'can settle');
 
     bn_call('cycle_settle', $c->chair, [], ['groupId' => $c->groupId, 'confirm' => true], 201, 'settle');
@@ -416,4 +424,566 @@ bn_test('shareout_e_resigned_principal_only_with_loan_and_d6_rounding', function
     $list = bn_call('cycle_payouts_list', $c->chair, ['groupId' => $c->groupId], [], 200, 'settled record');
     bn_assert_same(true, $list['summary']['balances'], 'settled record balances');
     bn_so_cash($c, 300000, 'after');
+});
+
+/* ---- Cash sufficiency (C1 b): a written-off loan's money is gone ----
+   A saves 100,000 (capital back); a DEFAULTED 50,000 loan (money lent, never
+   repaid, not cleared at share-out) leaves 50,000 in hand against a 100,000
+   payout. Preview: not sufficient; settle 409, nothing written. */
+bn_test('shareout_cash_refused_when_the_group_holds_too_little', function () {
+    $c = bn_so_group('Share-out cash', []);
+    $c->a = bn_fixture_member($c->groupId, 'member', 'A saver');
+    bn_so_pay($c, $c->a, 'seed_money', '100000.00');
+    bn_fixture_loan_row($c->groupId, $c->a, ['status' => 'defaulted', 'principalAmount' => '50000.00',
+        'approvedAmount' => '50000.00', 'totalRepayment' => '50000.00', 'remainingBalance' => '0.00']);
+    bn_so_cash($c, 5000000, 'with the written-off loan');
+
+    $p = bn_call('cycle_payout_preview', $c->chair, ['groupId' => $c->groupId], [], 200, 'preview');
+    $s = $p['summary'];
+    bn_assert_same('50000.00', $s['heldNow'], 'held now');
+    bn_assert_same('100000.00', $s['toPayOut'], 'to pay out');
+    bn_assert_same('-50000.00', $s['leftAfter'], 'left after is negative');
+    bn_assert_same(false, $s['cashSufficient'], 'not sufficient');
+    bn_assert_same(false, $s['canSettle'], 'cannot settle');
+    bn_assert_same(null, bn_so_row($p, $c->a)['loanBalance'], 'a defaulted loan is not cleared');
+
+    $before = bn_so_snapshot($c);
+    $env = bn_call('cycle_settle', $c->chair, [], ['groupId' => $c->groupId, 'confirm' => true], 409, 'settle refused');
+    bn_assert_same('The group holds 50000.00 but the share-out would pay out 100000.00; the cycle cannot be settled.',
+        $env['error'] ?? null, 'cash refusal message');
+    bn_assert_same($before, bn_so_snapshot($c), 'nothing written');
+    bn_so_cash($c, 5000000, 'after the refused settle');
+});
+
+/* ---- Scenario D: cycle.pool (D4) ----
+   Chair, an admin, M1 (open loan 50,000 -> 7,500 interest), M2. Seeds
+   100,000 for admin, M1, M2. Pool 7,500 over 4 sharers = 1,875 each. */
+$bnSoD = new stdClass();
+
+function bn_so_ctx_d(stdClass $c): stdClass
+{
+    if (isset($c->groupId)) {
+        return $c;
+    }
+    $g = bn_so_group('Share-out D', []);
+    foreach (get_object_vars($g) as $k => $v) {
+        $c->$k = $v;
+    }
+    $c->admin = bn_fixture_member($c->groupId, 'admin', 'D admin');
+    $c->m1 = bn_fixture_member($c->groupId, 'member', 'D M1 borrower');
+    $c->m2 = bn_fixture_member($c->groupId, 'member', 'D M2 saver');
+    foreach ([$c->admin, $c->m1, $c->m2] as $uid) {
+        bn_so_pay($c, $uid, 'seed_money', '100000.00');
+    }
+    $c->loan = bn_so_loan($c, $c->m1, '50000', []);
+    return $c;
+}
+
+bn_test('shareout_d_pool_matches_the_preview_and_shows_only_my_line', function () use ($bnSoD) {
+    $c = bn_so_ctx_d($bnSoD);
+    $p = bn_call('cycle_payout_preview', $c->chair, ['groupId' => $c->groupId], [], 200, 'preview');
+    $s = $p['summary'];
+    foreach ([$c->chair, $c->admin, $c->m1, $c->m2] as $uid) {
+        $pool = bn_call('cycle_pool', $uid, ['groupId' => $c->groupId], [], 200, 'pool');
+        $row = bn_so_row($p, $uid);
+        $me = $pool['me'];
+        bn_assert_same($row['totalContributed'], $me['savings'], 'own savings = preview');
+        bn_assert_same($row['capitalReturn'], $me['savingsBack'], 'savings back = preview');
+        bn_assert_same($row['interestRefund'], $me['interestShare'], 'interest share = preview');
+        bn_assert_same($row['penaltyShare'], $me['penaltyShare'], 'penalty share = preview');
+        bn_assert_same($row['payoutAmount'], $me['grossPayout'], 'gross = preview');
+        bn_assert_same($row['loanBalance'] ?? '0.00', $me['outstandingLoan'], 'own loan = preview');
+        bn_assert_same($row['netPayout'], $me['wouldReceive'], 'would receive = preview net');
+        bn_assert_same($s['groupInterestPool'], $pool['pool']['interestPool'], 'interest pool = preview');
+        bn_assert_same($s['interestPaidInCycle'], $pool['pool']['interestReceived'], 'interest received = preview');
+        bn_assert_same($s['interestClearedAtShareOut'], $pool['pool']['interestOnOpenLoans'], 'open-loan interest = preview');
+        bn_assert_same($s['groupPenaltyPool'], $pool['pool']['penaltyPool'], 'penalty pool = preview');
+        bn_assert_same($s['keptByGroup']['serviceFees'], $pool['pool']['serviceFeesKept'], 'fees kept = preview');
+        bn_assert_same(money_from_minor(money_to_minor($s['groupInterestPool']) + money_to_minor($s['distributedPenalties'])),
+            $pool['pool']['dividendPool'], 'dividend pool = interest + shared penalties');
+        // Nobody else's uid in the response.
+        $json = json_encode($pool);
+        foreach ([$c->chair, $c->admin, $c->m1, $c->m2] as $other) {
+            if ($other !== $uid) {
+                bn_assert_true(strpos($json, $other) === false, 'no other member uid in the pool response');
+            }
+        }
+    }
+    $pool = bn_call('cycle_pool', $c->m1, ['groupId' => $c->groupId], [], 200, 'pool M1');
+    bn_assert_same('7500.00', $pool['pool']['interestPool'], 'pool counts M1 open-loan interest');
+    bn_assert_same('0.00', $pool['pool']['interestReceived'], 'nothing received yet');
+    bn_assert_same(4, $pool['pool']['sharers'], 'four sharers');
+    bn_assert_same('1875.00', $pool['pool']['equalShare'], 'equal share');
+    bn_assert_same('57500.00', $pool['me']['outstandingLoan'], 'M1 own loan');
+    bn_assert_same('44375.00', $pool['me']['wouldReceive'], 'M1: 100,000 + 1,875 - 57,500');
+
+    $stranger = bn_fixture_user('D stranger');
+    bn_call('cycle_pool', $stranger, ['groupId' => $c->groupId], [], 403, 'non-member');
+});
+
+bn_test('shareout_d_switch_off_hides_the_pool_from_members_only', function () use ($bnSoD) {
+    $c = bn_so_ctx_d($bnSoD);
+    bn_assert_same(1, (int) bn_row('SELECT showDividendPool FROM group_rules WHERE groupId = :g',
+        [':g' => $c->groupId])['showDividendPool'], 'shown by default');
+    bn_call('update_rules', $c->admin, [], ['groupId' => $c->groupId, 'showDividendPool' => false], 403,
+        'an admin cannot flip the switch');
+    bn_call('update_rules', $c->m2, [], ['groupId' => $c->groupId, 'showDividendPool' => false], 403,
+        'a member cannot flip the switch');
+    bn_call('update_rules', $c->chair, [], ['groupId' => $c->groupId, 'showDividendPool' => 'maybe'], 422, 'not a boolean');
+    bn_call('update_rules', $c->chair, [], ['groupId' => $c->groupId, 'showDividendPool' => false], 200, 'senior admin hides it');
+    $r = bn_call('get_rules', $c->chair, ['groupId' => $c->groupId], [], 200, 'rules.get');
+    bn_assert_same(0, (int) $r['showDividendPool'], 'stored 0');
+
+    $env = bn_call('cycle_pool', $c->m2, ['groupId' => $c->groupId], [], 403, 'member while hidden');
+    bn_assert_same('The dividend pool is hidden by your group admin.', $env['error'] ?? null, 'hidden message');
+    foreach ([$c->chair, $c->admin] as $uid) {
+        $pool = bn_call('cycle_pool', $uid, ['groupId' => $c->groupId], [], 200, 'admin while hidden');
+        bn_assert_same(false, $pool['showDividendPool'], 'admin sees the switch is off');
+    }
+    bn_call('update_rules', $c->chair, [], ['groupId' => $c->groupId, 'showDividendPool' => true], 200, 'shown again');
+    bn_call('cycle_pool', $c->m2, ['groupId' => $c->groupId], [], 200, 'member once shown');
+});
+
+/* ---- D8: manual payout adjustments ----
+   Chair, A, B, C, an admin (joined in that order), seeds 100,000 each; C has
+   an open 50,000 loan (57,500 cleared). Pool 7,500 / 5 sharers = 1,500:
+   gross 101,500 each, total 507,500; held 450,000 = total net. */
+$bnSoE8 = new stdClass();
+
+function bn_so_ctx_d8(stdClass $c): stdClass
+{
+    if (isset($c->groupId)) {
+        return $c;
+    }
+    $g = bn_so_group('Share-out D8', []);
+    foreach (get_object_vars($g) as $k => $v) {
+        $c->$k = $v;
+    }
+    $c->a = bn_fixture_member($c->groupId, 'member', 'D8 A');
+    $c->b = bn_fixture_member($c->groupId, 'member', 'D8 B');
+    $c->c = bn_fixture_member($c->groupId, 'member', 'D8 C borrower');
+    $c->admin = bn_fixture_member($c->groupId, 'admin', 'D8 admin');
+    foreach ([$c->chair => 6, $c->a => 5, $c->b => 4, $c->c => 3, $c->admin => 2] as $uid => $days) {
+        bn_set_member_joined($c->groupId, $uid, date('Y-m-d H:i:s', strtotime("-{$days} days")));
+        bn_so_pay($c, $uid, 'seed_money', '100000.00');
+    }
+    $c->loan = bn_so_loan($c, $c->c, '50000', []);
+    return $c;
+}
+
+function bn_so_adjust(stdClass $c, array $adjustments, int $expect, string $label, ?string $uid = null): array
+{
+    return bn_call('cycle_payout_adjust_preview', $uid ?? $c->chair, [],
+        ['groupId' => $c->groupId, 'adjustments' => $adjustments], $expect, $label);
+}
+
+/** Sum of the gross column, in minor units. */
+function bn_so_gross_sum(array $preview): int
+{
+    $sum = 0;
+    foreach ($preview['members'] as $m) {
+        $sum += money_to_minor($m['payoutAmount']);
+    }
+    return $sum;
+}
+
+bn_test('shareout_d8_one_member_up_others_down_equally_total_unchanged', function () use ($bnSoE8) {
+    $c = bn_so_ctx_d8($bnSoE8);
+    $base = bn_call('cycle_payout_preview', $c->chair, ['groupId' => $c->groupId], [], 200, 'plain preview');
+    bn_assert_same('101500.00', bn_so_row($base, $c->a)['payoutAmount'], 'A gross: 100,000 + 7,500 / 5');
+    bn_assert_same('507500.00', $base['summary']['totalPayout'], 'total gross');
+    bn_assert_same(null, bn_so_row($base, $c->a)['payoutComputed'], 'no adjustment: payoutComputed null');
+
+    // A up to 110,000.01: difference -8,500.01 over chair, B, C, admin (4).
+    // floor(-850001 / 4) = -212501, remainder 3 -> chair, B, C (earliest) +1.
+    $p = bn_so_adjust($c, [['uid' => $c->a, 'amount' => '110000.01', 'reason' => '[TEST] committee bonus']], 200, 'adjust A');
+    $a = bn_so_row($p, $c->a);
+    bn_assert_same('110000.01', $a['payoutAmount'], 'A pinned');
+    bn_assert_same(true, $a['adjusted'], 'A adjusted');
+    bn_assert_same('[TEST] committee bonus', $a['adjustmentReason'], 'A reason');
+    bn_assert_same('99375.00', bn_so_row($p, $c->chair)['payoutAmount'], 'chair: -2,125.00');
+    bn_assert_same('99375.00', bn_so_row($p, $c->b)['payoutAmount'], 'B: -2,125.00');
+    bn_assert_same('99375.00', bn_so_row($p, $c->c)['payoutAmount'], 'C: -2,125.00');
+    bn_assert_same('41875.00', bn_so_row($p, $c->c)['netPayout'], 'C net = 99,375 - 57,500');
+    bn_assert_same('99374.99', bn_so_row($p, $c->admin)['payoutAmount'], 'admin (latest joiner): -2,125.01');
+    bn_assert_same(null, bn_so_row($p, $c->b)['adjustmentReason'], 'no reason on an unpinned row');
+    foreach ($p['members'] as $m) {
+        bn_assert_same(bn_so_row($base, $m['uid'])['payoutAmount'], $m['payoutComputed'], 'computed gross on every row');
+    }
+    bn_assert_same(50750000, bn_so_gross_sum($p), 'group total unchanged to the tambala');
+    bn_assert_same('507500.00', $p['summary']['totalPayout'], 'summary total unchanged');
+    bn_assert_same('450000.00', $p['summary']['totalNetPayout'], 'net total unchanged');
+    bn_assert_same(true, $p['summary']['adjusted'], 'adjusted flag');
+    bn_assert_same(true, $p['summary']['balances'], 'balances');
+    bn_assert_same(0, count(bn_rows('SELECT payoutId FROM cycle_payouts WHERE groupId = :g', [':g' => $c->groupId])),
+        'a preview writes nothing');
+});
+
+bn_test('shareout_d8_two_members_adjusted', function () use ($bnSoE8) {
+    $c = bn_so_ctx_d8($bnSoE8);
+    // A 100,000.00 (-1,500), B 105,000.00 (+3,500): difference -2,000 over
+    // chair, C, admin = -666.67 / -666.67 / -666.66 (floor -66667, remainder 1).
+    $p = bn_so_adjust($c, [
+        ['uid' => $c->a, 'amount' => '100000', 'reason' => '[TEST] left early'],
+        ['uid' => $c->b, 'amount' => '105000.00', 'reason' => '[TEST] extra duty'],
+    ], 200, 'adjust A and B');
+    bn_assert_same('100000.00', bn_so_row($p, $c->a)['payoutAmount'], 'A');
+    bn_assert_same('105000.00', bn_so_row($p, $c->b)['payoutAmount'], 'B');
+    bn_assert_same('100833.34', bn_so_row($p, $c->chair)['payoutAmount'], 'chair takes the odd tambala');
+    bn_assert_same('100833.33', bn_so_row($p, $c->c)['payoutAmount'], 'C');
+    bn_assert_same('100833.33', bn_so_row($p, $c->admin)['payoutAmount'], 'admin');
+    bn_assert_same(50750000, bn_so_gross_sum($p), 'total unchanged');
+});
+
+bn_test('shareout_d8_refusals_change_nothing', function () use ($bnSoE8) {
+    $c = bn_so_ctx_d8($bnSoE8);
+    $before = bn_so_snapshot($c);
+    $env = bn_so_adjust($c, [['uid' => $c->c, 'amount' => '57499.99', 'reason' => '[TEST] x']], 422, 'C below own loan');
+    bn_assert_true(strpos((string) ($env['error'] ?? ''), 'below the loan balance cleared from it') !== false,
+        'below-balance message (' . ($env['error'] ?? '') . ')');
+    // A at 280,000 pushes the others down by 44,625 each: C 56,875 < 57,500.
+    bn_so_adjust($c, [['uid' => $c->a, 'amount' => '280000.00', 'reason' => '[TEST] x']], 422, 'spread pushes C below its loan');
+    bn_so_adjust($c, [['uid' => $c->a, 'amount' => '-5.00', 'reason' => '[TEST] x']], 422, 'negative amount');
+    bn_so_adjust($c, [['uid' => $c->a, 'amount' => '1.234', 'reason' => '[TEST] x']], 422, 'three decimals');
+    bn_so_adjust($c, [['uid' => $c->a, 'amount' => '100.00', 'reason' => '  ']], 422, 'missing reason');
+    bn_so_adjust($c, [['uid' => $c->a, 'amount' => '100.00', 'reason' => 'a'],
+        ['uid' => $c->a, 'amount' => '101.00', 'reason' => 'b']], 422, 'same member twice');
+    $all = [];
+    foreach ([$c->chair, $c->a, $c->b, $c->c, $c->admin] as $uid) {
+        $all[] = ['uid' => $uid, 'amount' => '101500.00', 'reason' => '[TEST] all'];
+    }
+    bn_so_adjust($c, $all, 422, 'every member pinned');
+    bn_so_adjust($c, [['uid' => bn_fixture_user('D8 stranger'), 'amount' => '1.00', 'reason' => 'x']], 422, 'not in the share-out');
+    bn_so_adjust($c, [['uid' => $c->a, 'amount' => '100.00', 'reason' => 'x']], 403, 'an admin cannot adjust', $c->admin);
+    bn_call('cycle_settle', $c->chair, [], ['groupId' => $c->groupId, 'confirm' => true,
+        'adjustments' => [['uid' => $c->c, 'amount' => '1.00', 'reason' => '[TEST] x']]], 422, 'settle refuses the same');
+    bn_assert_same($before, bn_so_snapshot($c), 'nothing written by any refusal');
+});
+
+bn_test('shareout_d8_settle_writes_exactly_the_previewed_figures_and_an_audit_row', function () use ($bnSoE8) {
+    $c = bn_so_ctx_d8($bnSoE8);
+    $adj = [['uid' => $c->a, 'amount' => '110000.01', 'reason' => '[TEST] committee bonus']];
+    $p = bn_so_adjust($c, $adj, 200, 'preview');
+    bn_call('cycle_settle', $c->chair, [], ['groupId' => $c->groupId, 'confirm' => true, 'adjustments' => $adj], 201, 'settle');
+
+    $rows = bn_rows("SELECT uid, payoutAmount, loanOffsetAmount, payoutComputed, adjustmentReason, payoutWithheld "
+        . "FROM cycle_payouts WHERE groupId = :g AND status = 'settled'", [':g' => $c->groupId]);
+    bn_assert_same(5, count($rows), 'five payout rows');
+    foreach ($rows as $row) {
+        $pr = bn_so_row($p, $row['uid']);
+        bn_assert_same($pr['payoutAmount'], $row['payoutAmount'], 'stored gross = previewed');
+        bn_assert_same($pr['netPayout'], money_from_minor(money_to_minor($row['payoutAmount'])
+            - ($row['loanOffsetAmount'] === null ? 0 : money_to_minor($row['loanOffsetAmount']))), 'stored net = previewed');
+        bn_assert_same($pr['payoutComputed'], $row['payoutComputed'], 'payoutComputed stored');
+        bn_assert_same($pr['adjustmentReason'], $row['adjustmentReason'], 'reason stored');
+        bn_assert_same('0.00', $row['payoutWithheld'], 'an adjustment withholds nothing');
+    }
+    $audit = bn_rows("SELECT performedBy, performedByRole, changesAfterJson FROM audit_logs WHERE groupId = :g "
+        . "AND action = 'cycle.payout.adjust'", [':g' => $c->groupId]);
+    bn_assert_same(1, count($audit), 'one audit row');
+    bn_assert_same($c->chair, $audit[0]['performedBy'], 'audit: who');
+    bn_assert_same('senior_admin', $audit[0]['performedByRole'], 'audit: role');
+    // MySQL's JSON type reorders object keys: compare key-sorted.
+    $lines = json_decode((string) $audit[0]['changesAfterJson'], true)['adjustments'] ?? [];
+    foreach ($lines as $i => $line) {
+        ksort($line);
+        $lines[$i] = $line;
+    }
+    bn_assert_same([['adjusted' => '110000.01', 'computed' => '101500.00', 'reason' => '[TEST] committee bonus',
+        'uid' => $c->a]], $lines, 'audit: every adjustment');
+
+    $list = bn_call('cycle_payouts_list', $c->chair, ['groupId' => $c->groupId], [], 200, 'settled record');
+    bn_assert_same(true, $list['summary']['balances'], 'settled record balances');
+    bn_assert_same('450000.00', $list['summary']['totalNetPayout'], 'settled net');
+    bn_so_cash($c, 0, 'after the adjusted share-out');
+    bn_assert_same('completed', bn_row('SELECT status FROM loans WHERE loanId = :l', [':l' => $c->loan])['status'],
+        'C loan cleared');
+});
+
+/* ---- Final review fix 1: an estate paid this cycle is never paid twice ----
+   split_equally, penalties shared, capital back. Chair, A, B, D seed 100,000
+   each. A and D each borrow 100,000 for 1 month and repay 115,000 (15,000
+   interest each); B's 40,000 loan is open (46,000: 6,000 interest cleared at
+   share-out). Contribution penalties paid: A 2,000, D 4,000. D dies; the
+   estate is priced on the pools as they stand (lifecycle path: paid interest
+   30,000 / 4 = 7,500; contribution penalties are not in that path, so 0):
+   107,500 = 100,000 + 7,500.
+   Cycle end, survivors chair/A/B:
+     interest pool = 15,000 (A) + 6,000 (B cleared) + 15,000 (D paid) - 7,500
+                   = 28,500 -> 9,500 each  (old code: 21,000; subtract-only: 13,500)
+     penalty pool  = 2,000 (A) + 4,000 (D) - 0 = 6,000 -> 2,000 each
+     gross 111,500 each; B net 65,500; total net 288,500
+   Profit received 30,000 + 6,000 + 6,000 = 42,000 = paid 7,500 + 28,500 + 6,000.
+   Cash held 636,000 in - 240,000 lent - 107,500 estate = 288,500 = net: left 0. */
+bn_test('shareout_estate_profit_share_comes_off_the_cycle_end_pools', function () {
+    $c = bn_so_group('Share-out estate', ['shareOutInterestMethod' => 'split_equally', 'shareOutPenalties' => 1,
+        'shareOutReturnsCapital' => 1]);
+    $c->a = bn_fixture_member($c->groupId, 'member', 'A repaid');
+    $c->b = bn_fixture_member($c->groupId, 'member', 'B open loan');
+    $c->d = bn_fixture_member($c->groupId, 'member', 'D deceased');
+    $seeds = [];
+    foreach ([$c->chair, $c->a, $c->b, $c->d] as $uid) {
+        $seeds[$uid] = bn_so_pay($c, $uid, 'seed_money', '100000.00');
+    }
+    bn_so_loan($c, $c->a, '100000', ['115000.00']);
+    bn_so_loan($c, $c->d, '100000', ['115000.00']);
+    $loanB = bn_so_loan($c, $c->b, '40000', []);
+    bn_so_contribution_penalty($c, $c->a, $seeds[$c->a], '2000.00');
+    bn_so_contribution_penalty($c, $c->d, $seeds[$c->d], '4000.00');
+
+    bn_call('lifecycle_record_exit', $c->chair, [], ['groupId' => $c->groupId, 'uid' => $c->d,
+        'reason' => 'deceased', 'paidTo' => '[TEST] next of kin'], 200, 'record death');
+    $s = bn_call('lifecycle_settle_estate', $c->chair, [], ['groupId' => $c->groupId, 'uid' => $c->d,
+        'confirmAmount' => '107500.00'], 200, 'estate: 100,000 savings + 7,500 interest share (unchanged)');
+    bn_assert_same('107500.00', $s['paidOut'], 'estate payout unchanged');
+    $m = bn_row('SELECT exitSettledAmount, exitInterestShare, exitPenaltyShare FROM members WHERE groupId = :g AND uid = :u',
+        [':g' => $c->groupId, ':u' => $c->d]);
+    bn_assert_same('107500.00', $m['exitSettledAmount'], 'estate stored');
+    bn_assert_same('7500.00', $m['exitInterestShare'], 'estate interest share stored');
+    bn_assert_same('0.00', $m['exitPenaltyShare'], 'estate penalty share stored');
+    bn_so_cash($c, 28850000, 'after the estate');
+
+    $p = bn_call('cycle_payout_preview', $c->chair, ['groupId' => $c->groupId], [], 200, 'preview');
+    bn_assert_same(3, count($p['members']), 'survivors only');
+    foreach ([$c->chair, $c->a, $c->b] as $uid) {
+        $r = bn_so_row($p, $uid);
+        bn_assert_same('9500.00', $r['interestRefund'], 'interest share (36,000 received - 7,500 already paid) / 3');
+        bn_assert_same('2000.00', $r['penaltyShare'], 'penalty share 6,000 / 3 (D\'s 4,000 included)');
+        bn_assert_same('111500.00', $r['payoutAmount'], 'gross');
+    }
+    bn_assert_same('65500.00', bn_so_row($p, $c->b)['netPayout'], 'B net = 111,500 - 46,000');
+    $sum = $p['summary'];
+    bn_assert_same('28500.00', $sum['groupInterestPool'], 'pool reduced by exactly the estate share');
+    bn_assert_same('6000.00', $sum['groupPenaltyPool'], 'penalty pool');
+    bn_assert_same('15000.00', $sum['estatesPaidThisCycle']['interestTheyPaid'], 'D interest joins the pool');
+    bn_assert_same('4000.00', $sum['estatesPaidThisCycle']['penaltiesTheyPaid'], 'D penalties join the pool');
+    bn_assert_same('7500.00', $sum['estatesPaidThisCycle']['interestShareAlreadyPaid'], 'estate share leaves the pool');
+    bn_assert_same('0.00', $sum['estatesPaidThisCycle']['penaltyShareAlreadyPaid'], 'no penalty share was paid');
+    // Every tambala of profit received is paid exactly once.
+    $profitPaid = money_to_minor($sum['groupInterestPool']) + money_to_minor($sum['distributedPenalties'])
+        + money_to_minor($m['exitInterestShare']) + money_to_minor($m['exitPenaltyShare']);
+    bn_assert_same('42000.00', money_from_minor($profitPaid), 'profit paid = profit received 42,000');
+    bn_assert_same('288500.00', $sum['heldNow'], 'held now');
+    bn_assert_same('288500.00', $sum['toPayOut'], 'to pay out');
+    bn_assert_same('0.00', $sum['leftAfter'], 'left after');
+    $keptMinor = 0;
+    foreach ($sum['keptByGroup'] as $v) {
+        $keptMinor += money_to_minor($v);
+    }
+    bn_assert_same($sum['leftAfter'], money_from_minor($keptMinor), 'kept lines add up to left after');
+    bn_assert_same(true, $sum['balances'], 'balances');
+    bn_assert_same(true, $sum['canSettle'], 'can settle');
+
+    // An estate settled without its stored split is refused, never guessed.
+    $set = bn_pdo()->prepare('UPDATE members SET exitInterestShare = :v WHERE groupId = :g AND uid = :u');
+    $set->execute([':v' => null, ':g' => $c->groupId, ':u' => $c->d]);
+    try {
+        $env = bn_call('cycle_payout_preview', $c->chair, ['groupId' => $c->groupId], [], 501, 'unrecorded estate split');
+        bn_assert_true(strpos((string) ($env['error'] ?? ''), 'before its interest and penalty shares were recorded') !== false,
+            'refusal names the estate (' . ($env['error'] ?? '') . ')');
+    } finally {
+        $set->execute([':v' => '7500.00', ':g' => $c->groupId, ':u' => $c->d]);
+    }
+
+    bn_call('cycle_settle', $c->chair, [], ['groupId' => $c->groupId, 'confirm' => true], 201, 'settle');
+    $rows = bn_rows("SELECT uid, payoutAmount, groupInterestPool FROM cycle_payouts WHERE groupId = :g AND status = 'settled'",
+        [':g' => $c->groupId]);
+    bn_assert_same(3, count($rows), 'three payout rows, none for the estate');
+    foreach ($rows as $row) {
+        bn_assert_same('111500.00', $row['payoutAmount'], 'stored gross');
+        bn_assert_same('28500.00', $row['groupInterestPool'], 'stored pool');
+    }
+    bn_assert_same('completed', bn_row('SELECT status FROM loans WHERE loanId = :l', [':l' => $loanB])['status'], 'B cleared');
+    $list = bn_call('cycle_payouts_list', $c->chair, ['groupId' => $c->groupId], [], 200, 'settled record');
+    bn_assert_same(true, $list['summary']['balances'], 'settled record balances');
+    bn_so_cash($c, 0, 'after the share-out');
+});
+
+/* A resigned principal_plus_share member is NOT paid mid-cycle (lifecycle.exit
+   moves no money): they share once, at cycle end, and nothing is deducted.
+   Chair, A, R seed 100,000; R borrows 100,000 and repays 115,000; split
+   equally: 15,000 / 3 = 5,000 each; profit paid 15,000 = received. */
+bn_test('shareout_resigned_principal_plus_share_shares_once_no_deduction', function () {
+    $c = bn_so_group('Share-out plus share', ['shareOutInterestMethod' => 'split_equally',
+        'exitPayoutPolicy' => 'principal_plus_share']);
+    $c->a = bn_fixture_member($c->groupId, 'member', 'A saver');
+    $c->r = bn_fixture_member($c->groupId, 'member', 'R resigns');
+    foreach ([$c->chair, $c->a, $c->r] as $uid) {
+        bn_so_pay($c, $uid, 'seed_money', '100000.00');
+    }
+    bn_so_loan($c, $c->r, '100000', ['115000.00']);
+    bn_call('lifecycle_record_exit', $c->chair, [], ['groupId' => $c->groupId, 'uid' => $c->r,
+        'reason' => 'resigned'], 200, 'resign R');
+    $p = bn_call('cycle_payout_preview', $c->chair, ['groupId' => $c->groupId], [], 200, 'preview');
+    foreach ([$c->chair, $c->a, $c->r] as $uid) {
+        bn_assert_same('5000.00', bn_so_row($p, $uid)['interestRefund'], 'one equal share each');
+        bn_assert_same('105000.00', bn_so_row($p, $uid)['payoutAmount'], 'gross');
+    }
+    bn_assert_same('15000.00', $p['summary']['groupInterestPool'], 'pool = interest received');
+    bn_assert_same('0.00', $p['summary']['estatesPaidThisCycle']['interestShareAlreadyPaid'], 'nothing paid mid-cycle');
+    bn_call('cycle_settle', $c->chair, [], ['groupId' => $c->groupId, 'confirm' => true], 201, 'settle');
+    bn_so_cash($c, 0, 'after');
+});
+
+/* ---- Final review fix 2: cycle.pool after settle; equalShare by method ----
+   refund_to_payer, capital back. Chair, M1 (open 50,000 -> 57,500), M2; seeds
+   100,000 for M1 and M2. M1 gross 107,500 (own interest back, C5), net 50,000. */
+bn_test('shareout_pool_after_settle_shows_the_settled_figures', function () {
+    $c = bn_so_group('Share-out pool settled', ['shareOutInterestMethod' => 'refund_to_payer']);
+    $c->m1 = bn_fixture_member($c->groupId, 'member', 'P M1 borrower');
+    $c->m2 = bn_fixture_member($c->groupId, 'member', 'P M2 saver');
+    foreach ([$c->m1, $c->m2] as $uid) {
+        bn_so_pay($c, $uid, 'seed_money', '100000.00');
+    }
+    bn_so_loan($c, $c->m1, '50000', []);
+
+    $pool = bn_call('cycle_pool', $c->m1, ['groupId' => $c->groupId], [], 200, 'pool before settle');
+    bn_assert_same(false, $pool['settled'], 'not settled yet');
+    bn_assert_same(null, $pool['pool']['equalShare'], 'no equal share under refund_to_payer');
+    bn_assert_same('50000.00', $pool['me']['wouldReceive'], 'M1 would receive 107,500 - 57,500');
+
+    bn_call('cycle_settle', $c->chair, [], ['groupId' => $c->groupId, 'confirm' => true], 201, 'settle');
+
+    $pool = bn_call('cycle_pool', $c->m1, ['groupId' => $c->groupId], [], 200, 'pool after settle');
+    bn_assert_same(true, $pool['settled'], 'settled');
+    bn_assert_true(!array_key_exists('wouldReceive', $pool['me']), 'no fresh "would receive" after settle');
+    bn_assert_same('107500.00', $pool['me']['grossPayout'], 'settled gross');
+    bn_assert_same('57500.00', $pool['me']['loanCleared'], 'settled loan cleared');
+    bn_assert_same('50000.00', $pool['me']['netPaid'], 'settled net, not the full gross');
+    bn_assert_same('7500.00', $pool['pool']['interestPool'], 'settled interest pool');
+    bn_assert_same('207500.00', $pool['pool']['totalPayout'], 'settled total gross');
+    bn_assert_same('150000.00', $pool['pool']['totalNetPaid'], 'settled total net');
+    bn_assert_same(null, $pool['pool']['equalShare'], 'no equal share after settle');
+    $json = json_encode($pool);
+    bn_assert_true(strpos($json, $c->m2) === false, 'no other member uid after settle');
+});
+
+/* ---- Two estates in one cycle; the estate-first refusals (decision 2026-12-07) ----
+   split_equally, capital back, penalties shared. Chair, A, D1, D2 seed 100,000.
+   A and D1 each borrow 100,000 and repay 115,000 (15,000 interest each); D2
+   paid a 2,000 contribution penalty. Deaths dated yesterday (inside the cycle);
+   D1's estate is settled before D2's death is recorded.
+   D1's estate: 30,000 / 4 = 7,500 -> 107,500. D2's estate is priced with D1
+   already out: 15,000 / 3 = 5,000 -> 105,000 (payouts NOT changed).
+   Survivors chair, A: interest 15,000 + 15,000 (D1) + 0 (D2) - 12,500 = 17,500
+   -> 8,750 each; penalties 2,000 -> 1,000 each; gross 109,750 each.
+   Profit received 32,000 = paid 7,500 + 5,000 + 17,500 + 2,000.
+   Cash 632,000 - 200,000 lent - 212,500 estates = 219,500 = net: left 0. */
+$bnSoTwo = new stdClass();
+
+function bn_so_ctx_two(stdClass $c): stdClass
+{
+    if (isset($c->groupId)) {
+        return $c;
+    }
+    $g = bn_so_group('Share-out two estates', ['shareOutInterestMethod' => 'split_equally', 'shareOutPenalties' => 1,
+        'shareOutReturnsCapital' => 1]);
+    foreach (get_object_vars($g) as $k => $v) {
+        $c->$k = $v;
+    }
+    $c->a = bn_fixture_member($c->groupId, 'member', 'A survivor');
+    $c->d1 = bn_fixture_member($c->groupId, 'member', 'D1 first estate');
+    $c->d2 = bn_fixture_member($c->groupId, 'member', 'D2 second estate');
+    $seeds = [];
+    foreach ([$c->chair, $c->a, $c->d1, $c->d2] as $uid) {
+        $seeds[$uid] = bn_so_pay($c, $uid, 'seed_money', '100000.00');
+    }
+    bn_so_loan($c, $c->a, '100000', ['115000.00']);
+    bn_so_loan($c, $c->d1, '100000', ['115000.00']);
+    bn_so_contribution_penalty($c, $c->d2, $seeds[$c->d2], '2000.00');
+    // D1 dies and is settled first; D2 dies after (D2 still in D1's pricing).
+    bn_call('lifecycle_record_exit', $c->chair, [], ['groupId' => $c->groupId, 'uid' => $c->d1,
+        'reason' => 'deceased', 'exitDate' => bn_day(-1)], 200, 'record D1 death');
+    bn_call('lifecycle_settle_estate', $c->chair, [], ['groupId' => $c->groupId, 'uid' => $c->d1,
+        'confirmAmount' => '107500.00'], 200, 'D1 estate 100,000 + 7,500');
+    bn_call('lifecycle_record_exit', $c->chair, [], ['groupId' => $c->groupId, 'uid' => $c->d2,
+        'reason' => 'deceased', 'exitDate' => bn_day(-1)], 200, 'record D2 death');
+    $c->d2Name = (string) bn_row('SELECT fullName FROM members WHERE groupId = :g AND uid = :u',
+        [':g' => $c->groupId, ':u' => $c->d2])['fullName'];
+    return $c;
+}
+
+bn_test('shareout_settle_refused_while_an_estate_of_this_cycle_is_unsettled', function () use ($bnSoTwo) {
+    $c = bn_so_ctx_two($bnSoTwo);
+    $p = bn_call('cycle_payout_preview', $c->chair, ['groupId' => $c->groupId], [], 200, 'preview');
+    bn_assert_same([['uid' => $c->d2, 'fullName' => $c->d2Name]], $p['summary']['unsettledEstates'], 'D2 listed as blocking');
+    bn_assert_same(false, $p['summary']['canSettle'], 'cannot settle');
+    $pool = bn_call('cycle_pool', $c->a, ['groupId' => $c->groupId], [], 200, 'pool');
+    bn_assert_same([$c->d2Name], $pool['pool']['unsettledEstates'], 'pool shows the blocking estate by name');
+    $before = bn_so_snapshot($c);
+    $env = bn_call('cycle_settle', $c->chair, [], ['groupId' => $c->groupId, 'confirm' => true], 409, 'settle refused');
+    bn_assert_same('Settle ' . $c->d2Name . '\'s estate first.', $env['error'] ?? null, 'refusal message');
+    bn_assert_same($before, bn_so_snapshot($c), 'nothing written');
+});
+
+bn_test('shareout_two_estates_in_one_cycle_profit_paid_equals_profit_received', function () use ($bnSoTwo) {
+    $c = bn_so_ctx_two($bnSoTwo);
+    bn_call('lifecycle_settle_estate', $c->chair, [], ['groupId' => $c->groupId, 'uid' => $c->d2,
+        'confirmAmount' => '105000.00'], 200, 'D2 estate 100,000 + 5,000 (priced with D1 out)');
+    $p = bn_call('cycle_payout_preview', $c->chair, ['groupId' => $c->groupId], [], 200, 'preview');
+    foreach ([$c->chair, $c->a] as $uid) {
+        bn_assert_same('8750.00', bn_so_row($p, $uid)['interestRefund'], 'interest share');
+        bn_assert_same('1000.00', bn_so_row($p, $uid)['penaltyShare'], 'penalty share');
+        bn_assert_same('109750.00', bn_so_row($p, $uid)['payoutAmount'], 'gross');
+    }
+    $s = $p['summary'];
+    bn_assert_same([], $s['unsettledEstates'], 'no blocking estate');
+    bn_assert_same('17500.00', $s['groupInterestPool'], 'pool');
+    $shares = bn_row('SELECT SUM(exitInterestShare) AS i, SUM(exitPenaltyShare) AS p FROM members WHERE groupId = :g',
+        [':g' => $c->groupId]);
+    $profitPaid = money_to_minor($s['groupInterestPool']) + money_to_minor($s['distributedPenalties'])
+        + money_to_minor($shares['i']) + money_to_minor($shares['p']);
+    bn_assert_same('32000.00', money_from_minor($profitPaid), 'profit paid (estates + survivors) = received 32,000');
+    bn_assert_same(true, $s['balances'], 'gate balances');
+    bn_assert_same('0.00', $s['leftAfter'], 'left after');
+    bn_call('cycle_settle', $c->chair, [], ['groupId' => $c->groupId, 'confirm' => true], 201, 'settle');
+    bn_so_cash($c, 0, 'after the share-out');
+});
+
+bn_test('lifecycle_estate_refused_once_its_cycle_is_shared_out', function () use ($bnSoTwo) {
+    $c = bn_so_ctx_two($bnSoTwo);
+    bn_assert_true(bn_rows("SELECT payoutId FROM cycle_payouts WHERE groupId = :g AND status = 'settled'",
+        [':g' => $c->groupId]) !== [], 'cycle settled by the previous test');
+    bn_call('lifecycle_record_exit', $c->chair, [], ['groupId' => $c->groupId, 'uid' => $c->a,
+        'reason' => 'deceased', 'exitDate' => bn_day(-1)], 200, 'death recorded after the share-out');
+    $before = bn_so_snapshot($c);
+    $env = bn_call('lifecycle_settle_estate', $c->chair, [], ['groupId' => $c->groupId, 'uid' => $c->a,
+        'confirmAmount' => '0.00'], 409, 'estate refused');
+    bn_assert_true(strpos((string) ($env['error'] ?? ''), 'already been shared out') !== false,
+        'refusal message (' . ($env['error'] ?? '') . ')');
+    $m = bn_row('SELECT exitSettledAt, exitSettledAmount FROM members WHERE groupId = :g AND uid = :u',
+        [':g' => $c->groupId, ':u' => $c->a]);
+    bn_assert_same(null, $m['exitSettledAt'], 'estate not settled');
+    bn_assert_same(null, $m['exitSettledAmount'], 'nothing paid');
+    bn_assert_same($before, bn_so_snapshot($c), 'nothing written');
+    bn_so_cash($c, 0, 'after the refused estate');
+});
+
+// Final review 2026-12-08: an estate is never paid while the deceased has a payment
+// waiting for approval (it would sit in no one's capital, or change the stored share).
+bn_test('lifecycle_estate_refused_while_the_deceased_has_a_pending_payment', function () {
+    $c = bn_so_group('Share-out estate pending', []);
+    $c->a = bn_fixture_member($c->groupId, 'member', 'A dies');
+    // The deceased's seed money is recorded but NOT approved yet.
+    $pending = bn_so_pay($c, $c->a, 'seed_money', '100000.00', [], false);
+    bn_call('lifecycle_record_exit', $c->chair, [], ['groupId' => $c->groupId, 'uid' => $c->a,
+        'reason' => 'deceased', 'exitDate' => bn_day(-1)], 200, 'death recorded');
+    $before = bn_so_snapshot($c);
+    $env = bn_call('lifecycle_settle_estate', $c->chair, [], ['groupId' => $c->groupId, 'uid' => $c->a,
+        'confirmAmount' => '0.00'], 409, 'estate refused while pending');
+    bn_assert_true(strpos((string) ($env['error'] ?? ''), 'waiting for approval') !== false,
+        'refusal message (' . ($env['error'] ?? '') . ')');
+    $m = bn_row('SELECT exitSettledAt FROM members WHERE groupId = :g AND uid = :u',
+        [':g' => $c->groupId, ':u' => $c->a]);
+    bn_assert_same(null, $m['exitSettledAt'], 'estate not settled');
+    bn_assert_same($before, bn_so_snapshot($c), 'nothing written');
+
+    bn_call('approve_payment', $c->chair, [], ['paymentId' => $pending], 200, 'approve the pending seed');
+    $p = bn_call('lifecycle_settle_estate', $c->chair, [], ['groupId' => $c->groupId, 'uid' => $c->a,
+        'confirmAmount' => '100000.00'], 200, 'estate after approval');
+    bn_assert_same('100000.00', $p['paidOut'], 'paid out once nothing is pending');
+    $m = bn_row('SELECT exitSettledAt, exitSettledAmount FROM members WHERE groupId = :g AND uid = :u',
+        [':g' => $c->groupId, ':u' => $c->a]);
+    bn_assert_true($m['exitSettledAt'] !== null, 'estate settled after approval');
+    bn_assert_same('100000.00', (string) $m['exitSettledAmount'], 'family gets the approved seed');
 });

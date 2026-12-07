@@ -436,6 +436,45 @@ if (!function_exists('lifecycle_settle_estate')) {
                 json_error('This estate has already been settled.', 409);
             }
 
+            /* THE ESTATE'S CYCLE IS ALREADY SHARED OUT (decision 2026-12-07).
+               Two ways that pays twice: (1) the current window is settled (the
+               window only moves when the admin sets the next cycle), so the
+               estate would be priced on pools the share-out already paid; (2)
+               the death is dated inside a settled window, so the member was
+               either paid in that share-out (death recorded later) or their
+               profit was shared among the survivors. Refuse; nothing is paid. */
+            [$cycleStart] = cycle_window($pdo, $groupId);
+            $covered = $pdo->prepare(
+                'SELECT COUNT(*) FROM cycle_payouts '
+                . "WHERE groupId = :groupId AND status = 'settled' AND cycleStartDate <= :d1 AND cycleEndDate > :d2"
+            );
+            $exitDate = (string) ($member['exitDate'] ?? '');
+            $covered->execute([':groupId' => $groupId, ':d1' => $exitDate, ':d2' => $exitDate]);
+            if (cycle_settled_window($pdo, $groupId, $cycleStart) !== null
+                || ($exitDate !== '' && (int) $covered->fetchColumn() > 0)) {
+                json_error('The cycle this member died in has already been shared out. Paying the estate now '
+                    . 'would pay money that was already shared. Nothing was paid.', 409);
+            }
+
+            /* NOTHING OF THEIRS MAY BE WAITING FOR APPROVAL (final review 2026-12-08).
+               A contribution approved after the estate is paid would sit in no one's
+               capital (the family's money silently kept); a loan repayment approved
+               after it changes the interest the deceased paid, so the stored profit
+               share no longer matches and the share-out can no longer be priced.
+               Approve or reject them first; nothing is paid. */
+            $pendPay = $pdo->prepare(
+                "SELECT COUNT(*) FROM payments WHERE groupId = :groupId AND uid = :uid AND approvalStatus = 'pending'"
+            );
+            $pendPay->execute([':groupId' => $groupId, ':uid' => $uid]);
+            $pendRep = $pdo->prepare(
+                "SELECT COUNT(*) FROM loan_payments WHERE groupId = :groupId AND uid = :uid AND status = 'pending'"
+            );
+            $pendRep->execute([':groupId' => $groupId, ':uid' => $uid]);
+            if ((int) $pendPay->fetchColumn() > 0 || (int) $pendRep->fetchColumn() > 0) {
+                json_error('This member still has a payment or loan repayment waiting for approval. '
+                    . 'Approve or reject it first, then settle the estate. Nothing was paid.', 409);
+            }
+
             $loan = lifecycle_outstanding_loan_minor($pdo, $groupId, $uid);
             // TRUE: a deceased member's own savings always go back to their
             // family, whatever the group's cycle-end capital rule says.
@@ -470,14 +509,27 @@ if (!function_exists('lifecycle_settle_estate')) {
                 }
             }
 
+            /* The PROFIT part of the estate payout, stored so the cycle-end
+               share-out can take it off the pools (it was paid from them now;
+               cycle_shareout_compute). The payout itself is unchanged:
+               capital + interest share + penalty share = what is paid. */
+            $interestShareMinor = $ent['found'] ? (int) $ent['row']['interestRefundMinor'] : 0;
+            $penaltyShareMinor = $ent['found'] ? (int) $ent['row']['penaltyShareMinor'] : 0;
+            if ($ent['capitalMinor'] + $interestShareMinor + $penaltyShareMinor !== $entitledMinor) {
+                throw new RuntimeException('Estate payout does not reconcile; nothing was paid.');
+            }
+
             $settle = $pdo->prepare(
                 'UPDATE members SET exitSettledAmount = :amount, exitSettledAt = NOW(), '
+                . 'exitInterestShare = :interestShare, exitPenaltyShare = :penaltyShare, '
                 . 'exitSettledBy = :by, exitLoanWrittenOff = :writtenOff, '
                 . 'exitPaidTo = COALESCE(:paidTo, exitPaidTo), updatedAt = NOW() '
                 . 'WHERE groupId = :groupId AND uid = :uid AND exitSettledAt IS NULL'
             );
             $settle->execute([
                 ':amount' => money_from_minor($entitledMinor),
+                ':interestShare' => money_from_minor($interestShareMinor),
+                ':penaltyShare' => money_from_minor($penaltyShareMinor),
                 ':by' => (string) $caller['uid'],
                 ':writtenOff' => money_from_minor($loan['minor']),
                 ':paidTo' => $paidTo === '' ? null : $paidTo,
