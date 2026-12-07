@@ -41,6 +41,7 @@
 import { requireSession, apiGet, apiPost, logout, ApiError, redirectToLogin } from "./api.js";
 import { formatCurrency } from "./utils_financial.js";
 import { cycleMonths } from "./obligation_months.js";
+import { emptyState } from "./ui.js?v=20261210";
 import { attachCardInfo, infoContent, closeInfoPanel } from "./card_info.js";
 
 // Admin-equivalent roles: who may see the admin dashboard for a group.
@@ -212,7 +213,6 @@ async function loadDashboardAfterGroupSelection() {
 
   updateCurrentDate();
   renderDashboardStats();
-  renderCollectionTrends();
   loadPendingApprovals();
   loadDuePayments();
   // Re-scope the Collections tile to the month-filter's current selection
@@ -220,6 +220,7 @@ async function loadDashboardAfterGroupSelection() {
   // groupData.payments is populated. Runs after renderDashboardStats so it
   // overrides that function's server-summary (whole-group) figure.
   applyDashboardMonthFilter();
+  loadHealthLines(groupId);
 }
 
 /**
@@ -352,12 +353,9 @@ function renderDashboardStats() {
  * Re-scope the Collections stat tile ONLY to the #dashboardMonthFilter
  * selection ("all" = whole current year, or a single month), re-aggregating
  * groupData.payments client-side — no new fetch, no server call. Every other
- * stat tile (Active Loans, Pending, Arrears) and the Collection Trends chart
- * are left untouched by this function.
+ * stat tile (Active Loans, Pending, Arrears) is left untouched by this function.
  *
- * Uses the SAME verified-row extraction as renderCollectionTrends
- * (isVerifiedPayment + toMinor(p.amountPaid)) so this never introduces a new
- * definition of "collected" or any float arithmetic.
+ * Reads verified rows only (isVerifiedPayment + toMinor(p.amountPaid)), in integer minor units.
  */
 function applyDashboardMonthFilter() {
   const select = document.getElementById("dashboardMonthFilter");
@@ -378,8 +376,8 @@ function applyDashboardMonthFilter() {
   if (labelEl) {
     labelEl.textContent =
       scope === "all"
-        ? `Collections — ${currentYear}`
-        : `Collections — ${scope.slice(0, 3)} ${currentYear}`;
+        ? `Paid for ${currentYear}`
+        : `Paid for ${scope.slice(0, 3)} ${currentYear}`;
   }
 
   /* THE FILTER NOW SCOPES THE PAGE, NOT ONE TILE.
@@ -388,14 +386,12 @@ function applyDashboardMonthFilter() {
      year — the page said "August" in one place and meant "2026" everywhere
      else, which is worse than not filtering at all.
 
-     FLOWS are re-scoped: collections, the month-by-month chart, and Group
-     Health's per-stream figures. BALANCES are not, and must not be — "how much
+     FLOWS are re-scoped: the money-paid card. BALANCES are not, and must not be — "how much
      is outstanding" is a position as of today, not a thing that happened in
      August, and filtering it would invent a figure that never existed. Those
      tiles are LABELLED instead, so the distinction is visible rather than
      assumed. */
   applyScopeToBalanceCards(scope, currentYear);
-  renderGroupHealth(currentGroupId(), scope);
 }
 
 /**
@@ -433,201 +429,7 @@ function applyScopeToBalanceCards(scope, year) {
     note.className = "stat-scope-note";
     filter.appendChild(note);
   }
-  note.textContent = `Showing ${scope} ${year} collections. Active loans, pending approvals `
-    + "and contributions overdue are always today's position.";
-}
-
-/* ------------------------------------------------------------------ *
- * Collection trends (monthly bars, built with createElement)
- * ------------------------------------------------------------------ */
-
-/**
- * Render the monthly collected-vs-disbursed bars from the loaded payments/loans.
- */
-function renderCollectionTrends() {
-  const chartContainer =
-    document.getElementById("chartContainer") ||
-    document.querySelector(".chart-container");
-  if (!chartContainer) return;
-
-  // Range filter — client-side only, over already-fetched rows (no new
-  // fetch). "all" keeps every row; "6"/"12" keep rows dated within that many
-  // months of now, using createdAt (fallback approvedAt for loans).
-  const rangeSelect = document.getElementById("collectionTrendsRangeSelect");
-  const rangeValue = rangeSelect ? rangeSelect.value : "all";
-  let cutoffDate = null;
-  if (rangeValue !== "all") {
-    const months = parseInt(rangeValue, 10);
-    if (Number.isFinite(months)) {
-      cutoffDate = new Date();
-      cutoffDate.setMonth(cutoffDate.getMonth() - months);
-    }
-  }
-  const withinRange = (row, field1, field2) => {
-    if (!cutoffDate) return true;
-    const d = parseServerDate(row[field1] || row[field2]);
-    return d ? d >= cutoffDate : true;
-  };
-  const rangedPayments = groupData.payments.filter((p) =>
-    withinRange(p, "createdAt", "paidAt"),
-  );
-  const rangedLoans = groupData.loans.filter((l) =>
-    withinRange(l, "createdAt", "approvedAt"),
-  );
-
-  // Monthly buckets for the trend bars, in integer minor units. The one-ratio donuts that used
-  // to sit under the bars (type split, collections vs arrears, participation, income sources)
-  // were removed in UI v2: each was a single number better read as a figure elsewhere on the page.
-  const monthlyCollected = {};
-  const monthlyDisbursed = {};
-  MONTHS.forEach((m) => {
-    monthlyCollected[m] = 0;
-    monthlyDisbursed[m] = 0;
-  });
-
-  for (const p of rangedPayments) {
-    if (!isVerifiedPayment(p)) continue;
-    if (p.month && monthlyCollected[p.month] !== undefined) {
-      monthlyCollected[p.month] += toMinor(p.amountPaid);
-    }
-  }
-
-  // A loan's principal counts as "disbursed" once money has left the pot,
-  // i.e. any status past pending. Bucket it by the month the money moved
-  // (disbursedAt), falling back to approvedAt/createdAt when older rows lack it.
-  const DISBURSED_STATUSES = new Set([
-    "approved",
-    "disbursed",
-    "completed",
-    "defaulted",
-  ]);
-  for (const l of rangedLoans) {
-    if (!DISBURSED_STATUSES.has(String(l.status))) continue;
-    const when = parseServerDate(l.disbursedAt || l.approvedAt || l.createdAt);
-    if (!when) continue;
-    const m = MONTHS[when.getMonth()];
-    if (m && monthlyDisbursed[m] !== undefined) {
-      monthlyDisbursed[m] += toMinor(l.approvedAmount || l.principalAmount || "0.00");
-    }
-  }
-
-  // Only chart months that actually have activity, in calendar order.
-  const activeMonths = MONTHS.filter(
-    (m) => monthlyCollected[m] > 0 || monthlyDisbursed[m] > 0,
-  );
-
-  chartContainer.style.display = "block";
-
-  if (activeMonths.length === 0) {
-    chartContainer.replaceChildren(
-      buildEmptyState("", "No collection data for the current cycle yet"),
-    );
-    return;
-  }
-
-  chartContainer.replaceChildren();
-
-  if (activeMonths.length > 0) {
-    const maxMinor = activeMonths.reduce(
-      (max, m) => Math.max(max, monthlyCollected[m], monthlyDisbursed[m]),
-      0,
-    );
-    // Height as a percentage of the tallest bar; give any non-zero value a
-    // visible sliver so a small-but-real month doesn't read as empty.
-    const heightPct = (v) =>
-      maxMinor > 0 ? Math.max((v / maxMinor) * 100, v > 0 ? 3 : 0) : 0;
-
-    const chart = document.createElement("div");
-    chart.className = "trend-chart";
-
-    const legend = document.createElement("div");
-    legend.className = "trend-legend";
-    [
-      ["collected", "Contributions Collected"],
-      ["disbursed", "Loans Disbursed"],
-    ].forEach(([cls, text]) => {
-      const item = document.createElement("span");
-      item.className = "trend-legend-item";
-      const dot = document.createElement("span");
-      dot.className = `trend-legend-dot ${cls}`;
-      const lbl = document.createElement("span");
-      lbl.textContent = text;
-      item.append(dot, lbl);
-      legend.appendChild(item);
-    });
-    chart.appendChild(legend);
-
-    // Y-axis: 4 gridlines/ticks at even thirds of maxMinor (100/66/33/0%),
-    // read top-to-bottom so the top tick shows the tallest bar's value. All
-    // values are integer minor-unit fractions of the already-aggregated
-    // maxMinor (no new money math) formatted through the existing short
-    // formatter, and placed via textContent only.
-    const yAxis = document.createElement("div");
-    yAxis.className = "trend-yaxis";
-    [3, 2, 1, 0].forEach((k) => {
-      const tickVal = Math.round((maxMinor * k) / 3);
-      const tick = document.createElement("div");
-      tick.className = "trend-yaxis-label";
-      tick.textContent = formatCurrencyShortFromMinor(tickVal);
-      yAxis.appendChild(tick);
-    });
-
-    const gridlines = document.createElement("div");
-    gridlines.className = "trend-gridlines";
-    // Offsets match .trend-yaxis-label's 0/33.333/66.667/100% exactly so each
-    // gridline lands pixel-for-pixel on its tick label.
-    [0, 33.333, 66.667, 100].forEach((pct) => {
-      const line = document.createElement("div");
-      line.className = pct === 0 ? "trend-gridline trend-gridline-base" : "trend-gridline";
-      line.style.bottom = `${pct}%`;
-      gridlines.appendChild(line);
-    });
-
-    const barsRow = document.createElement("div");
-    barsRow.className = "trend-bars";
-    if (activeMonths.length === 1) barsRow.classList.add("trend-bars-single");
-    activeMonths.forEach((m) => {
-      const col = document.createElement("div");
-      col.className = "trend-month";
-
-      const pair = document.createElement("div");
-      pair.className = "trend-month-bars";
-      [
-        ["collected", monthlyCollected[m], "Collected"],
-        ["disbursed", monthlyDisbursed[m], "Disbursed"],
-      ].forEach(([cls, val, nice]) => {
-        const bar = document.createElement("div");
-        bar.className = `trend-bar ${cls}`;
-        bar.style.height = `${heightPct(val)}%`;
-        bar.title = `${nice} (${m}): ${formatCurrencyShortFromMinor(val)}`;
-        pair.appendChild(bar);
-      });
-      col.appendChild(pair);
-
-      const lbl = document.createElement("div");
-      lbl.className = "trend-month-label";
-      lbl.textContent = m.slice(0, 3);
-      col.appendChild(lbl);
-
-      barsRow.appendChild(col);
-    });
-
-    const plotBody = document.createElement("div");
-    plotBody.className = "trend-plot-body";
-    plotBody.append(gridlines, barsRow);
-
-    const scroller = document.createElement("div");
-    scroller.className = "trend-bars-scroll";
-    scroller.appendChild(plotBody);
-
-    const plot = document.createElement("div");
-    plot.className = "trend-plot";
-    plot.append(yAxis, scroller);
-
-    chart.appendChild(plot);
-    chartContainer.appendChild(chart);
-  }
-
+  note.textContent = `Paid for ${scope} ${year} only. The other figures are as of today.`;
 }
 
 /* ------------------------------------------------------------------ *
@@ -803,7 +605,7 @@ function loadPendingApprovals() {
     rows.push({
       count: behind,
       tone: "late",
-      title: `${plural(behind, "member", "members")} past due`,
+      title: `${plural(behind, "member", "members")} overdue`,
       sub: `${formatCurrency(ga.arrears != null ? ga.arrears : "0.00")} overdue`
         + (toMinor(ga.penaltyAccrued) > 0 ? ` · ${formatCurrency(ga.penaltyAccrued)} late fees` : ""),
       href: `manage_payments.html?${gq}tab=arrears`,
@@ -855,12 +657,12 @@ async function loadDuePayments() {
 
   const groupId = currentGroup ? currentGroup.groupId : "";
   if (!groupId) {
-    container.appendChild(buildEmptyState("📅", "Select a group to see due payments"));
+    container.appendChild(emptyState({ title: "No group selected", description: "Pick a group to see who owes." }));
     return;
   }
 
   // Show a loading placeholder while the server call is in flight.
-  const loading = buildEmptyState("⏳", "Loading due payments…");
+  const loading = emptyState({ title: "Loading members who owe..." });
   container.appendChild(loading);
 
   let breakdown;
@@ -869,7 +671,7 @@ async function loadDuePayments() {
   } catch (e) {
     handleSessionError(e);
     container.replaceChildren();
-    const err = buildEmptyState("⚠️", "Could not load due payments");
+    const err = emptyState({ title: "Could not load members who owe", description: "Check your connection and reload the page." });
     container.appendChild(err);
     return;
   }
@@ -893,7 +695,7 @@ async function loadDuePayments() {
     }));
 
   if (!due.length) {
-    const empty = buildEmptyState("", "Nobody owes anything right now");
+    const empty = emptyState({ title: "Nobody owes anything", description: "Every member is paid up to today.", good: true });
     container.appendChild(empty);
     return;
   }
@@ -948,14 +750,14 @@ function buildDuePaymentCard(payment, groupId) {
   amount.className = "due-payment-amount";
   amount.textContent = `${formatCurrency(payment.overdueStr != null ? payment.overdueStr : "0.00")} overdue`;
 
-  // Row 3: one compact summary line — "3 obligations · late fees MWK 25,000".
+  // Row 3: one compact summary line — "3 payments due · late fees MWK 25,000".
   const meta = document.createElement("div");
   meta.className = "due-payment-meta";
   if (Array.isArray(payment.breakdown) && payment.breakdown.length) {
     const obligationCount = payment.breakdown.filter((b) => !b.penalty).length;
     const parts = [];
     if (obligationCount > 0) {
-      parts.push(`${obligationCount} obligation${obligationCount === 1 ? "" : "s"}`);
+      parts.push(`${obligationCount} ${obligationCount === 1 ? "payment" : "payments"} due`);
     }
     if (toMinor(payment.lateFeesStr) > 0) {
       parts.push(`late fees ${formatCurrency(payment.lateFeesStr)}`);
@@ -1005,7 +807,7 @@ function attachDuePaymentCardInfo(card, payment, groupId) {
       // Description
       const desc = document.createElement("p");
       desc.className = "bn-info-desc";
-      desc.textContent = "Tap any row to record a payment for that obligation.";
+      desc.textContent = "Tap any row to record a payment for it.";
       host.appendChild(desc);
 
       // Per-line breakdown — single-line rows, penalty detail in a collapsible dropdown.
@@ -1190,10 +992,10 @@ function openStatModal(type) {
   if (!overlay || !titleEl || !iconEl || !body) return;
 
   const config = {
-    arrears: { title: "Contributions overdue", icon: "" },
+    arrears: { title: "Overdue", icon: "" },
     loans: { title: "Active loans", icon: "" },
-    pending: { title: "Pending approvals", icon: "" },
-    collections: { title: "Collections overview", icon: "" },
+    pending: { title: "Waiting for you to approve", icon: "" },
+    collections: { title: "Money paid, by member", icon: "" },
   }[type] || { title: "Details", icon: "" };
 
   titleEl.textContent = config.title;
@@ -1607,386 +1409,35 @@ function appendStatModalActions(actions, item, type) {
   }
 }
 
-/* ── J13: "Group Health at a Glance" ─────────────────────────────────────────
-   One card answering "how is this group doing right now". Two extra reads
-   (payments.compliance, payments.accountingSummary) which this page did not
-   previously make; everything else reuses what is already loaded.
-
-   NOTHING here is computed in the browser — including the collection-rate bar,
-   which is drawn from the server's own percentCollected rather than dividing
-   collected by expected. The whole point of the card is that its figures agree
-   with the pages they link to.
+/* ── Card sub-lines and the Cash left line ────────────────────────────────────
+   Two server reads: payments.compliance (who is behind and since when, for the
+   sub-lines under the four cards) and payments.accountingSummary (cashPosition,
+   shown as "Cash left"). NOTHING is computed in the browser: Cash left is the
+   server's own cashPosition string. A failed read shows "Unavailable", never 0.
 ──────────────────────────────────────────────────────────────────────────── */
 
 /**
- * Load and render the Group Health card. Never throws into the caller: this is
- * one card, and a hiccup on it must not blank the rest of the dashboard.
+ * Load compliance + accounting once per group load and fill the card sub-lines and the Cash left line.
+ * Never throws into the caller: a hiccup here must not blank the rest of the dashboard.
  * @param {string} groupId
  */
-async function renderGroupHealth(groupId, scope) {
-  const host = document.getElementById("groupHealth");
-  const badge = document.getElementById("groupHealthBadge");
-  if (!host || !groupId) return;
-
-  // "all" (or absent) = the whole year. A month name narrows every FLOW below
-  // to that month, so the card agrees with the filter above it.
-  const monthScope = scope && scope !== "all" ? scope : null;
-
-  const [compliance, accounting, collections] = await Promise.all([
+async function loadHealthLines(groupId) {
+  if (!groupId) return;
+  const valueEl = document.getElementById("cashLeftValue");
+  const [compliance, accounting] = await Promise.all([
     apiGet("payments.compliance", { groupId }).catch(() => null),
     apiGet("payments.accountingSummary", { groupId }).catch(() => null),
-    apiGet("payments.collections", { groupId }).catch(() => null),
   ]);
 
-  // Shared with the stat cards above, so "Contributions Owed" can say WHO and
-  // SINCE WHEN without asking the server the same question a second time.
+  // Shared with the stat cards, so "Overdue" can say WHO and SINCE WHEN without a second ask.
   lastCompliance = compliance;
   renderStatCardDetails();
 
-  host.replaceChildren();
-  if (!compliance && !accounting) {
-    const p = document.createElement("p");
-    p.className = "stat-modal-empty-text";
-    p.textContent = "Couldn't load group health just now.";
-    host.appendChild(p);
-    return;
+  if (valueEl) {
+    valueEl.textContent = accounting && accounting.cashPosition != null
+      ? formatCurrency(accounting.cashPosition)
+      : "Unavailable";
   }
-
-  // ── This month's headline, on the card's badge ────────────────────────────
-  // The badge keeps the single monthly-contribution rate, because that is the
-  // one number that answers "are this month's contributions in". Everything
-  // below it is now split by stream.
-  if (compliance && compliance.percentCollected != null) {
-    const pct = Number(compliance.percentCollected);
-    const banked = Number(compliance.collectedThisMonth || 0) > 0;
-    if (badge) {
-      badge.style.display = "";
-      badge.className =
-        "badge " + (pct >= 80 ? "badge-success" : pct >= 50 ? "badge-warning" : "badge-danger");
-      // "0% collected" over a month that HAS banked money is false — MWK 100 of
-      // a 50,000 target really is 0.2%, and flooring it read as "nothing came
-      // in". Say "under 1%" instead, and keep a true 0% for a true zero.
-      badge.textContent = pct === 0 && banked
-        ? "under 1% collected this month"
-        : `${pct}% collected this month`;
-    }
-  }
-
-  // ── Collections by stream ─────────────────────────────────────────────────
-  // When a month is selected the streams are rebuilt from THAT month's row, so
-  // "Collected by type" means the same period as the filter. The percentages
-  // are recomputed from the server's own per-month figures — see monthStreams().
-  const streams = monthScope
-    ? monthStreams(collections, monthScope)
-    : (collections && Array.isArray(collections.streams) ? collections.streams : []);
-
-  if (streams.length) {
-    host.appendChild(healthSectionTitle(
-      "Collected by type",
-      monthScope ? `${monthScope} only, each against its own target`
-        : "Cycle to date, each against its own target"
-    ));
-    const grid = document.createElement("div");
-    grid.className = "health-stream-grid";
-    streams.forEach((s) => grid.appendChild(streamTile(s)));
-    host.appendChild(grid);
-  }
-
-  // ── Month by month, per stream, against target ────────────────────────────
-  if (collections && Array.isArray(collections.months) && collections.months.length) {
-    const months = monthScope
-      ? collections.months.filter((m) => m.month === monthScope)
-      : collections.months;
-    if (months.length) {
-      host.appendChild(healthSectionTitle(
-        monthScope ? monthScope : "Month by month",
-        "Bar is collected, outline is the target"
-      ));
-      host.appendChild(collectionsChart(months));
-    }
-  }
-
-  // ── Figure rows ───────────────────────────────────────────────────────────
-  const rows = [];
-  if (compliance) {
-    const behind = compliance.membersBehind;
-    const total = Array.isArray(groupData.members) ? groupData.members.length : null;
-    if (behind != null && total != null) {
-      rows.push(["Members in good standing", `${Math.max(0, total - Number(behind))} of ${total}`]);
-    }
-    const toDate = compliance.toDate || {};
-    if (toDate.notYetDue != null && Number(toDate.notYetDue) > 0) {
-      rows.push(["Owed but not yet due", formatCurrency(toDate.notYetDue)]);
-    }
-  }
-  if (groupData.loansSummary && groupData.loansSummary.activeBalance != null) {
-    rows.push(["Loans outstanding", formatCurrency(groupData.loansSummary.activeBalance)]);
-  }
-  if (accounting) {
-    if (accounting.cashPosition != null) {
-      rows.push(["Cash position", formatCurrency(accounting.cashPosition)]);
-    }
-    if (accounting.interestEarned != null) {
-      /* RECEIVED, not charged: payments.accountingSummary sums the interest
-         part of approved loan repayments only. Manage Loans' "Interest
-         charged" is the interest set on every issued loan, paid or not, so
-         the two differ by the interest still to be repaid. */
-      rows.push(["Interest received", formatCurrency(accounting.interestEarned),
-        "Interest members have actually paid on their loans: the interest part of every approved loan repayment, all time. "
-        + "Interest still to be repaid is not included (Manage Loans shows the interest charged on all loans)."]);
-    }
-    if (accounting.penaltiesOutstanding != null) {
-      rows.push(["Penalties outstanding", formatCurrency(accounting.penaltiesOutstanding)]);
-    }
-  }
-
-  if (rows.length) {
-    host.appendChild(healthSectionTitle("Position", ""));
-  }
-  for (const [label, value, help] of rows) {
-    const row = document.createElement("div");
-    row.className = "health-figure-row";
-    const l = document.createElement("span");
-    l.className = "health-figure-label";
-    l.textContent = label;
-    const v = document.createElement("span");
-    v.className = "health-figure-value";
-    v.textContent = value;
-    row.append(l, v);
-    host.appendChild(row);
-    if (help) {
-      l.setAttribute("data-info-label", "");
-      attachCardInfo(row, {
-        label: `About ${label}`,
-        content: infoContent({ title: label, description: help }),
-      });
-    }
-  }
-
-  // Drill-through: the two figures with a dedicated page behind them.
-  const links = document.createElement("div");
-  links.style.cssText = "display:flex; flex-wrap:wrap; gap:var(--bn-space-2); margin-top:var(--bn-space-4);";
-  const mkLink = (text, href) => {
-    const a = document.createElement("a");
-    a.className = "btn btn-secondary";
-    a.style.cssText = "min-height:44px; display:inline-flex; align-items:center; font-size:var(--bn-text-sm);";
-    a.textContent = text;
-    a.href = href;
-    return a;
-  };
-  const gid = encodeURIComponent(groupId);
-  links.appendChild(mkLink("All payments", `manage_payments.html?groupId=${gid}&tab=recent`));
-  links.appendChild(mkLink("Full accounting", `analytics.html?groupId=${gid}`));
-  host.appendChild(links);
-}
-
-/* ── Group Health building blocks ────────────────────────────────────────────
-   Every figure below is rendered from a server-formatted string or a
-   server-computed percentage. Nothing here divides, sums or compares money —
-   the widths are drawn from percentages the API already worked out.
-
-   The streams are a CATEGORICAL encoding (identity: which obligation), in fixed order and
-   never cycled: petrol (brand), green, stone. Every stream also carries a text label and a
-   legend, so colour is never the only cue (UI v2 palette; gold retired).
-──────────────────────────────────────────────────────────────────────────── */
-
-/** Fixed stream order and colour. Never cycled, never reassigned by rank. */
-const HEALTH_STREAM_COLORS = {
-  seed_money: "#0E5E6F",
-  monthly_contribution: "#15803D",
-  loan_repayments: "#57534E",
-  service_fee: "#A8A29E",
-};
-
-/**
- * A titled divider inside the health card.
- * @param {string} title
- * @param {string} note
- * @return {HTMLElement}
- */
-function healthSectionTitle(title, note) {
-  const wrap = document.createElement("div");
-  wrap.className = "health-section-title";
-  const h = document.createElement("h3");
-  h.textContent = title;
-  wrap.appendChild(h);
-  if (note) {
-    const p = document.createElement("p");
-    p.textContent = note;
-    wrap.appendChild(p);
-  }
-  return wrap;
-}
-
-/**
- * One collection stream: collected of target, with its own progress bar.
- * @param {Object} s a `streams[]` entry from payments.collections
- * @return {HTMLElement}
- */
-function streamTile(s) {
-  const pct = Number(s.percentCollected) || 0;
-  const color = HEALTH_STREAM_COLORS[s.key] || "var(--bn-gray)";
-  /* NOTHING WAS DUE this period. Seed money falls due once, so in any other
-     month its target is legitimately zero — and "MWK 0.00 of MWK 0.00 · 0%"
-     reads as a failure to collect, while "MWK 31,500.00 of MWK 0.00 · 100%"
-     (seed banked in a month it was not due) is simply nonsense. Both are
-     stated in words instead. */
-  const noTarget = toMinor(s.target) === 0;
-
-  const tile = document.createElement("div");
-  tile.className = "health-stream";
-
-  const head = document.createElement("div");
-  head.className = "health-stream-head";
-  const dot = document.createElement("span");
-  dot.className = "health-stream-dot";
-  dot.style.background = color;
-  const name = document.createElement("span");
-  name.className = "health-stream-name";
-  name.textContent = s.label;
-  const pctEl = document.createElement("span");
-  pctEl.className = "health-stream-pct";
-  // Same rule as the badge: money that came in is never reported as 0%.
-  // A percentage of nothing is meaningless, so it is omitted rather than faked.
-  pctEl.textContent = noTarget ? "—" : (pct === 0 && s.hasCollected ? "<1%" : `${pct}%`);
-  head.append(dot, name, pctEl);
-
-  const track = document.createElement("div");
-  track.className = "health-stream-track";
-  const fill = document.createElement("div");
-  fill.className = "health-stream-fill";
-  // Draw a hairline for a nonzero-but-tiny collection, so "something came in"
-  // is visible rather than an empty bar contradicting the figure beside it.
-  // No target ⇒ no bar. A full bar against nothing due would read as a
-  // completed collection that never existed.
-  fill.style.width = noTarget ? "0%" : `${s.hasCollected ? Math.max(2, Math.min(100, pct)) : 0}%`;
-  fill.style.background = color;
-  track.appendChild(fill);
-
-  const figures = document.createElement("div");
-  figures.className = "health-stream-figures";
-  const got = document.createElement("strong");
-  got.textContent = formatCurrency(s.collected);
-  const of = document.createElement("span");
-  of.textContent = noTarget
-    ? (s.hasCollected ? " collected — none was due this period" : " — nothing due this period")
-    : ` of ${formatCurrency(s.target)}`;
-  figures.append(got, of);
-
-  tile.append(head, track, figures);
-
-  if (!noTarget && Number(s.outstanding) > 0) {
-    const short = document.createElement("div");
-    short.className = "health-stream-short";
-    short.textContent = `${formatCurrency(s.outstanding)} still to collect`;
-    tile.appendChild(short);
-  }
-  return tile;
-}
-
-/**
- * Month-by-month collections, three bars per month, each against its target.
- *
- * The target is drawn as an outlined ghost BEHIND the collected bar, so a
- * shortfall reads as shape rather than needing two numbers compared by eye.
- * @param {Array<Object>} months `months[]` from payments.collections
- * @return {HTMLElement}
- */
-function collectionsChart(months) {
-  const streams = [
-    ["seed", "Seed", "seed_money"],
-    ["monthly", "Monthly", "monthly_contribution"],
-    ["loans", "Loans", "loan_repayments"],
-  ];
-
-  // Tallest value anywhere sets the scale, so the three streams stay comparable
-  // month to month. Reading heights only — no money arithmetic.
-  let max = 0;
-  months.forEach((m) => {
-    streams.forEach(([k]) => {
-      max = Math.max(max, Number(m[k].collected) || 0, Number(m[k].target) || 0);
-    });
-  });
-
-  const wrap = document.createElement("div");
-  wrap.className = "health-chart-wrap";
-
-  const legend = document.createElement("div");
-  legend.className = "health-chart-legend";
-  streams.forEach(([, label, key]) => {
-    const item = document.createElement("span");
-    item.className = "health-legend-item";
-    const dot = document.createElement("span");
-    dot.className = "health-legend-dot";
-    dot.style.background = HEALTH_STREAM_COLORS[key];
-    const txt = document.createElement("span");
-    txt.textContent = label;
-    item.append(dot, txt);
-    legend.appendChild(item);
-  });
-  const ghost = document.createElement("span");
-  ghost.className = "health-legend-item";
-  const ghostBox = document.createElement("span");
-  ghostBox.className = "health-legend-ghost";
-  const ghostTxt = document.createElement("span");
-  ghostTxt.textContent = "Target";
-  ghost.append(ghostBox, ghostTxt);
-  legend.appendChild(ghost);
-  wrap.appendChild(legend);
-
-  const scroll = document.createElement("div");
-  scroll.className = "health-chart-scroll";
-  const plot = document.createElement("div");
-  plot.className = "health-chart";
-
-  months.forEach((m) => {
-    const col = document.createElement("div");
-    col.className = "health-chart-month";
-
-    const bars = document.createElement("div");
-    bars.className = "health-chart-bars";
-    streams.forEach(([k, label, key]) => {
-      const got = Number(m[k].collected) || 0;
-      const target = Number(m[k].target) || 0;
-
-      const slot = document.createElement("div");
-      slot.className = "health-chart-slot";
-      // Full figures on hover AND to assistive tech; the month label plus the
-      // legend carry identity without needing colour vision.
-      slot.title = `${label} — ${m.month}: ${formatCurrency(m[k].collected)} collected of ${formatCurrency(m[k].target)} target`;
-      slot.setAttribute("aria-label", slot.title);
-
-      // No target that month (no loan instalment fell due, seed is not owed
-      // again) means NO ghost. A zero-height box still paints its dashed border
-      // as a 3px smudge on the baseline, which read as a stray mark under every
-      // month rather than as "nothing was due".
-      if (target > 0 && max > 0) {
-        const ghostBar = document.createElement("div");
-        ghostBar.className = "health-chart-ghost";
-        ghostBar.style.height = `${(target / max) * 100}%`;
-        slot.appendChild(ghostBar);
-      }
-
-      const bar = document.createElement("div");
-      bar.className = "health-chart-bar";
-      bar.style.height = max > 0 ? `${Math.max((got / max) * 100, got > 0 ? 3 : 0)}%` : "0%";
-      bar.style.background = HEALTH_STREAM_COLORS[key];
-
-      slot.appendChild(bar);
-      bars.appendChild(slot);
-    });
-
-    const lbl = document.createElement("div");
-    lbl.className = "health-chart-label";
-    lbl.textContent = m.label;
-
-    col.append(bars, lbl);
-    plot.appendChild(col);
-  });
-
-  scroll.appendChild(plot);
-  wrap.appendChild(scroll);
-  return wrap;
 }
 
 /* ── J13: record a payment without leaving the dashboard ─────────────────────
@@ -2139,7 +1590,7 @@ function renderRecordPaymentForm(body, data, prefill) {
     opt.textContent = `${o.label} — ${formatCurrency(o.owedStr)} outstanding`;
     select.appendChild(opt);
   });
-  body.appendChild(field("Which obligation?", select));
+  body.appendChild(field("Which payment?", select));
 
   // How much? Pre-filled from the server's outstanding figure for that row.
   const amount = document.createElement("input");
@@ -2450,10 +1901,6 @@ function setupEventListeners() {
     if (e.key === "Escape") closeStatModal();
   });
 
-  document
-    .getElementById("collectionTrendsRangeSelect")
-    ?.addEventListener("change", () => renderCollectionTrends());
-
   // Month/period filter — defaults to the current month; re-scopes ONLY the
   // Collections stat tile (client-side re-aggregation of the cached payments
   // list, see applyDashboardMonthFilter).
@@ -2477,19 +1924,13 @@ function setupCardTitleHelpers() {
       cardId: "duePaymentsCard",
       title: "Members who owe",
       description:
-        "Members with an overdue balance of any age (overdue contributions plus penalties), largest amount first, top 6 shown. Figures come from the group's obligations as of today, not from one month.",
+        "Members with an overdue balance of any age (overdue contributions plus penalties), largest amount first, top 6 shown. Figures are the payments due as of today, not for one month.",
     },
     {
-      cardId: "groupHealthCard",
-      title: "Group health",
+      cardId: "cashLeftRow",
+      title: "Cash left",
       description:
-        "Collections by type against what was due, month by month, and the group's main positions. Collections follow the month picked at the top of the page; balances such as loans outstanding are as of today.",
-    },
-    {
-      cardId: "collectionTrendsCard",
-      title: "Collection trends",
-      description:
-        "Verified contributions collected and loans paid out, month by month, for the range picked in the card header. Only payments an admin has verified are counted.",
+        "The cash the group should be holding today: approved contributions, loan repayments and penalties received, minus loans paid out and money paid out to members. All time, as of today. A figure the server works out; it is not changed by the month picked above.",
     },
     {
       cardId: "needsAttentionCard",
@@ -2514,10 +1955,10 @@ function setupCardTitleHelpers() {
  */
 function setupStatCardPopovers() {
   [
-    ["statCollections", "collections", "Collections"],
+    ["statCollections", "collections", "Money paid"],
     ["statLoans", "loans", "Active loans"],
-    ["statPending", "pending", "Pending"],
-    ["statArrears", "arrears", "Contributions overdue"],
+    ["statPending", "pending", "Waiting for you to approve"],
+    ["statArrears", "arrears", "Overdue"],
   ].forEach(([cardId, key, label]) => {
     const card = document.getElementById(cardId);
     if (!card) return;
@@ -2564,16 +2005,16 @@ function setupStatCardPopovers() {
  */
 const STAT_CARD_INFO = {
   collections: {
-    title: "Collections",
+    title: "Money paid",
     description:
-      "Money members have paid in that an admin has verified. The card shows the month picked at the top of the page; the Verified collections row below covers all periods. A payment a member has uploaded but nobody has approved yet is not counted here; it sits under Pending.",
+      "Money members have paid, approved by an admin, for the month picked at the top of the page (counted by the month the payment is for, all types). The first row below covers all periods. A payment a member has uploaded but nobody has approved yet is not counted here; it is under Waiting for you to approve.",
     modal: "collections",
     actionLabel: "See who has paid →",
     rows: () => {
       const s = groupData.summary || {};
       return [
         {
-          label: "Verified collections, all periods",
+          label: "Approved payments, all periods",
           value: formatCurrency(s.verifiedCollected ?? "0.00"),
           // Per-member figures come from the SERVER (payments.memberBreakdown),
           // never from re-adding payment rows in the browser.
@@ -2598,7 +2039,7 @@ const STAT_CARD_INFO = {
   loans: {
     title: "Active loans",
     description:
-      "Loans that have been approved or disbursed and are not yet fully repaid. Received is the money handed over; balance is what is still owed on it.",
+      "Loans that are approved and not yet fully repaid. Received is the money handed over; balance is what is still to be paid back on it.",
     modal: "loans",
     actionLabel: "See each active loan →",
     rows: () => {
@@ -2641,7 +2082,7 @@ const STAT_CARD_INFO = {
     },
   },
   pending: {
-    title: "Pending approvals",
+    title: "Waiting for you to approve",
     description:
       "Things waiting on an admin decision: payments members say they have made, and loans they have requested. Nothing here has affected the group's money yet.",
     modal: "pending",
@@ -2681,7 +2122,7 @@ const STAT_CARD_INFO = {
     },
   },
   arrears: {
-    title: "Contributions overdue",
+    title: "Overdue",
     description:
       "Contributions, seed money and service fees past their due date and not yet paid, as of today. Late fees are NOT in this figure; they are shown on their own line below. Amounts that are not yet due are not included. This also counts obligations nobody has recorded a payment against, not just late payment rows. Payments and Sheet view show the same overdue figure.",
     modal: "arrears",
@@ -2704,10 +2145,10 @@ const STAT_CARD_INFO = {
         // the server considered, so labelling it "behind" told an admin the whole
         // group was in arrears. This matches the row count in the breakdown modal.
         {
-          label: "Members behind",
+          label: "Members overdue",
           value: `${ga.membersInArrears ?? 0} of ${ga.memberCount ?? 0}`,
           detail: () => memberBreakdownDetail("arrears"),
-          detailLabel: "Show which members are behind",
+          detailLabel: "Show which members are overdue",
         },
       ];
     },
@@ -2906,33 +2347,21 @@ function setText(id, value) {
 function paymentTypeLabel(type) {
   return (
     {
-      seed_money: "Seed Money",
-      monthly_contribution: "Monthly Contribution",
-      service_fee: "Service Fee",
+      seed_money: "Seed money",
+      monthly_contribution: "Monthly contribution",
+      service_fee: "Service fee",
     }[String(type)] || String(type)
   );
 }
 
 /**
- * A short empty-state node.
- * @param {string} icon
- * @param {string} text
+ * A short empty-state node: the shared bold-line empty state (ui.js). The icon argument is ignored.
+ * @param {string} icon unused
+ * @param {string} text the bold line
  * @return {HTMLElement}
  */
 function buildEmptyState(icon, text) {
-  // The first argument used to be an emoji. It is ignored now: the icon element stays empty and
-  // the stylesheet draws one plain outline icon (design-system.css, .empty-state-icon).
-  const wrap = document.createElement("div");
-  wrap.className = "empty-state";
-  const iconEl = document.createElement("div");
-  iconEl.className = "empty-state-icon";
-  iconEl.setAttribute("aria-hidden", "true");
-  const textEl = document.createElement("p");
-  textEl.className = "empty-state-text";
-  textEl.textContent = text;
-  wrap.appendChild(iconEl);
-  wrap.appendChild(textEl);
-  return wrap;
+  return emptyState({ title: text });
 }
 
 /**
@@ -3045,30 +2474,6 @@ function fromMinor(cents) {
   return `${neg ? "-" : ""}${whole}.${frac}`;
 }
 
-/**
- * Shortened currency ("MWK 1.2M" / "MWK 12.3K") from a 2dp money string.
- * @param {*} value 2dp string.
- * @return {string}
- */
-function formatCurrencyShort(value) {
-  return formatCurrencyShortFromMinor(toMinor(value));
-}
-
-/**
- * Shortened currency from integer minor units.
- * @param {number} cents
- * @return {string}
- */
-function formatCurrencyShortFromMinor(cents) {
-  const neg = cents < 0;
-  const whole = Math.abs(cents) / 100;
-  let out;
-  if (whole >= 1000000) out = `${(whole / 1000000).toFixed(1)}M`;
-  else if (whole >= 1000) out = `${(whole / 1000).toFixed(1)}K`;
-  else out = Math.round(whole).toLocaleString("en-US");
-  return `MWK ${neg ? "-" : ""}${out}`;
-}
-
 /* ---- dates ---- */
 
 /**
@@ -3106,56 +2511,6 @@ function penaltyOwed(penalty) {
   return penalty.amountOutstanding != null
     ? penalty.amountOutstanding
     : penalty.amountAccrued;
-}
-
-/**
- * Rebuild the per-stream tiles for ONE month, from the server's own per-month
- * figures.
- *
- * The percentage is the only thing derived here, and it is derived exactly the
- * way payment_stream_row() derives it server-side, including the "never report
- * 0% when money actually came in" floor — otherwise choosing a month would
- * re-introduce the very bug the owner reported.
- *
- * No money is summed or divided: `collected` and `target` are the server's own
- * strings for that month, and `outstanding` is their difference in minor units.
- *
- * @param {Object} collections payments.collections payload
- * @param {string} monthName e.g. "August"
- * @return {Array<Object>} stream rows in the same shape streamTile() expects
- */
-function monthStreams(collections, monthName) {
-  if (!collections || !Array.isArray(collections.months)) return [];
-  const row = collections.months.find((m) => m.month === monthName);
-  if (!row) return [];
-
-  return [
-    ["seed_money", "Seed Money", row.seed],
-    ["monthly_contribution", "Monthly Contributions", row.monthly],
-    ["loan_repayments", "Loan Repayments", row.loans],
-  ].map(([key, label, cell]) => {
-    const collectedMinor = toMinor(cell.collected);
-    const targetMinor = toMinor(cell.target);
-
-    let pct;
-    if (targetMinor > 0) {
-      pct = Math.min(100, Math.floor((collectedMinor * 100) / targetMinor));
-      // Same floor as the server: money that came in is never reported as 0%.
-      if (pct === 0 && collectedMinor > 0) pct = 1;
-    } else {
-      pct = collectedMinor > 0 ? 100 : 0;
-    }
-
-    return {
-      key,
-      label,
-      collected: cell.collected,
-      target: cell.target,
-      outstanding: fromMinor(Math.max(0, targetMinor - collectedMinor)),
-      percentCollected: pct,
-      hasCollected: collectedMinor > 0,
-    };
-  });
 }
 
 /**

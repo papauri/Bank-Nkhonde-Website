@@ -28,6 +28,7 @@
 
 import {apiGet, apiPost, requireSession, listMyGroups, ApiError, redirectToLogin} from "./api.js";
 import {createSheetGrid, parseAmountText} from "./sheet_grid.js";
+import {hideIfSingleGroup} from "./ui.js?v=20261210";
 
 const ADMIN_ROLES = ["admin", "senior_admin", "treasurer"];
 const MEMBER_FIELDS = [
@@ -40,7 +41,7 @@ const MEMBER_FIELDS = [
 const SHORT_LOCK_TEXT = {
   member_not_active: "Inactive",
   not_configured: "No amount set",
-  out_of_cycle: "Not in cycle",
+  out_of_cycle: "Not owed",
 };
 
 let started = false;
@@ -89,6 +90,11 @@ function helpMark(text) {
   });
   wrap.append(b, tip);
   return wrap;
+}
+
+/** The label of the button that starts a save on that tab. */
+function reviewBtnLabel(st) {
+  return st === C ? "Save payments" : "Review changes";
 }
 
 function say(node, msg, bad) {
@@ -168,6 +174,7 @@ export async function init() {
   const match = groups.find((g) => (g.groupId || g.id) === stored);
   groupId = (match || groups[0]).groupId || (match || groups[0]).id;
   sel.value = groupId;
+  hideIfSingleGroup(sel, $("gsGroupField"));
   sessionStorage.setItem("selectedGroupId", groupId);
 
   const ysel = $("gsYear");
@@ -315,10 +322,8 @@ function renderFigures(data) {
   box.replaceChildren();
   const g = data.grandTotals || {};
   const items = [
-    ["Due to date", g.due, "Money owed so far in " + data.year + " (seed money, months of the cycle that have started, and the service fee when charged), all members. From the group's rules; server total."],
-    ["Paid (approved)", g.verified, "Approved money recorded for " + data.year + " (seed money counts every year), all members. Pending claims are not included. Server total."],
-    ["Pending approval", g.pending, "Money recorded but not yet approved or rejected in Payments, for " + data.year + ". Server total."],
-    ["Still owed", g.arrears, "Due to date minus approved money, per cell, never below zero, all members, " + data.year + ". Server total."],
+    ["Waiting for approval", g.pending, "Money recorded but not yet approved or rejected in Payments, for " + data.year + ". Server total."],
+    ["Still owed", g.arrears, "What members should have paid so far in " + data.year + " (seed money, months of the cycle that have started, and the service fee when charged) minus approved money, per cell, never below zero, all members. Server total."],
   ];
   items.forEach(([label, value, help]) => {
     const card = el("div", "gs-figure");
@@ -422,7 +427,7 @@ function buildContribPayload() {
   }
   if (changes.length === 0) return {error: "There are no changes to review."};
   const method = $("gsMethod").value;
-  if (!method) return {error: "Choose the payment method before reviewing.", focus: $("gsMethod")};
+  if (!method) return {error: "Choose the payment method first.", focus: $("gsMethod")};
   const payload = {groupId, paymentMethod: method, changes};
   const notes = $("gsNote").value.trim();
   if (notes) payload.notes = notes;
@@ -565,7 +570,7 @@ function onGridChange(st, reviewBtn, reviewEl, n) {
   if (st.review && !st.review.done && !st.saving) {
     st.review.stale = true;
     const msg = reviewEl.querySelector(".gs-review-msg");
-    say(msg, "The sheet changed after this review. Close it and press Review changes again.", true);
+    say(msg, "The sheet changed after this review. Close it and press " + reviewBtnLabel(st) + " again.", true);
     const btn = reviewEl.querySelector(".gs-confirm");
     if (btn) btn.disabled = true;
   }
@@ -671,7 +676,7 @@ function renderReview(st, opts, res, mode, errorText) {
 
   if (mode === "error") say(msg, errorText, true);
   else if (refused > 0) say(msg, "Some rows are refused, so nothing can be saved. Undo or fix them, then review again.", true);
-  else if (review && review.stale) say(msg, "The sheet changed after this review. Close it and press Review changes again.", true);
+  else if (review && review.stale) say(msg, "The sheet changed after this review. Close it and press " + reviewBtnLabel(st) + " again.", true);
   box.classList.remove("hidden");
   return msg;
 }
@@ -690,7 +695,7 @@ async function confirmSave(st, opts, btn, msg) {
     st.saving = false;
     review.stale = true;
     if (closeBtn) closeBtn.disabled = false;
-    say(msg, "The sheet changed after this review. Close it and press Review changes again.", true);
+    say(msg, "The sheet changed after this review. Close it and press " + reviewBtnLabel(st) + " again.", true);
     return;
   }
 
@@ -704,7 +709,7 @@ async function confirmSave(st, opts, btn, msg) {
     if (error instanceof ApiError && error.status === 401) { redirectToLogin(); return; }
     if (error instanceof ApiError && error.status === 403) { showAdminsOnly(); return; }
     if (error instanceof ApiError && error.status === 409) {
-      say(msg, (error.message || "This save key was already used.") + " Cancel and press Review changes to start again.", true);
+      say(msg, (error.message || "This save key was already used.") + " Cancel and press " + reviewBtnLabel(st) + " to start again.", true);
       return;
     }
     if (error instanceof ApiError && error.status > 0 && error.status < 500) {

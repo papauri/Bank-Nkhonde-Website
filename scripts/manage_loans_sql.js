@@ -55,7 +55,7 @@ import {
 } from "./api.js";
 import { formatCurrency } from "./utils_financial.js";
 import { attachCardInfo, infoContent, pageStatInfo } from "./card_info.js";
-import { renderQuickAmounts, renderUpcomingInstalments } from "./ui.js?v=20261209";
+import { renderQuickAmounts, renderUpcomingInstalments, actionBarRight, hideIfSingleGroup } from "./ui.js?v=20261210";
 import { getParam, setParam, bindCardLinks, setTabCount, markTabSelected, makeRowClickable } from "./bn_list_ui.js";
 import { enhanceTable } from "./bn_table_grid.js?v=20261209";
 
@@ -160,13 +160,32 @@ function setupEventListeners() {
     if (selectedGroupId) await loadGroupData();
   });
 
-  document.getElementById("exportCsvBtn")?.addEventListener("click", () => {
-    if (!selectedGroupId) {
-      showToast("Select a group first", "info");
-      return;
-    }
-    downloadExport("exports.loans", {groupId: selectedGroupId});
-  });
+  // Action bar: ONE primary action (New loan) and a More menu for the rest. Built here, once, from the same
+  // handlers the old header buttons used.
+  const bar = document.querySelector(".bn-actionbar");
+  if (bar) {
+    bar.querySelector(".bn-actionbar-right")?.remove();
+    bar.appendChild(actionBarRight({
+      primary: {label: "New loan", onClick: () => openNewLoanModal()},
+      more: [
+        {label: "Record repayment", onClick: () => openRecordPaymentModal()},
+        {label: "Loan settings", onClick: () => openLoanSettingsModal()},
+        {label: "Forced loans", onClick: () => {
+          const panel = document.getElementById("forcedLoansPanel");
+          if (!panel) return;
+          panel.open = true;
+          panel.scrollIntoView({behavior: "smooth", block: "start"});
+        }},
+        {label: "Export to Excel", onClick: () => {
+          if (!selectedGroupId) {
+            showToast("Select a group first", "info");
+            return;
+          }
+          downloadExport("exports.loans", {groupId: selectedGroupId});
+        }},
+      ],
+    }));
+  }
 
   // The four headline figures drill into the matching tab and scroll to the list.
   bindCardLinks(".bn-stat-link[data-loan-tab]", "loan-tab", (tab) => {
@@ -175,14 +194,14 @@ function setupEventListeners() {
   }, () => document.getElementById("loansListAnchor"));
 
   // Info panels on the four headline figures.
-  attachPageStatInfo("pendingCount", "Pending Requests",
+  attachPageStatInfo("pendingCount", "Pending requests",
     "Loan requests members have submitted that are waiting for an admin decision. None of this money has moved yet.");
-  attachPageStatInfo("activeCount", "Active Loans",
+  attachPageStatInfo("activeCount", "Active loans",
     "Loans that have been approved or disbursed and are being repaid. Members are current on these.");
-  attachPageStatInfo("totalDisbursed", "Total Disbursed",
-    "Total loan principal paid out to members so far. Counts approved, disbursed and completed loans.");
-  attachPageStatInfo("totalOutstanding", "Outstanding Balance",
-    "What members still owe on active loans right now. This is today's position.");
+  attachPageStatInfo("totalDisbursed", "Lent out",
+    "Total loan amount paid out to members so far. Counts approved, active and fully repaid loans.");
+  attachPageStatInfo("totalOutstanding", "Still to be paid back",
+    "What members still have to pay back on active loans right now. This is today's position.");
 
   // The tabs are the ONLY status filter now — the duplicate (and broken)
   // #loanFilterDropdown was removed from the page. See the comment beside
@@ -208,20 +227,6 @@ function setupEventListeners() {
     renderLoans();
   });
 
-  // Quick-action shortcut to the relocated Forced Loans panel at the foot of
-  // the page: open the disclosure, then scroll it into view.
-  document.getElementById("forcedLoansShortcut")?.addEventListener("click", () => {
-    const panel = document.getElementById("forcedLoansPanel");
-    if (!panel) return;
-    panel.open = true;
-    panel.scrollIntoView({behavior: "smooth", block: "start"});
-  });
-
-  document.getElementById("newLoanBtn")?.addEventListener("click", () => openNewLoanModal());
-  document.getElementById("recordPaymentBtn")?.addEventListener("click", () => openRecordPaymentModal());
-  document.getElementById("loanSettingsBtn")?.addEventListener("click", openLoanSettingsModal);
-  document.getElementById("communicationsBtn")?.addEventListener("click", () => openCommunicationsModal());
-  document.getElementById("acctPeriodFilter")?.addEventListener("change", renderAccountantSummary);
   document.getElementById("configForcedLoansBtn")?.addEventListener("click", openForcedLoansConfigModal);
 
   setupModalCloseHandlers("newLoanModal", "closeNewLoanModal", "cancelNewLoan");
@@ -312,6 +317,7 @@ async function loadAdminGroups() {
     selectedGroupId = chosen.groupId || chosen.id;
     sessionStorage.setItem("selectedGroupId", selectedGroupId);
     if (selector) selector.value = selectedGroupId;
+    hideIfSingleGroup(selector);
 
     await loadGroupData();
   } catch (error) {
@@ -367,7 +373,7 @@ async function loadGroupData() {
     await loadGroupRules();
     await loadPendingRepayments();
     updateStats();
-    renderAccountantSummary();
+    renderLoanLines();
     renderLoans();
     applyLoanDeepLink();
   } catch (error) {
@@ -393,7 +399,7 @@ function populateBorrowerFilter() {
   dropdown.textContent = "";
   const allOption = document.createElement("option");
   allOption.value = "all";
-  allOption.textContent = "All Borrowers";
+  allOption.textContent = "All borrowers";
   dropdown.appendChild(allOption);
 
   members.forEach((member) => {
@@ -572,9 +578,9 @@ async function approvePendingPayment(paymentId) {
 
 function rejectPendingPayment(payment) {
   promptForReason({
-    title: "Reject Payment",
+    title: "Reject payment",
     label: "Reason for rejection",
-    confirmLabel: "Reject Payment",
+    confirmLabel: "Reject payment",
     onConfirm: async (reason) => {
       showSpinner(true);
       try {
@@ -652,116 +658,6 @@ function isLoanOverdue(l) {
   return maturity.getTime() < Date.now();
 }
 
-// Whether a loan's disbursement date falls in the selected reporting period.
-// Relative periods (month/quarter/year) are scoped to the current calendar
-// year; q1–q4 pick a specific quarter of it.
-function inAcctPeriod(dateStr, period) {
-  if (period === "all") return true;
-  const d = new Date(dateStr);
-  if (Number.isNaN(d.getTime())) return false;
-  const now = new Date();
-  if (d.getFullYear() !== now.getFullYear()) return false;
-  const m = d.getMonth();
-  switch (period) {
-    case "month": return m === now.getMonth();
-    case "quarter": return Math.floor(m / 3) === Math.floor(now.getMonth() / 3);
-    case "year": return true;
-    case "q1": return m <= 2;
-    case "q2": return m >= 3 && m <= 5;
-    case "q3": return m >= 6 && m <= 8;
-    case "q4": return m >= 9;
-    default: return true;
-  }
-}
-
-/**
- * One figure tile in the accounting summary. A tile that drills down is a real
- * <button> (keyboard-operable, announced as interactive), and `info` adds the
- * shared "i" explainer.
- * @param {string} label
- * @param {string} value
- * @param {string} cls emphasis class ("pos" | "neg" | "warn" | "")
- * @param {{onClick: (function()|undefined), info: (string|undefined)}=} opts
- */
-function acctTotalTile(label, value, cls, opts = {}) {
-  const tile = document.createElement(opts.onClick ? "button" : "div");
-  tile.className = opts.onClick ? "bn-stat-link" : "bn-stat";
-  if (opts.onClick) {
-    tile.type = "button";
-    tile.addEventListener("click", opts.onClick);
-  }
-
-  const l = document.createElement("div");
-  l.className = "bn-stat-label";
-  l.setAttribute("data-info-label", "");
-  l.textContent = label;
-  const v = document.createElement("div");
-  v.className = "bn-stat-value" + (cls === "pos" ? " is-success" : cls === "neg" ? " is-danger" : cls === "warn" ? " is-warning" : "");
-  v.textContent = value;
-  tile.append(l, v);
-
-  if (opts.info) {
-    // Same fix as manage_payments' tile builder: a bare string was rendered as
-    // the panel's entire body, so these opened as one unlabelled paragraph while
-    // every other "i" in the app opened titled and itemised. `rows` resolves at
-    // OPEN time so it follows the current filter.
-    attachCardInfo(tile, {
-      label: `About ${label}`,
-      content: (host) =>
-        infoContent({
-          title: label,
-          description: opts.info,
-          rows: typeof opts.rows === "function" ? opts.rows() : opts.rows,
-          action: opts.action,
-        })(host),
-    });
-  }
-  return tile;
-}
-
-/**
- * Plain-language name for the period selector's value, so each tile can carry
- * its own scope. Two of these tiles are period-scoped and two are today's live
- * position; nothing said which was which.
- * @param {string} period
- * @return {string}
- */
-function acctPeriodLabel(period) {
-  const map = {
-    all: "All time",
-    month: "This month",
-    quarter: "This quarter",
-    year: "This year",
-    q1: "Q1 (Jan–Mar)",
-    q2: "Q2 (Apr–Jun)",
-    q3: "Q3 (Jul–Sep)",
-    q4: "Q4 (Oct–Dec)",
-  };
-  return map[String(period)] || "Selected period";
-}
-
-/* ── Info-panel derivations for the loan period tiles ────────────────────────
-   PER-LOAN ROWS ONLY. Each figure is that loan's own server field, listed —
-   these helpers never total anything, so they cannot drift from the tile above
-   them (which does its own summing, pre-existing on this page).
-──────────────────────────────────────────────────────────────────────────── */
-
-/** Each loan disbursed inside the selected period, with its own principal. */
-function loansDisbursedRows() {
-  const period = document.getElementById("acctPeriodFilter")?.value || "all";
-  const DISBURSED = new Set(["approved", "disbursed", "completed"]);
-  const rows = loans.filter(
-    (l) =>
-      DISBURSED.has(String(l.status)) &&
-      inAcctPeriod(l.disbursedAt || l.approvedAt || l.createdAt, period),
-  );
-  if (!rows.length) return undefined;
-  return rows.map((l) => [
-    `${loanBorrowerName(l.borrowerId)}${l.loanNumber ? ` (${l.loanNumber})` : ""}`,
-    formatCurrency(l.approvedAmount ?? l.principalAmount ?? "0.00"),
-  ]);
-}
-
 /** Each currently-active loan, with what is still owed on it. */
 function activeLoanRows() {
   const rows = loans.filter((l) => l.status === "approved" || l.status === "disbursed");
@@ -777,227 +673,10 @@ function loanBorrowerName(borrowerId) {
 }
 
 /**
- * The shared loan-type vocabulary — identical to the member-facing request
- * form's purpose list and to LOAN_TYPES in api/handlers/loans.php, so members,
- * admins and the server all categorise loans the same way.
+ * The two lines under the figure cards: "Interest charged on loans" (the server's loans.list summary.totalInterest,
+ * all time) and the overdue follow-up list. Nothing here is summed for the interest figure.
  */
-const LOAN_TYPES = [
-  "Business",
-  "Education",
-  "Medical",
-  "Emergency",
-  "Agriculture",
-  "Home Improvement",
-];
-
-/**
- * The type a loan belongs to.
- *
- * Prefers the loans.loanType column (the authority for anything booked since
- * types shipped). Loans created BEFORE that column existed all carry its
- * 'Other' default, so for those we fall back to reading the leading segment of
- * the stored purpose — which is where the type was written — rather than
- * showing every historical loan as "Other".
- * @param {Object} loan
- * @return {string}
- */
-function loanTypeOf(loan) {
-  const stored = String(loan.loanType || "").trim();
-  if (stored && stored.toLowerCase() !== "other") {
-    return LOAN_TYPES.find((t) => t.toLowerCase() === stored.toLowerCase()) || "Other";
-  }
-
-  let purpose = String(loan.purpose || "").trim();
-  if (!purpose) return "Other";
-  // Admin-originated loans are stored by the server as
-  // "Forced loan: <reason>" (loans.php force_loan), so the type sits AFTER
-  // that prefix. Strip it before matching, or every forced loan would fall
-  // into "Other".
-  purpose = purpose.replace(/^forced loan:\s*/i, "");
-  const head = purpose.split("—")[0].trim();
-  return LOAN_TYPES.find((t) => t.toLowerCase() === head.toLowerCase()) || "Other";
-}
-
-/**
- * A compact "by loan type" strip showing how the group's lending splits across
- * purposes — the lending equivalent of the payment-category cards. Read-only
- * summary of already-loaded loans; adds no fetch and no money maths beyond
- * summing figures the page already displays.
- */
-function renderLoanTypeBreakdown() {
-  const host = document.getElementById("acctLoanTypes");
-  const label = document.getElementById("acctLoanTypesLabel");
-  if (!host) return;
-  host.textContent = "";
-
-  // Only loans where money actually moved — a pending request isn't lending yet.
-  const issued = loans.filter((l) =>
-    ["approved", "disbursed", "completed", "defaulted"].includes(String(l.status))
-  );
-
-  const byType = new Map();
-  issued.forEach((l) => {
-    const t = loanTypeOf(l);
-    const prev = byType.get(t) || {count: 0, amount: 0};
-    prev.count += 1;
-    prev.amount += numberOf(l.approvedAmount ?? l.principalAmount);
-    byType.set(t, prev);
-  });
-
-  const rows = Array.from(byType.entries())
-    .map(([type, v]) => ({type, ...v}))
-    .sort((a, b) => b.amount - a.amount);
-
-  if (label) label.style.display = rows.length ? "" : "none";
-  if (!rows.length) return;
-
-  const total = rows.reduce((s, r) => s + r.amount, 0);
-
-  rows.forEach((r) => {
-    const item = document.createElement("div");
-    item.className = "loan-type-row";
-
-    const name = document.createElement("span");
-    name.className = "loan-type-name";
-    name.textContent = r.type;
-
-    const bar = document.createElement("span");
-    bar.className = "loan-type-bar";
-    const fill = document.createElement("span");
-    fill.className = "loan-type-fill";
-    fill.style.width = total > 0 ? `${Math.max((r.amount / total) * 100, 2)}%` : "0%";
-    bar.appendChild(fill);
-
-    const amt = document.createElement("span");
-    amt.className = "loan-type-amt";
-    amt.textContent = `${formatCurrency(r.amount)} · ${r.count}`;
-
-    item.append(name, bar, amt);
-    host.appendChild(item);
-  });
-}
-
-/**
- * One card per loan state — the categories a treasurer manages loans by.
- * Each shows the money in that state and how many loans, and jumps to the
- * matching tab. Amounts reuse the same figures the tabs/stats already show;
- * no new money maths.
- */
-function renderLoanCategoryBreakdown() {
-  const host = document.getElementById("acctCategories");
-  const label = document.getElementById("acctCategoriesLabel");
-  if (!host) return;
-  host.textContent = "";
-
-  const principalOf = (l) => numberOf(l.approvedAmount ?? l.principalAmount);
-  const overdue = loans.filter(isLoanOverdue);
-  const overdueIds = new Set(overdue.map((l) => l.loanId ?? l.loanNumber));
-
-  const groups = [
-    {
-      key: "pending", label: "Pending Requests", cls: "pending", tab: "pending",
-      rows: loans.filter((l) => l.status === "pending"),
-      amount: (rs) => rs.reduce((s, l) => s + principalOf(l), 0),
-      note: "requested",
-    },
-    {
-      key: "active", label: "Active — Still Owing", cls: "active", tab: "active",
-      rows: loans.filter(isLoanActive),
-      amount: (rs) => rs.reduce((s, l) => s + numberOf(l.remainingBalance), 0),
-      note: "outstanding",
-    },
-    {
-      key: "overdue", label: "Overdue", cls: "overdue", tab: "overdue",
-      rows: overdue,
-      amount: (rs) => rs.reduce((s, l) => s + numberOf(l.remainingBalance), 0),
-      note: "past due",
-    },
-    {
-      key: "repaid", label: "Fully Repaid", cls: "repaid", tab: "repaid",
-      rows: loans.filter(isLoanSettled),
-      amount: (rs) => rs.reduce((s, l) => s + principalOf(l), 0),
-      note: "repaid",
-    },
-  ].filter((g) => g.rows.length > 0);
-
-  if (label) label.style.display = groups.length ? "" : "none";
-  if (!groups.length) return;
-
-  groups.forEach((g) => {
-    const card = document.createElement("button");
-    card.type = "button";
-    card.className = "acct-category";
-    card.setAttribute("aria-label", `${g.label}: ${g.rows.length}. Open ${g.label}.`);
-
-    const head = document.createElement("div");
-    head.className = "acct-category-head";
-    const dot = document.createElement("span");
-    dot.className = `acct-category-dot ${g.cls}`;
-    const name = document.createElement("span");
-    name.className = "acct-category-name";
-    name.textContent = g.label;
-    head.append(dot, name);
-
-    const amount = document.createElement("div");
-    amount.className = "acct-category-amount";
-    amount.textContent = formatCurrency(g.amount(g.rows));
-
-    const meta = document.createElement("div");
-    meta.className = "acct-category-meta";
-    const count = document.createElement("span");
-    count.textContent = `${g.rows.length} loan${g.rows.length === 1 ? "" : "s"} · ${g.note}`;
-    meta.appendChild(count);
-
-    // Flag active loans that are also overdue, so "Active" never looks healthy
-    // while some of it is actually past due.
-    if (g.key === "active") {
-      const alsoOverdue = g.rows.filter(
-        (l) => overdueIds.has(l.loanId ?? l.loanNumber)
-      ).length;
-      const flag = document.createElement("span");
-      if (alsoOverdue > 0) {
-        flag.className = "acct-category-flag";
-        flag.textContent = `${alsoOverdue} overdue`;
-      } else {
-        flag.className = "acct-category-ok";
-        flag.textContent = "On track";
-      }
-      meta.appendChild(flag);
-    }
-
-    card.append(head, amount, meta);
-    card.addEventListener("click", () => {
-      currentTab = g.tab;
-      document.querySelectorAll(".action-tab").forEach((t) => {
-        t.classList.toggle("active", t.dataset.tab === g.tab);
-      });
-      renderLoans();
-      document.getElementById("loansContainer")
-        ?.scrollIntoView({behavior: "smooth", block: "start"});
-    });
-    host.appendChild(card);
-    const infoText = {
-      pending: "Loan requests still waiting for an admin decision. The amount is the total requested; the count is loans with status pending.",
-      active: "Loans that are still being repaid. The amount is the balance still owed on them.",
-      overdue: "Active loans that are past their due date. The amount is the balance still owed on them.",
-      repaid: "Loans that have been repaid in full. The amount is the principal that was lent.",
-    }[g.key];
-    name.setAttribute("data-info-label", "");
-    attachCardInfo(card, {
-      label: `About ${g.label}`,
-      content: infoContent({
-        title: g.label,
-        description: `${infoText} Counted today across all of this group's loans, whatever the period above.`,
-        rows: [
-          ["Loans", String(g.rows.length)],
-          ["Amount", formatCurrency(g.amount(g.rows))],
-        ],
-      }),
-    });
-  });
-}
-
-function renderAccountantSummary() {
+function renderLoanLines() {
   const section = document.getElementById("accountantSummary");
   if (!section) return;
   if (!loans.length && !members.length) {
@@ -1006,28 +685,32 @@ function renderAccountantSummary() {
   }
   section.style.display = "";
 
-  const period = document.getElementById("acctPeriodFilter")?.value || "all";
-
-  // Period totals — principal disbursed within the selected period.
-  const DISBURSED_STATUSES = new Set(["approved", "disbursed", "completed"]);
-  let disbursed = 0;
-  let disbursedCount = 0;
-  loans.forEach((l) => {
-    if (!DISBURSED_STATUSES.has(String(l.status))) return;
-    if (!inAcctPeriod(l.disbursedAt || l.approvedAt || l.createdAt, period)) return;
-    disbursed += numberOf(l.approvedAmount ?? l.principalAmount);
-    disbursedCount += 1;
-  });
-
-  // Current standing (not period-scoped): active loans + outstanding balance.
-  let outstanding = 0;
-  let activeCount = 0;
-  loans.forEach((l) => {
-    if (l.status === "approved" || l.status === "disbursed") {
-      activeCount += 1;
-      outstanding += numberOf(l.remainingBalance);
-    }
-  });
+  const interestEl = document.getElementById("loanInterestValue");
+  if (interestEl) {
+    interestEl.textContent = loansSummaryData && loansSummaryData.totalInterest != null
+      ? formatCurrency(loansSummaryData.totalInterest)
+      : "Unavailable";
+  }
+  const interestLine = document.getElementById("loanInterestLine");
+  if (interestLine && !interestLine.dataset.info) {
+    interestLine.dataset.info = "1";
+    attachCardInfo(interestLine, {
+      label: "About interest charged on loans",
+      content: (host) =>
+        infoContent({
+          title: "Interest charged on loans",
+          description: "Interest set on every loan this group has issued, all time, whether or not it has been "
+            + "paid yet. Interest members have actually paid is a different figure. "
+            + "The loan amount coming back is not earnings; it is the group's own money returning.",
+          // Resolved when the panel opens, so it shows the latest server figures.
+          rows: loansSummaryData ? [
+            ["Lent out (all time)", formatCurrency(loansSummaryData.issuedPrincipal ?? loansSummaryData.totalPrincipal ?? "0.00")],
+            ["Still to be paid back on active loans", formatCurrency(loansSummaryData.activeBalance ?? "0.00")],
+            ["Interest charged on loans", formatCurrency(loansSummaryData.totalInterest ?? "0.00")],
+          ] : undefined,
+        })(host),
+    });
+  }
 
   // Overdue loans → who to follow up on, by borrower, ranked most-owing first.
   const byBorrower = new Map();
@@ -1038,84 +721,7 @@ function renderAccountantSummary() {
   const followups = Array.from(byBorrower.entries())
     .map(([id, amt]) => ({ id, amt, name: loanBorrowerName(id) }))
     .sort((a, b) => b.amt - a.amt);
-  const overdueTotal = followups.reduce((s, f) => s + f.amt, 0);
 
-  // Status banner.
-  const banner = document.getElementById("acctStatusBanner");
-  if (banner) {
-    banner.textContent = "";
-    const b = document.createElement("div");
-    if (followups.length === 0) {
-      b.className = "acct-banner caught-up";
-      b.textContent = "All caught up: no overdue loans";
-    } else {
-      b.className = "acct-banner follow-up";
-      b.textContent =
-        `${followups.length} borrower${followups.length === 1 ? "" : "s"} to follow up · ` +
-        `${formatCurrency(overdueTotal)} overdue`;
-    }
-    banner.appendChild(b);
-  }
-
-  // Period totals tiles.
-  const totals = document.getElementById("acctTotals");
-  if (totals) {
-    totals.textContent = "";
-    const periodName = acctPeriodLabel(period);
-    const jump = (tab) => () => {
-      currentTab = tab;
-      setParam("tab", tab);
-      renderLoans();
-      document.getElementById("loansContainer")
-        ?.scrollIntoView({behavior: "smooth", block: "start"});
-    };
-
-    totals.append(
-      // Each tile names its own scope: the first two follow the period selector,
-      // the rest are today's live position, and nothing previously said so.
-      acctTotalTile(`Disbursed · ${periodName}`, formatCurrency(disbursed), "pos", {
-        onClick: jump("active"),
-        info: `Loan principal paid out ${periodName.toLowerCase()} (approved, disbursed or completed `
-          + "loans). Pending requests are not counted — no money has moved yet.",
-        // Per-loan rows: each borrower's OWN approved amount, listed. The tile
-        // total is not re-derived from these.
-        rows: () => loansDisbursedRows(),
-      }),
-      acctTotalTile(`Loans disbursed · ${periodName}`, String(disbursedCount), "", {
-        onClick: jump("active"),
-        info: `How many loans had money paid out ${periodName.toLowerCase()}.`,
-        rows: () => loansDisbursedRows(),
-      }),
-      /* Interest earned was missing entirely — a loan accounting summary that
-         omits what the lending actually EARNED is not a summary. It is the
-         server's own total, and it is the group's real income from lending
-         (principal coming back is just the group's own money returning). */
-      /* CHARGED, not received: loans.list sums each loan's scheduled
-         totalInterest, repaid or not. The dashboard's "Interest received" is
-         the interest part of approved repayments only; the gap between the
-         two is interest still to be repaid. */
-      acctTotalTile("Interest charged on loans · all time", formatCurrency(loansSummaryData?.totalInterest ?? "0.00"), "pos", {
-        onClick: jump("active"),
-        info: "Interest set on every loan this group has issued, all time, whether or not it has been "
-          + "repaid yet. Interest members have actually paid is shown on the dashboard as Interest received. "
-          + "Principal repaid is not earnings; it is the group's own money coming back.",
-        rows: () => {
-          const s = loansSummaryData;
-          if (!s) return undefined;
-          return [
-            ["Principal lent out (all time)", formatCurrency(s.issuedPrincipal ?? s.totalPrincipal ?? "0.00")],
-            ["Still owed on active loans", formatCurrency(s.activeBalance ?? "0.00")],
-            ["Interest charged on loans", formatCurrency(s.totalInterest ?? "0.00")],
-          ];
-        },
-      }),
-    );
-  }
-
-  renderLoanCategoryBreakdown();
-  renderLoanTypeBreakdown();
-
-  // Follow-up list.
   const fu = document.getElementById("acctFollowups");
   if (fu) {
     fu.textContent = "";
@@ -1123,11 +729,11 @@ function renderAccountantSummary() {
       const head = document.createElement("div");
       head.className = "acct-followups-head";
       const h = document.createElement("span");
-      h.textContent = "Who to follow up on (overdue)";
+      h.textContent = "Overdue loans: who to follow up";
       const remindAll = document.createElement("button");
       remindAll.type = "button";
       remindAll.className = "btn btn-accent btn-sm";
-      remindAll.textContent = "Send reminders";
+      remindAll.textContent = "Remind all";
       remindAll.addEventListener("click", () => openCommunicationsModal());
       head.append(h, remindAll);
       fu.appendChild(head);
@@ -1165,6 +771,13 @@ function renderAccountantSummary() {
 
 // ── Render loans ─────────────────────────────────────────────────────────────
 const LOAN_TABS = ["all", "pending", "active", "repaid", "cancelled", "overdue"];
+const TAB_EMPTY_WORDS = {
+  pending: "No pending requests",
+  active: "No active loans",
+  repaid: "No fully repaid loans",
+  cancelled: "No cancelled loans",
+  overdue: "No overdue loans",
+};
 let loanTabParamApplied = false;
 
 /** Tab pills: counts per tab (all loans of the group, before the borrower filter) and the selected look. */
@@ -1192,6 +805,8 @@ function renderLoans() {
     loanTabParamApplied = true;
     const wanted = getParam("tab");
     if (LOAN_TABS.includes(wanted)) currentTab = wanted;
+    // Nothing waiting for a decision: open on the loans being repaid, not an empty "Pending requests" table.
+    else if (!loans.some((l) => l.status === "pending")) currentTab = "active";
   }
   syncLoanTabs();
 
@@ -1244,7 +859,7 @@ function renderLoans() {
     // sentence.
     const message = currentTab === "all" || !currentTab
       ? "No loans found"
-      : `No ${currentTab} loans found`;
+      : (TAB_EMPTY_WORDS[currentTab] || "No loans found");
     container.appendChild(emptyTableRow(message, 10));
     return;
   }
@@ -1310,17 +925,17 @@ function createLoanRow(loan) {
   // member view, and settled wins over the stored status.
   const STATUS_WORDS = {
     pending: "Pending", approved: "Active", disbursed: "Active",
-    completed: "Fully Repaid", repaid: "Fully Repaid",
+    completed: "Fully repaid", repaid: "Fully repaid",
     rejected: "Rejected", defaulted: "Defaulted",
   };
   statusBadge.textContent = isLoanSettled(loan)
-    ? "Fully Repaid"
+    ? "Fully repaid"
     : (STATUS_WORDS[loan.status] || loan.status);
   statusCell.appendChild(statusBadge);
   row.appendChild(statusCell);
 
   const principalCell = el("td", "cell-right");
-  principalCell.dataset.label = "Principal";
+  principalCell.dataset.label = "Loan amount";
   principalCell.textContent = formatCurrency(principal);
   row.appendChild(principalCell);
 
@@ -1335,7 +950,7 @@ function createLoanRow(loan) {
   row.appendChild(repaidCell);
 
   const remainingCell = el("td", "cell-right loan-cell-remaining");
-  remainingCell.dataset.label = "Remaining";
+  remainingCell.dataset.label = "Still to be paid back";
   remainingCell.textContent = formatCurrency(remaining);
   row.appendChild(remainingCell);
 
@@ -1362,18 +977,18 @@ function createLoanRow(loan) {
   if (loan.status === "pending" && loan.purpose) {
     const bookingInfo = el("div", "loan-details-box");
     const label = el("div", "loan-details-box-label");
-    label.textContent = "Loan Request Details";
+    label.textContent = "Loan request details";
     const purposeLine = el("div", "loan-details-box-line");
     purposeLine.textContent = `Purpose: ${loan.purpose}`;
     const periodLine = el("div", "loan-details-box-line");
-    periodLine.textContent = `Repayment Period: ${loan.repaymentPeriod} month(s)`;
+    periodLine.textContent = `Repayment period: ${loan.repaymentPeriod} month(s)`;
     bookingInfo.append(label, purposeLine, periodLine);
     detailsCell.appendChild(bookingInfo);
   }
   if (loan.status === "rejected" && loan.rejectionReason) {
     const rejectInfo = el("div", "loan-rejected-box");
     const label = el("div", "loan-rejected-box-label");
-    label.textContent = "Loan Rejected";
+    label.textContent = "Loan rejected";
     const reasonLine = el("div", "loan-rejected-box-reason");
     reasonLine.textContent = `Reason: ${loan.rejectionReason}`;
     rejectInfo.append(label, reasonLine);
@@ -1397,18 +1012,18 @@ function createLoanRow(loan) {
     actions.append(approveBtn, rejectBtn, standingBtn);
   } else if (isLoanActive(loan)) {
     const paymentBtn = el("button", "btn btn-accent btn-sm");
-    paymentBtn.textContent = "Record Payment";
+    paymentBtn.textContent = "Record repayment";
     paymentBtn.addEventListener("click", () => openRecordPaymentModal(loan.loanId));
     const reminderBtn = el("button", "btn btn-secondary btn-sm");
-    reminderBtn.textContent = "Send Reminder";
+    reminderBtn.textContent = "Remind";
     reminderBtn.addEventListener("click", () => openCommunicationsModal(loan.borrowerId));
     const detailsBtn = el("button", "btn btn-ghost btn-sm");
-    detailsBtn.textContent = "View Details";
+    detailsBtn.textContent = "View details";
     detailsBtn.addEventListener("click", () => showLoanDetails(loan.loanId));
     actions.append(paymentBtn, reminderBtn, detailsBtn);
   } else {
     const detailsBtn = el("button", "btn btn-ghost btn-sm");
-    detailsBtn.textContent = "View Details";
+    detailsBtn.textContent = "View details";
     detailsBtn.addEventListener("click", () => showLoanDetails(loan.loanId));
     actions.appendChild(detailsBtn);
   }
@@ -2783,7 +2398,7 @@ async function showLoanDetails(loanId) {
     : "No repayment yet";
 
   grid.append(
-    detailPair("Principal", formatCurrency(principal)),
+    detailPair("Loan amount", formatCurrency(principal)),
     detailPair("Interest", formatCurrency(interest)),
     detailPair("Total Repayable", formatCurrency(totalDue)),
     detailPair("Repaid", formatCurrency(repaid)),

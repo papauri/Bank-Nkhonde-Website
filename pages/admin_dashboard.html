@@ -106,15 +106,13 @@
       min-height: 40px;
     }
 
-    /* Says which figures the month filter does NOT narrow. A balance is a position as of
-       today, so filtering it by month would invent a figure the group never recorded. */
+    /* One line saying what the month narrows (it claims a full row under the picker). */
     .dashboard-month-filter .stat-scope-note {
-      flex: 1 1 260px;
+      flex: 1 0 100%;
       margin: 0;
       font-size: var(--bn-text-xs);
       color: var(--bn-gray-700);
       line-height: 1.45;
-      max-width: 62ch;
     }
 
     /* Sections clip their rows so a hovered row never pokes past the rounded corners. */
@@ -135,423 +133,7 @@
     /* Range select inside a section header, sized to its content. */
     .bn-section-actions .form-select { width: auto; min-height: 36px; padding-top: 0; padding-bottom: 0; font-size: var(--bn-text-sm); }
 
-    /* Monthly Collection Trends — grouped bar chart comparing contributions
-       collected vs loans disbursed per month. Replaces the former pie grid. */
-    .trend-chart {
-      width: 100%;
-    }
-
-    .trend-legend {
-      display: flex;
-      flex-wrap: wrap;
-      gap: var(--bn-space-4);
-      margin-bottom: var(--bn-space-5);
-    }
-
-    .trend-legend-item {
-      display: inline-flex;
-      align-items: center;
-      gap: var(--bn-space-2);
-      font-size: var(--bn-text-sm);
-      color: var(--bn-gray-700);
-      min-width: 0;
-      max-width: 100%;
-      overflow-wrap: anywhere;
-    }
-
-    .trend-legend-dot {
-      width: 12px;
-      height: 12px;
-      border-radius: 3px;
-      flex-shrink: 0;
-    }
-
-    .trend-legend-dot.collected {
-      background: var(--bn-success);
-    }
-
-    .trend-legend-dot.disbursed {
-      background: var(--bn-info);
-    }
-
-    /* Plotting region: a fixed, non-scrolling y-axis column of tick labels
-       beside a horizontally-scrollable bars area, so the scale stays put
-       while many months scroll under it. */
-    .trend-plot {
-      display: flex;
-      align-items: stretch;
-      width: 100%;
-      min-width: 0;
-    }
-
-    .trend-yaxis {
-      position: relative;
-      flex: 0 0 auto;
-      width: 56px;
-      max-width: 56px;
-      height: 175px;
-      box-sizing: border-box;
-    }
-
-    /* Positioned (not flex-space-between) so each tick lands on the exact
-       same 0/33.3/66.7/100% offsets as the .trend-gridline dashes below —
-       flex space-between only approximates that against variable text
-       heights. Right-aligned toward the plot so numerals sit against their
-       gridline; --bn-gray reused (not -400, too low-contrast for real
-       data text) to stay AA on white while still reading as secondary. */
-    .trend-yaxis-label {
-      position: absolute;
-      left: 0;
-      right: 0;
-      padding-right: var(--bn-space-2);
-      font-size: var(--bn-text-xs);
-      font-variant-numeric: tabular-nums;
-      color: var(--bn-gray);
-      line-height: 1;
-      white-space: nowrap;
-      text-align: right;
-    }
-
-    .trend-yaxis-label:first-child {
-      top: 0;
-    }
-
-    .trend-yaxis-label:nth-child(2) {
-      top: 33.333%;
-      transform: translateY(-50%);
-    }
-
-    .trend-yaxis-label:nth-child(3) {
-      top: 66.667%;
-      transform: translateY(-50%);
-    }
-
-    .trend-yaxis-label:last-child {
-      top: 100%;
-      transform: translateY(-100%);
-    }
-
-    .trend-bars-scroll {
-      flex: 1 1 auto;
-      min-width: 0;
-      overflow-x: auto;
-      padding-bottom: var(--bn-space-2);
-    }
-
-    .trend-plot-body {
-      position: relative;
-    }
-
-    /* Gridlines cover only the 175px bar-plotting area (matching
-       .trend-yaxis / .trend-month-bars), not the month-label row below. */
-    .trend-gridlines {
-      position: absolute;
-      top: 0;
-      left: 0;
-      right: 0;
-      height: 175px;
-      pointer-events: none;
-    }
-
-    .trend-gridline {
-      position: absolute;
-      left: 0;
-      right: 0;
-      /* was var(--bn-gray-200), a token that doesn't exist anywhere in
-         design-system.css — an invalid var() falls back to the property's
-         initial value (currentcolor), which rendered these dashes in the
-         body text color instead of a faint gray. --bn-gray-lighter is the
-         closest defined step for a subtle, low-contrast gridline. */
-      border-top: 1px dashed var(--bn-gray-lighter);
-    }
-
-    .trend-gridline-base {
-      border-top: 1px solid var(--bn-gray-400);
-    }
-
-    .trend-bars {
-      position: relative;
-      display: flex;
-      align-items: flex-end;
-      gap: var(--bn-space-4);
-    }
-
-    .trend-bars.trend-bars-single {
-      justify-content: flex-start;
-    }
-
-    .trend-month {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: var(--bn-space-2);
-      flex: 1 0 auto;
-      min-width: 40px;
-      max-width: var(--bn-space-24);
-    }
-
-    .trend-bars-single .trend-month {
-      flex: 0 0 auto;
-      max-width: 120px;
-    }
-
-    .trend-month-bars {
-      display: flex;
-      align-items: flex-end;
-      justify-content: center;
-      gap: var(--bn-space-1);
-      height: 175px;
-      width: 100%;
-    }
-
-    .trend-bar {
-      width: 18px;
-      max-width: 42%;
-      min-height: 2px;
-      border-radius: var(--bn-radius-sm) var(--bn-radius-sm) 0 0;
-      transition: height 0.5s ease;
-    }
-
-    .trend-bar.collected {
-      background: var(--bn-success);
-    }
-
-    .trend-bar.disbursed {
-      background: var(--bn-info);
-    }
-
-    .trend-month-label {
-      font-size: var(--bn-text-xs);
-      font-weight: 600;
-      color: var(--bn-gray);
-      white-space: nowrap;
-    }
-
-    /* Says which figures the month filter does NOT narrow. A balance is a
-       position as of today, so filtering it by month would invent a figure the
-       group never recorded — the note is what stops the page implying it. */
-    /* One line under the filter saying what it does and does not narrow.
-       .dashboard-month-filter is a wrapping flex row, so this claims a full
-       row of its own rather than squeezing in beside the select. */
-    .dashboard-month-filter .stat-scope-note {
-      flex: 1 0 100%;
-      margin: 0;
-      font-size: var(--bn-text-xs);
-      color: var(--bn-gray-600);
-      line-height: 1.45;
-      max-width: 62ch;
-    }
-
-
-    /* ── Group Health at a Glance ──────────────────────────────────────────
-       Three blocks: collections split by stream, the same split month by
-       month against target, and the named list of who owes what.
-
-       Every width here is either a percentage of its own container or a
-       min-width paired with min-width:0 on the shrinkable ancestor, so no
-       block can widen the page — the month strip scrolls inside itself. */
-    .health-section-title {
-      margin: var(--bn-space-6) 0 var(--bn-space-3);
-    }
-
-    .health-section-title:first-child {
-      margin-top: 0;
-    }
-
-    .health-section-title h3 {
-      font-size: var(--bn-text-base);
-      font-weight: 700;
-      color: var(--bn-dark);
-      margin: 0;
-    }
-
-    .health-section-title p {
-      font-size: var(--bn-text-xs);
-      color: var(--bn-gray);
-      margin: 2px 0 0;
-    }
-
-    .health-stream-grid {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
-      gap: var(--bn-space-3);
-    }
-
-    .health-stream {
-      background: var(--bn-white);
-      border: 1px solid var(--bn-gray-lighter);
-      border-radius: var(--bn-radius-lg);
-      padding: var(--bn-space-4);
-      min-width: 0;
-    }
-
-    .health-stream-head {
-      display: flex;
-      align-items: center;
-      gap: var(--bn-space-2);
-      margin-bottom: var(--bn-space-3);
-      min-width: 0;
-    }
-
-    .health-stream-dot {
-      width: 10px;
-      height: 10px;
-      border-radius: 3px;
-      flex-shrink: 0;
-    }
-
-    .health-stream-name {
-      font-size: var(--bn-text-sm);
-      font-weight: 600;
-      color: var(--bn-gray-700);
-      min-width: 0;
-      overflow-wrap: anywhere;
-    }
-
-    .health-stream-pct {
-      margin-left: auto;
-      font-size: var(--bn-text-sm);
-      font-weight: 700;
-      font-feature-settings: 'tnum' 1;
-      flex-shrink: 0;
-    }
-
-    .health-stream-track {
-      height: 8px;
-      border-radius: 999px;
-      background: var(--bn-gray-lighter);
-      overflow: hidden;
-    }
-
-    .health-stream-fill {
-      height: 100%;
-      border-radius: 999px;
-      transition: width var(--bn-transition-base);
-    }
-
-    .health-stream-figures {
-      margin-top: var(--bn-space-2);
-      font-size: var(--bn-text-sm);
-      color: var(--bn-gray);
-      overflow-wrap: anywhere;
-    }
-
-    .health-stream-figures strong {
-      color: var(--bn-gray-900);
-      font-feature-settings: 'tnum' 1;
-    }
-
-    .health-stream-short {
-      margin-top: var(--bn-space-1);
-      font-size: var(--bn-text-xs);
-      color: var(--bn-warning-dark);
-      font-weight: 600;
-    }
-
-    /* ── Month-by-month strip ─────────────────────────────────────────────── */
-    .health-chart-wrap {
-      min-width: 0;
-    }
-
-    .health-chart-legend {
-      display: flex;
-      flex-wrap: wrap;
-      gap: var(--bn-space-3);
-      margin-bottom: var(--bn-space-3);
-    }
-
-    .health-legend-item {
-      display: inline-flex;
-      align-items: center;
-      gap: var(--bn-space-2);
-      font-size: var(--bn-text-xs);
-      color: var(--bn-gray-700);
-    }
-
-    .health-legend-dot {
-      width: 10px;
-      height: 10px;
-      border-radius: 3px;
-      flex-shrink: 0;
-    }
-
-    .health-legend-ghost {
-      width: 10px;
-      height: 10px;
-      border-radius: 3px;
-      border: 1.5px dashed var(--bn-gray-400);
-      flex-shrink: 0;
-    }
-
-    /* The ONLY horizontally scrolling box in the card. min-width:0 is what
-       lets it actually shrink instead of pushing the card wider than the
-       viewport — without it the flex/grid default of min-width:auto keeps the
-       box at its content width and the page scrolls sideways instead. */
-    .health-chart-scroll {
-      min-width: 0;
-      max-width: 100%;
-      overflow-x: auto;
-      overflow-y: hidden;
-      padding-bottom: var(--bn-space-2);
-    }
-
-    .health-chart {
-      display: flex;
-      align-items: flex-end;
-      gap: var(--bn-space-3);
-      height: 130px;
-    }
-
-    .health-chart-month {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: var(--bn-space-2);
-      flex: 1 0 auto;
-      min-width: 44px;
-    }
-
-    .health-chart-bars {
-      display: flex;
-      align-items: flex-end;
-      gap: 3px;
-      height: 100px;
-    }
-
-    .health-chart-slot {
-      position: relative;
-      width: 11px;
-      height: 100%;
-      display: flex;
-      align-items: flex-end;
-    }
-
-    /* Target sits behind as an outline; the solid bar in front is what came in,
-       so a shortfall is visible as shape rather than as two numbers to compare. */
-    .health-chart-ghost {
-      position: absolute;
-      left: 0;
-      right: 0;
-      bottom: 0;
-      border: 1.5px dashed var(--bn-gray-400);
-      border-radius: 3px 3px 0 0;
-      background: transparent;
-    }
-
-    .health-chart-bar {
-      position: relative;
-      width: 100%;
-      border-radius: 3px 3px 0 0;
-      min-height: 0;
-    }
-
-    .health-chart-label {
-      font-size: var(--bn-text-xs);
-      font-weight: 600;
-      color: var(--bn-gray);
-      white-space: nowrap;
-    }
-
+    /* Cash left line under the figure cards. */
     .health-figure-row {
       display: flex;
       justify-content: space-between;
@@ -1045,10 +627,10 @@
         <div class="bn-section-body is-flush" id="needsAttentionList"></div>
       </section>
 
-      <!-- Month filter: re-scopes Collections (and the month bars in Group health). -->
+      <!-- Month filter: re-scopes the money received card only. -->
       <div class="dashboard-month-filter">
-        <label for="dashboardMonthFilter" class="dashboard-month-filter-label">Collections month</label>
-        <select class="form-select" id="dashboardMonthFilter" aria-label="Collections month">
+        <label for="dashboardMonthFilter" class="dashboard-month-filter-label">Month</label>
+        <select class="form-select" id="dashboardMonthFilter" aria-label="Month for money received">
           <option value="all">Whole year</option>
           <option value="January">January</option>
           <option value="February">February</option>
@@ -1070,7 +652,7 @@
            (card_info.js) can be appended to the label without scripts rewriting it. -->
       <div class="bn-stat-grid">
         <a class="bn-stat-link" id="statCollections" href="manage_payments.html?tab=recent">
-          <span class="bn-stat-label" data-info-label><span id="totalCollectionsLabel">Collections</span></span>
+          <span class="bn-stat-label" data-info-label><span id="totalCollectionsLabel">Money received</span></span>
           <span class="bn-stat-value" id="totalCollections">MWK 0</span>
           <span class="bn-stat-sub" id="totalCollectionsSub"></span>
         </a>
@@ -1080,12 +662,12 @@
           <span class="bn-stat-sub" id="activeLoansSub"></span>
         </a>
         <a class="bn-stat-link" id="statPending" href="manage_payments.html?tab=pending">
-          <span class="bn-stat-label" data-info-label><span>Pending</span></span>
+          <span class="bn-stat-label" data-info-label><span>Waiting for you to approve</span></span>
           <span class="bn-stat-value" id="pendingApprovals">0</span>
           <span class="bn-stat-sub" id="pendingApprovalsSub"></span>
         </a>
         <a class="bn-stat-link" id="statArrears" href="manage_payments.html?tab=arrears">
-          <span class="bn-stat-label" data-info-label><span>Contributions overdue</span></span>
+          <span class="bn-stat-label" data-info-label><span>Overdue</span></span>
           <span class="bn-stat-value" id="totalArrears">MWK 0</span>
           <span class="bn-stat-sub" id="totalArrearsSub"></span>
         </a>
@@ -1103,46 +685,17 @@
           <div id="duePaymentsCards" class="due-list">
             <div class="empty-state">
               <div class="empty-state-icon" aria-hidden="true"></div>
-              <p class="empty-state-text">Loading due payments...</p>
+              <p class="empty-state-text">Loading members who owe...</p>
             </div>
           </div>
         </div>
       </section>
 
-      <!-- Group health: collections by type against target, month by month, and the position
-           figures. Every figure is a server figure (payments.collections, payments.compliance,
-           payments.accountingSummary); the browser computes none of it. -->
-      <section class="bn-section" id="groupHealthCard">
-        <div class="bn-section-head">
-          <h2 class="bn-section-title" data-info-label>Group health</h2>
-          <div class="bn-section-actions">
-            <span class="badge" id="groupHealthBadge" style="display: none;"></span>
-          </div>
-        </div>
-        <div class="bn-section-body" id="groupHealth">
-          <div class="empty-state">
-            <div class="empty-state-icon" aria-hidden="true"></div>
-            <p class="empty-state-text">Loading group health…</p>
-          </div>
-        </div>
-      </section>
-
-      <!-- Collection trends: contributions collected against loans paid out, month by month. -->
-      <section class="bn-section" id="collectionTrendsCard">
-        <div class="bn-section-head">
-          <h2 class="bn-section-title" data-info-label>Collection trends</h2>
-          <div class="bn-section-actions">
-            <select class="form-select" id="collectionTrendsRangeSelect" aria-label="Collection trends range">
-              <option value="6">Last 6 months</option>
-              <option value="12">Last year</option>
-              <option value="all">All time</option>
-            </select>
-          </div>
-        </div>
-        <div class="bn-section-body">
-          <div id="chartContainer"></div>
-        </div>
-      </section>
+      <!-- Cash left: payments.accountingSummary.cashPosition, a server string (filled by loadHealthLines). -->
+      <div class="health-figure-row" id="cashLeftRow">
+        <span class="health-figure-label" data-info-label>Cash left</span>
+        <span class="health-figure-value" id="cashLeftValue">Loading...</span>
+      </div>
 
     </div>
   </main>
@@ -1444,6 +997,6 @@
 
   <!-- Scripts -->
   <script type="module" src="../scripts/page-bootstrap.js?v=20261204"></script>
-  <script type="module" src="../scripts/admin_dashboard_sql.js?v=20261209"></script>
+  <script type="module" src="../scripts/admin_dashboard_sql.js?v=20261210"></script>
 </body>
 </html>

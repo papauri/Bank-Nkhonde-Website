@@ -22,12 +22,9 @@
     .gs-field select, .gs-field input { min-height: 44px; padding: 0 10px; border: 1px solid var(--bn-gray-lighter); border-radius: 6px; background: #fff; color: var(--bn-gray-900); font: inherit; font-weight: 400; max-width: 100%; }
     .gs-field select:focus-visible, .gs-field input:focus-visible { outline: 2px solid var(--bn-accent); outline-offset: 1px; }
     #groupSelector { min-width: 220px; }
-    .gs-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--bn-gray-lighter); margin-bottom: 16px; }
-    .gs-tab { min-height: 44px; padding: 0 16px; border: 0; border-bottom: 3px solid transparent; background: none; color: var(--bn-gray-700); font: inherit; font-weight: 600; cursor: pointer; }
-    .gs-tab[aria-selected="true"] { color: var(--bn-gray-900); border-bottom-color: var(--bn-accent); }
     .gs-tab:focus-visible { outline: 2px solid var(--bn-accent); outline-offset: -2px; }
     .gs-intro { margin: 0 0 12px; color: var(--bn-gray-700); font-size: 14px; }
-    .gs-figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin-bottom: 12px; }
+    .gs-figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin-bottom: 8px; }
     .gs-figure { border: 1px solid var(--bn-gray-lighter); border-radius: 6px; background: #fff; padding: 10px 12px; min-width: 0; }
     .gs-figure-label { font-size: 13px; color: var(--bn-gray-700); }
     .gs-figure-value { font-size: 18px; font-weight: 700; color: var(--bn-gray-900); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
@@ -35,6 +32,8 @@
     .gs-help:focus-visible { outline: 2px solid var(--bn-accent); outline-offset: 1px; }
     .gs-tip { display: block; margin-top: 4px; font-size: 13px; font-weight: 400; color: var(--bn-gray-700); }
     .gs-status { min-height: 20px; margin: 0 0 8px; font-size: 14px; color: var(--bn-gray-700); }
+    .gs-status:empty { display: none; }
+    .gs-field[hidden] { display: none; }
     .gs-bad { color: var(--bn-danger-dark) !important; }
     .gs-good { color: var(--bn-success-dark); }
     .gs-footnote { margin: 8px 0 0; font-size: 13px; color: var(--bn-gray-700); }
@@ -82,7 +81,7 @@
 
       <div id="gsMain" class="hidden">
         <div class="gs-controls">
-          <label class="gs-field" for="groupSelector">Group
+          <label class="gs-field" for="groupSelector" id="gsGroupField">Group
             <select id="groupSelector"></select>
           </label>
           <label class="gs-field" for="gsYear" id="gsYearField">Year
@@ -90,14 +89,14 @@
           </label>
         </div>
 
-        <div class="gs-tabs" role="tablist" aria-label="Sheet view">
-          <button type="button" class="gs-tab" role="tab" id="gsTabContrib" aria-controls="gsPanelContrib" aria-selected="true" data-tab="contrib">Contributions</button>
-          <button type="button" class="gs-tab" role="tab" id="gsTabMembers" aria-controls="gsPanelMembers" aria-selected="false" data-tab="members" tabindex="-1">Members</button>
+        <div class="bn-tabs" role="tablist" aria-label="Sheet view">
+          <button type="button" class="gs-tab bn-tab" role="tab" id="gsTabContrib" aria-controls="gsPanelContrib" aria-selected="true" data-tab="contrib">Contributions</button>
+          <button type="button" class="gs-tab bn-tab" role="tab" id="gsTabMembers" aria-controls="gsPanelMembers" aria-selected="false" data-tab="members" tabindex="-1">Members</button>
         </div>
 
         <section class="content-section gs-panel" id="gsPanelContrib" role="tabpanel" aria-labelledby="gsTabContrib">
           <div class="content-section-body">
-            <p class="gs-intro">Turn off "View only", then type or paste the amount each member paid now. It is added to what is already recorded, never replacing it, and every entry waits for approval in Payments.</p>
+            <p class="gs-intro">Turn off "View only", then type the amount each member paid now. It is added to what is recorded, and waits for approval in Payments.</p>
             <div class="gs-figures" id="gsFigures"></div>
             <p class="gs-status" id="gsContribStatus" role="status" aria-live="polite"></p>
             <div class="gs-grid" id="gsContribGrid"></div>
@@ -115,7 +114,7 @@
               <label class="gs-field" for="gsNote">Note (optional)
                 <input type="text" id="gsNote" maxlength="500" autocomplete="off">
               </label>
-              <button type="button" class="gs-btn" id="gsReviewBtn" disabled>Review changes</button>
+              <button type="button" class="gs-btn" id="gsReviewBtn" disabled>Save payments</button>
             </div>
             <div class="gs-review hidden" id="gsReview" aria-live="polite"></div>
           </div>
@@ -123,7 +122,7 @@
 
         <section class="content-section gs-panel hidden" id="gsPanelMembers" role="tabpanel" aria-labelledby="gsTabMembers">
           <div class="content-section-body">
-            <p class="gs-intro">Contact details only: phone, WhatsApp number and next of kin. Next-of-kin details belong to the person, so a change shows in every group they are in.</p>
+            <p class="gs-intro">Phone, WhatsApp and next of kin only. Next of kin belongs to the person, so a change shows in every group they are in.</p>
             <p class="gs-status" id="gsMembersStatus" role="status" aria-live="polite"></p>
             <div class="gs-grid" id="gsMembersGrid"></div>
             <div class="gs-savebar">
@@ -137,6 +136,6 @@
   </main>
 
   <script type="module" src="../scripts/page-bootstrap.js?v=20261204"></script>
-  <script type="module" src="../scripts/group_sheet_sql.js?v=20261204"></script>
+  <script type="module" src="../scripts/group_sheet_sql.js?v=20261210"></script>
 </body>
 </html>

@@ -224,7 +224,7 @@ async function openSheet(tab, year) {
   await tab.waitFor(`!!document.querySelector('${CP} .bnsg-table tbody td.bnsg-cell')`, 30000, 'contributions grid');
   if (year) {
     await tab.setVal('gsYear', year);
-    await tab.waitFor(`(()=>{const t=document.querySelector('${CP} tbody td.bnsg-cell[data-r="0"][data-c="2"]');return !!t&&/^(Due|Owes|Paid|Pending)/.test(t.textContent)&&!/Not in cycle/.test(t.textContent);})()`, 20000, 'year ' + year + ' loaded');
+    await tab.waitFor(`(()=>{const t=document.querySelector('${CP} tbody td.bnsg-cell[data-r="0"][data-c="2"]');return !!t&&/^(Due|Owes|Paid|Pending)/.test(t.textContent)&&!/Not owed/.test(t.textContent);})()`, 20000, 'year ' + year + ' loaded');
   }
 }
 
@@ -263,7 +263,7 @@ async function sheetFlow(ctx) {
     const seedText = await cellText(main, CP, chairR, seed); const janText = await cellText(main, CP, chairR, jan);
     await main.shot('10_sheet_loaded');
     const ok = /Sheet view/.test(navLabel) && chairR === 0 && memberR === 1 && jan > 0 && /^Pending 100\.00/.test(seedText) && janText === 'Due 5,000.00'
-      && info.links >= 2 && info.hrefOk && info.helps === info.cols - 0 && info.figureHelps === 4;
+      && info.links >= 2 && info.hrefOk && info.helps === info.cols - 0 && info.figureHelps === 2;
     return { ok, detail: `nav="${navLabel}"; rows chair=${chairR} member=${memberR}; seed="${seedText}"; jan="${janText}"; ${JSON.stringify(info)}` };
   });
 
@@ -481,6 +481,79 @@ async function shellFlow(ctx) {
   });
 }
 
+/** U1a + U2 (money pages): Dashboard, Payments, Loans and Sheet view are plain and compact. 1280 + 375 shots of each. */
+async function moneyPagesFlow(ctx) {
+  const { step, main } = ctx;
+  ctx.setPhase('money-pages');
+  const gate = `/\\b(arrears|disbursed|accounting summary|senior admin)\\b/i`;
+  const PAGES = [
+    ['Dashboard', '/pages/admin_dashboard.html', `(()=>{const v=document.getElementById('cashLeftValue');return !!v && v.textContent.trim()!=='Loading...' && !/Loading members who owe/.test(document.body.innerText)})()`],
+    ['Payments', '/pages/manage_payments.html', `!!document.querySelector('#pendingPaymentsList tr') && !!document.querySelector('.bn-actionbar-right .btn-primary') && (document.getElementById('spinner')||{classList:{contains:()=>true}}).classList.contains('hidden')`],
+    ['Loans', '/pages/manage_loans.html', `!!document.querySelector('#loansContainer tr') && !!document.querySelector('.bn-actionbar-right .btn-primary') && (document.getElementById('spinner')||{classList:{contains:()=>true}}).classList.contains('hidden')`],
+    ['Sheet', '/pages/group_sheet.html', `!!document.querySelector('#gsPanelContrib .bnsg-table tbody td.bnsg-cell')`],
+  ];
+  for (const [name, path, ready] of PAGES) {
+    await step('money pages', `${name}: no Arrears / Disbursed / Accounting Summary / Senior Admin in the text; no sideways scroll at 375px`, async () => {
+      await main.nav(path);
+      await main.waitFor(ready, 45000, name + ' loaded');
+      await ctx.sleep(2500);
+      const bad = await main.js(`(()=>{const m=document.body.innerText.match(${gate});return m?m[0]:null})()`);
+      await main.shot('14_' + name.toLowerCase() + '_1280');
+      await main.emulate(375, 812, true);
+      await ctx.sleep(900);
+      const w = await main.js(`({sw:document.documentElement.scrollWidth, iw:window.innerWidth})`);
+      await main.shot('14_' + name.toLowerCase() + '_375');
+      await main.emulate(1280, 900, false);
+      await ctx.sleep(300);
+      return { ok: !bad && w.sw <= w.iw + 1, detail: JSON.stringify({ forbidden: bad, widths: w }) };
+    });
+  }
+  await step('money pages', 'Dashboard shows Cash left = accountingSummary.cashPosition, and no Group health / Collection trends', async () => {
+    await main.nav('/pages/admin_dashboard.html');
+    await main.waitFor(`(()=>{const v=document.getElementById('cashLeftValue');return !!v && v.textContent.trim()!=='Loading...'})()`, 45000, 'cash left');
+    const shown = await main.js(`document.getElementById('cashLeftValue').textContent.trim()`);
+    const api = await main.js(`fetch('/api/index.php?action=payments.accountingSummary&groupId='+encodeURIComponent(${JSON.stringify(ctx.gid)}),{credentials:'same-origin'}).then(r=>r.json())`);
+    const cash = api && api.data ? api.data.cashPosition : null;
+    const num = (t) => parseFloat(String(t).replace(/[^0-9.\-]/g, ''));
+    const gone = await main.js(`!document.getElementById('groupHealthCard') && !document.getElementById('collectionTrendsCard') && !/Group health|Collection trends/.test(document.body.innerText)`);
+    const help = await main.js(`!!document.querySelector('#cashLeftRow .bn-info-toggle')`);
+    return { ok: cash != null && num(shown) === num(cash) && gone && help, detail: `shown="${shown}" server=${cash}; sectionsGone=${gone}; help=${help}` };
+  });
+  await step('money pages', 'Payments: action bar (Record payment + More), 3 period options, no banner, no category cards, one Remind all', async () => {
+    await main.nav('/pages/manage_payments.html');
+    await main.waitFor(`!!document.querySelector('.bn-actionbar-right .btn-primary')`, 45000, 'action bar');
+    await ctx.sleep(2500);
+    const r = await main.js(`({primary:document.querySelector('.bn-actionbar-right .btn-primary').textContent.trim(),
+      more:[...document.querySelectorAll('.bn-actionbar-right .bn-more-item')].map(e=>e.textContent.trim()),
+      periods:[...document.querySelectorAll('#acctPeriodFilter option')].map(o=>o.value),
+      banner:!!document.getElementById('acctStatusBanner'), cats:!!document.getElementById('acctCategories'), oldBtn:!!document.getElementById('sendRemindersBtn'),
+      remind:[...document.querySelectorAll('button')].filter(b=>!b.closest('.modal-overlay')&&b.offsetParent!==null&&/^Send reminders$/.test(b.textContent.trim())).length, remindAll:[...document.querySelectorAll('button')].filter(b=>b.offsetParent!==null&&/^Remind all$/.test(b.textContent.trim())).length,
+      cards:document.querySelectorAll('#acctTotals > *').length})`);
+    const ok = r.primary === 'Record payment' && ['Payment details', 'Rates & penalties', 'Export to Excel'].every((x) => r.more.includes(x))
+      && r.periods.join() === 'all,month,year' && !r.banner && !r.cats && !r.oldBtn && r.remind === 0 && r.remindAll <= 1 && r.cards <= 3;
+    return { ok, detail: JSON.stringify(r) };
+  });
+  await step('money pages', 'Loans: action bar (New loan + More with Record repayment), no Accounting summary block, interest charged line kept', async () => {
+    await main.nav('/pages/manage_loans.html');
+    await main.waitFor(`!!document.querySelector('.bn-actionbar-right .btn-primary') && !!document.querySelector('#loansContainer tr')`, 45000, 'loans bar');
+    await ctx.sleep(2500);
+    const r = await main.js(`({primary:document.querySelector('.bn-actionbar-right .btn-primary').textContent.trim(),
+      more:[...document.querySelectorAll('.bn-actionbar-right .bn-more-item')].map(e=>e.textContent.trim()),
+      totals:!!document.getElementById('acctTotals'), cats:!!document.getElementById('acctCategories'), types:!!document.getElementById('acctLoanTypes'),
+      cards:document.querySelectorAll('.bn-stat-grid > *').length, interest:(document.getElementById('loanInterestValue')||{}).textContent||null,
+      tab:(document.querySelector('.action-tab.active')||{dataset:{}}).dataset.tab||null})`);
+    const ok = r.primary === 'New loan' && ['Record repayment', 'Export to Excel'].every((x) => r.more.includes(x))
+      && !r.totals && !r.cats && !r.types && r.cards === 4 && !!r.interest && r.interest !== 'Unavailable';
+    return { ok, detail: JSON.stringify(r) };
+  });
+  await step('money pages', 'Sheet view: two figure cards (Waiting for approval, Still owed), each with a ?', async () => {
+    await main.nav(SHEET_PAGE);
+    await main.waitFor(`!!document.querySelector('${CP} .bnsg-table tbody td.bnsg-cell')`, 30000, 'grid');
+    const r = await main.js(`({labels:[...document.querySelectorAll('#gsFigures .gs-figure-label')].map(e=>e.firstChild.textContent.trim()), helps:document.querySelectorAll('#gsFigures .gs-help').length})`);
+    return { ok: r.labels.join('|') === 'Waiting for approval|Still owed' && r.helps === 2, detail: JSON.stringify(r) };
+  });
+}
+
 /** U1c member pages: the dashboard shows 3 figure cards; My statement shows 3, no trend chart, plain words. Saves 1280 + 375 shots. */
 async function memberPagesFlow(ctx) {
   const { step } = ctx;
@@ -551,6 +624,7 @@ export async function runSheetFlows(ctx) {
   await sheetFlow(ctx);    // flow "sheet"   (contribution sheet grid)
   await membersFlow(ctx);  // flow "members" (members screen)
   await shellFlow(ctx);    // flow "shell"   (U3 page shell: top bar title = nav label)
+  await moneyPagesFlow(ctx); // flow "money pages" (U1a + U2: plain words, fewer cards)
   await memberPagesFlow(ctx); // flow "member pages" (U1c: 3 cards, plain words)
   // =================================================
 }

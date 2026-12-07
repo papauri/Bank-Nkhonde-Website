@@ -16,12 +16,6 @@
   <style>
     /* Tabs: shared .bn-tabs / .bn-tab with count pills (scrolls sideways on a phone). */
     .payment-tabs { max-width: 100%; }
-    .pay-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--bn-space-3); margin-bottom: var(--bn-space-5); }
-    .pay-head .group-select { flex: 0 1 260px; }
-    
-    .pay-head .pay-actions { display: flex; flex-wrap: wrap; gap: var(--bn-space-2); margin-left: auto; }
-    @media (max-width: 640px) { .pay-head .group-select { max-width: none; flex-basis: 100%; } .pay-head .pay-actions { margin-left: 0; width: 100%; } .pay-head .pay-actions .btn { flex: 1 1 auto; } }
-
     .form-row {
       display: grid;
       grid-template-columns: repeat(2, 1fr);
@@ -137,35 +131,10 @@
       gap: var(--bn-space-3);
       margin-bottom: var(--bn-space-4);
     }
-    .acct-banner {
-      display: flex;
-      align-items: center;
-      gap: var(--bn-space-3);
-      padding: var(--bn-space-4) var(--bn-space-5);
-      border-radius: var(--bn-radius-lg);
-      font-weight: 600;
-      font-size: var(--bn-text-base);
-      margin-bottom: var(--bn-space-5);
-    }
-    .acct-banner.caught-up {
-      background: var(--bn-success-light);
-      color: var(--bn-success-dark);
-      border: 1px solid var(--bn-success-light);
-    }
-    .acct-banner.follow-up {
-      background: var(--bn-warning-light);
-      color: var(--bn-warning-dark);
-      border: 1px solid var(--bn-warning-light);
-    }
     .acct-totals { margin-bottom: var(--bn-space-5); }
 
-    /* Small heading above a group of cards. */
-    .section-label {
-      margin: var(--bn-space-5) 0 var(--bn-space-3);
-      font-size: var(--bn-text-sm);
-      font-weight: 700;
-      color: var(--bn-gray-700);
-    }
+    /* One plain line under the month bar / above the follow-up rows. */
+    .acct-line { margin: var(--bn-space-2) 0 var(--bn-space-3); font-size: var(--bn-text-sm); color: var(--bn-gray-700); line-height: 1.45; }
     .acct-followups-head {
       display: flex;
       align-items: center;
@@ -298,75 +267,6 @@
       .acct-followup-name { flex: 1 1 100%; }
     }
 
-    /* Payment category breakdown — one card per payment type. */
-    .acct-categories {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
-      gap: var(--bn-space-3);
-      margin-bottom: var(--bn-space-5);
-    }
-    .acct-category {
-      display: flex;
-      flex-direction: column;
-      gap: var(--bn-space-2);
-      padding: var(--bn-space-4);
-      background: var(--bn-white);
-      border: 1px solid var(--bn-gray-lighter);
-      border-radius: var(--bn-radius-lg);
-      text-align: left;
-      font: inherit;
-      cursor: pointer;
-      transition: border-color var(--bn-transition-fast), box-shadow var(--bn-transition-fast);
-    }
-    .acct-category:hover {
-      box-shadow: var(--bn-shadow-hover);
-      border-color: var(--bn-accent);
-    }
-    .acct-category:focus-visible {
-      outline: 2px solid var(--bn-accent);
-      outline-offset: 2px;
-    }
-    .acct-category-head {
-      display: flex;
-      align-items: center;
-      gap: var(--bn-space-2);
-    }
-    .acct-category-dot {
-      width: 10px;
-      height: 10px;
-      border-radius: 50%;
-      flex-shrink: 0;
-    }
-    .acct-category-dot.seed { background: var(--bn-warning); }
-    .acct-category-dot.monthly { background: var(--bn-success); }
-    .acct-category-dot.servicefee { background: var(--bn-info); }
-    .acct-category-name {
-      font-weight: 700;
-      color: var(--bn-dark);
-      font-size: var(--bn-text-sm);
-    }
-    .acct-category-amount {
-      font-size: var(--bn-text-xl);
-      font-weight: 700;
-      color: var(--bn-dark);
-      font-variant-numeric: tabular-nums;
-      line-height: 1.2;
-    }
-    .acct-category-meta {
-      display: flex;
-      flex-wrap: wrap;
-      gap: var(--bn-space-1) var(--bn-space-3);
-      font-size: var(--bn-text-xs);
-      color: var(--bn-gray);
-    }
-    .acct-category-flag {
-      font-weight: 700;
-      color: var(--bn-danger-dark);
-    }
-    .acct-category-ok {
-      font-weight: 700;
-      color: var(--bn-success-dark);
-    }
     /* The payment a deep link (?paymentId=) points at, e.g. from the Sheet view. */
     #pendingPaymentsList tr.row-focus > td {
       background: var(--bn-warning-light);
@@ -384,7 +284,7 @@
     }
   </style>
 </head>
-<body data-nav-variant="admin" data-nav-active-page="payments" data-nav-page-title="Manage Payments">
+<body data-nav-variant="admin" data-nav-active-page="payments" data-nav-page-title="Payments">
   <!-- Sidebar, topbar, and mobile nav injected by nav_sql.js -->
   <main class="main-content" id="mainContent">
     <div class="dashboard-content">
@@ -396,56 +296,44 @@
         </div>
       </div>
 
-      <div class="pay-head">
-        <select id="groupSelector" class="form-select group-select" aria-label="Group">
-          <option value="">Select a group...</option>
-        </select>
-        <div class="pay-actions">
-          <button type="button" class="btn btn-primary btn-sm" id="recordPaymentBtn">Record payment</button>
-          <button type="button" class="btn btn-secondary btn-sm" id="sendRemindersBtn">Send reminders</button>
-          <button type="button" class="btn btn-secondary btn-sm" id="viewAllPaymentDetailsBtn">Payment details</button>
-          <button type="button" class="btn btn-secondary btn-sm" id="paymentSettingsBtn">Rates &amp; penalties</button>
-          <button type="button" class="btn btn-secondary btn-sm" id="exportCsvBtn">Export to Excel</button>
-        </div>
-      </div>
-
-      <!-- Accounting Summary -->
-      <section class="content-section acct-summary" id="accountantSummary" style="display: none;">
-        <div class="acct-summary-head">
-          <h2 class="content-section-title">Accounting summary</h2>
-          <select class="form-select" id="acctPeriodFilter" aria-label="Summary period" style="width: auto; min-width: 170px;">
-            <option value="all">All time</option>
-            <option value="month" selected>This month</option>
-            <option value="quarter">This quarter</option>
-            <option value="year">This year</option>
-            <option value="q1">Q1 (Jan–Mar)</option>
-            <option value="q2">Q2 (Apr–Jun)</option>
-            <option value="q3">Q3 (Jul–Sep)</option>
-            <option value="q4">Q4 (Oct–Dec)</option>
+      <div class="bn-actionbar">
+        <div class="bn-actionbar-left">
+          <select id="groupSelector" class="form-select group-select" aria-label="Group">
+            <option value="">Select a group...</option>
           </select>
         </div>
-        <div id="acctStatusBanner"></div>
+        <!-- Right side (Record payment + More) is built by manage_payments_sql.js with ui.js actionBarRight(). -->
+      </div>
+
+      <!-- Summary: the money received card, the month bar, who to follow up on. -->
+      <section class="content-section acct-summary" id="accountantSummary" style="display: none;">
+        <div class="acct-summary-head">
+          <h2 class="bn-section-title">Summary</h2>
+          <select class="form-select" id="acctPeriodFilter" aria-label="Period for money received" style="width: auto; min-width: 150px;">
+            <option value="all">All time</option>
+            <option value="month" selected>This month</option>
+            <option value="year">This year</option>
+          </select>
+        </div>
         <div id="acctCompliance"></div>
         <div class="acct-totals bn-stat-grid" id="acctTotals"></div>
-        <div class="section-label" id="acctCategoriesLabel" style="display: none;">By payment category</div>
-        <div class="acct-categories" id="acctCategories"></div>
         <div id="acctFollowups"></div>
       </section>
 
     <!-- Payment Tabs -->
     <div class="payment-tabs bn-tabs" id="paymentTabs" role="tablist">
-      <button type="button" role="tab" aria-selected="true" class="payment-tab bn-tab active is-selected" data-tab="pending"><span>Pending approval</span></button>
+      <button type="button" role="tab" aria-selected="true" class="payment-tab bn-tab active is-selected" data-tab="pending"><span>Waiting for approval</span></button>
       <button type="button" role="tab" aria-selected="false" class="payment-tab bn-tab" data-tab="seed"><span>Seed money</span></button>
       <button type="button" role="tab" aria-selected="false" class="payment-tab bn-tab" data-tab="monthly"><span>Monthly</span></button>
       <button type="button" role="tab" aria-selected="false" class="payment-tab bn-tab" data-tab="servicefee" style="display: none;"><span>Service fee</span></button>
-      <button type="button" role="tab" aria-selected="false" class="payment-tab bn-tab" data-tab="arrears"><span>Arrears</span></button>
+      <button type="button" role="tab" aria-selected="false" class="payment-tab bn-tab" data-tab="arrears"><span>Still owed</span></button>
       <button type="button" role="tab" aria-selected="false" class="payment-tab bn-tab" data-tab="recent"><span>Recent</span></button>
     </div>
 
     <!-- Payments List -->
     <section class="content-section" id="paymentsListSection">
       <div class="content-section-header">
-        <h2 class="content-section-title" id="paymentsListTitle">Payments</h2>
+        <h2 class="bn-section-title" id="paymentsListTitle">Payments</h2>
         <button class="btn btn-primary btn-sm" id="addPaymentInTabBtn" style="display: none;">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
             <line x1="12" y1="5" x2="12" y2="19"/>
@@ -497,7 +385,7 @@
               <th>Member</th>
               <th>Type</th>
               <th class="cell-right">Amount</th>
-              <th class="cell-right">Arrears</th>
+              <th class="cell-right">Still owed</th>
               <th>Status</th>
               <th>Details</th>
               <th>Actions</th>
@@ -886,6 +774,6 @@ Thank you for your cooperation.</textarea>
 
   <script src="../scripts/modal-utils.js"></script>
   <script type="module" src="../scripts/page-bootstrap.js?v=20261204"></script>
-  <script type="module" src="../scripts/manage_payments_sql.js?v=20261209"></script>
+  <script type="module" src="../scripts/manage_payments_sql.js?v=20261210"></script>
 </body>
 </html>

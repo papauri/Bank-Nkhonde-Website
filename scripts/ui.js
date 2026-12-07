@@ -552,5 +552,5 @@ export function hideIfSingleGroup(select, holder) {
   const box = holder || select.closest(".bn-actionbar-left") || select;
   // Hide only when exactly one real group exists AND it is already the selected one; a picker still showing its
   // placeholder is the user's only way to choose.
-  box.hidden = !(real.length === 1 && select.value === real[0].value);
+  box.hidden = real.length === 1 && select.value === real[0].value;
 }
