@@ -71,6 +71,20 @@ The pipeline is **plan → (scout) → build → polish → review → verify �
 - No `innerHTML` carrying user- or server-sourced strings — `createElement` + `textContent` (SVG via `createElementNS`).
 - Anything needing a human decision → mark **BLOCKED** in `BUILD_PLAN.md` with the exact question and move on. Never stall, never guess.
 
+## Review and reporting guardrails (owner, 2026-12-08)
+
+Owner: "make sure you are not flagging unnecessary issues unless they are patching financial issues or core features
+that already exist ... avoid hallucinating ... 100% feature accuracy." Binding for every review, fix round and report:
+- **A blocker is ONLY:** (1) money wrong (a figure, a payout, a balance, a double count, a refusal that should happen and
+  doesn't); (2) an existing core feature broken (a page blank, an action unreachable, a flow that worked before); (3) an
+  auth/data-exposure hole. Everything else is a one-line `LATER:` — never a new round, never a new task unless the owner asks.
+- **No finding without evidence.** Each blocker cites file:line AND a concrete reproduction (inputs -> wrong output) or the
+  exact test/grep output that shows it. "Could", "might", "possibly" without a reproduction = not a blocker.
+- **No claim without proof.** "Done / passes / works" only with the command output seen this session (suite count,
+  full_pass line, grep result). A subagent's report is checked by the main session against the tree (git diff, re-run of
+  the decisive test) before a commit or a user-facing claim. Unverified = say "not verified".
+- **No invented scope.** Build only what the owner approved; a reviewer's idea for something new is a `LATER:` line.
+
 ## Retry policy
 
 Specialist fails QA **or live verification** → one retry with the findings. Still failing → mark BLOCKED and move on. **Never a third attempt.**
