@@ -1660,7 +1660,7 @@ function renderRecordPaymentForm(body, data, prefill) {
   hint.style.cssText =
     "font-size:var(--bn-text-sm); color:var(--bn-gray); margin-bottom:var(--bn-space-4);";
   hint.textContent =
-    "This files the payment as pending. It is not counted as collected until it is approved.";
+    "A payment you record for a member counts at once. Your own payment waits for another admin to approve it, if the group has one.";
   body.appendChild(hint);
 
   const submit = document.createElement("button");
@@ -1690,7 +1690,8 @@ async function submitRecordPayment(options, select, amount, method, notes, submi
   submit.disabled = true;
   submit.querySelector("span").textContent = "Recording…";
   try {
-    await apiPost("payments.record", {
+    const memberName = recordPaymentTarget.memberName;
+    const res = await recordWithRepeatCheck("payments.record", {
       groupId: currentGroup.groupId,
       targetUid: recordPaymentTarget.memberId,
       paymentType: chosen.type,
@@ -1699,22 +1700,22 @@ async function submitRecordPayment(options, select, amount, method, notes, submi
       paymentMethod: String(method.value || "cash"),
       notes: String(notes.value || "").trim() || undefined,
     });
+    if (res === null) {
+      // The admin chose not to record the same payment again.
+      submit.disabled = false;
+      submit.querySelector("span").textContent = "Record payment";
+      return;
+    }
+    /* C2: the server's answer decides the wording. A payment for another
+       member counts at once; the admin's own waits for a different admin
+       (the only case that is still pending here). */
+    const waits = res && res.awaitingApproval === true;
     showToast(
-      `Recorded ${formatCurrency(raw)} for ${recordPaymentTarget.memberName} — approve it below`,
+      `Recorded ${formatCurrency(raw)} for ${memberName}. ${waits ? "Waiting for another admin to approve it." : "Counted."}`,
       "success",
     );
     closeRecordPaymentModal();
     await loadDashboardAfterGroupSelection();
-
-    /* SHOW THE APPROVAL STEP IMMEDIATELY.
-       Recording files a PENDING claim — deliberately, because recording and
-       banking are different acts and an admin recording a payment is not the
-       same as confirming the money arrived. But the admin was then told
-       "awaiting approval" and left to go and find it, which is how claims sat
-       unapproved. The approval is still a separate, deliberate step; it is
-       just no longer hidden. Opened AFTER the reload so the new row is in the
-       list this panel builds from. */
-    openStatModal("pending");
   } catch (error) {
     submit.disabled = false;
     submit.querySelector("span").textContent = "Record payment";
@@ -1724,6 +1725,24 @@ async function submitRecordPayment(options, select, amount, method, notes, submi
         : "Could not record that payment",
       "error",
     );
+  }
+}
+
+/**
+ * POST a record call. On the server's "recorded less than 2 minutes ago" 409,
+ * ask once and resend the SAME body with confirmRepeat: true. Returns null when
+ * the admin says no. Every other error is thrown unchanged.
+ */
+async function recordWithRepeatCheck(action, body) {
+  try {
+    return await apiPost(action, body);
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 409 && /less than 2 minutes ago/.test(error.message || "")) {
+      const question = String(error.message).replace(/\s*Confirm to record it again\.?\s*$/, "") + " Record it again?";
+      if (!window.confirm(question)) return null;
+      return apiPost(action, Object.assign({}, body, { confirmRepeat: true }));
+    }
+    throw error;
   }
 }
 

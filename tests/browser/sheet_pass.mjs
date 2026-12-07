@@ -95,11 +95,14 @@ async function downloadsFlow(ctx) {
   });
 
   // Rows to download: one seed-money payment for the member (recorded by the chair on their behalf) and one for the chair.
-  await step('downloads', 'fixture: chair records one payment for the member and one for self', async () => {
+  // C2: the chair is the group's only admin, so both records count at once (the chair's own is selfApproved).
+  const waits = (r) => { try { return JSON.parse(r.body).data.awaitingApproval; } catch { return 'n/a'; } };
+  await step('downloads', 'fixture: chair records one payment for the member and one for self; both count at once', async () => {
     const base = { groupId: ctx.gid, paymentType: 'seed_money', paymentMethod: 'cash', amount: '100.00' };
     const a = await api(main, 'payments.record', { ...base, targetUid: memberUid });
     const b = await api(main, 'payments.record', base);
-    return { ok: a.status === 201 && b.status === 201, detail: `member=${a.status} ${a.status === 201 ? '' : a.body.slice(0, 120)}; chair=${b.status} ${b.status === 201 ? '' : b.body.slice(0, 120)}` };
+    return { ok: a.status === 201 && b.status === 201 && waits(a) === false && waits(b) === false,
+      detail: `member=${a.status} awaiting=${waits(a)} ${a.status === 201 ? '' : a.body.slice(0, 120)}; chair=${b.status} awaiting=${waits(b)} ${b.status === 201 ? '' : b.body.slice(0, 120)}` };
   });
 
   // ---- admin (chair): financial_reports.html ----
@@ -164,6 +167,13 @@ async function downloadsFlow(ctx) {
     return previewAfterChange(mem, () => mem.setVal('acctFrom', '2000-01-01'));
   });
   await step('downloads', 'member: panel fits at 375px', () => checkNarrow(mem));
+
+  // A PENDING row the real way (C2): the member's own upload waits for an admin. The sheet's pending list and the
+  // share-out fixture use it. Made after the export checks so their row counts are unchanged.
+  await step('downloads', 'fixture: the member uploads 100.00 more seed money -> waits for approval', async () => {
+    const r = await api(mem, 'payments.record', { groupId: ctx.gid, paymentType: 'seed_money', paymentMethod: 'cash', amount: '100.00' });
+    return { ok: r.status === 201 && waits(r) === true, detail: `status=${r.status} awaiting=${waits(r)} ${r.status === 201 ? '' : r.body.slice(0, 160)}` };
+  });
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -219,6 +229,12 @@ async function pendingMonthly(tab, gid, uids) {
   return list.filter(p => p.paymentType === 'monthly_contribution' && p.approvalStatus === 'pending' && uids.includes(p.uid)).length;
 }
 
+async function countedMonthly(tab, gid, uids) {
+  const r = await tab.js(`fetch('/api/index.php?action=payments.list&groupId='+encodeURIComponent(${JSON.stringify(gid)})+'&year=${CYCLE_YEAR}',{credentials:'same-origin'}).then(r=>r.json())`);
+  const list = (r && r.data && r.data.payments) || [];
+  return list.filter(p => p.paymentType === 'monthly_contribution' && ['approved', 'completed'].includes(p.approvalStatus) && uids.includes(p.uid)).length;
+}
+
 async function openSheet(tab, year) {
   await tab.nav(SHEET_PAGE);
   await tab.waitFor(`!!document.querySelector('${CP} .bnsg-table tbody td.bnsg-cell')`, 30000, 'contributions grid');
@@ -261,10 +277,12 @@ async function sheetFlow(ctx) {
     const seed = await colIndex(main, CP, 'seed_money');
     const info = await main.js(`(()=>{const a=[...document.querySelectorAll('#gsPendingList a')];return {links:a.length, hrefOk:a.every(x=>/manage_payments\\.html\\?groupId=.+&tab=pending&paymentId=.+/.test(x.getAttribute('href'))), helps:document.querySelectorAll('${CP} thead .bnsg-help').length, cols:document.querySelectorAll('${CP} thead tr:first-child th').length, figureHelps:document.querySelectorAll('#gsFigures .gs-help').length}})()`);
     const seedText = await cellText(main, CP, chairR, seed); const janText = await cellText(main, CP, chairR, jan);
+    const memberSeed = await cellText(main, CP, memberR, seed);
     await main.shot('10_sheet_loaded');
-    const ok = /Sheet view/.test(navLabel) && chairR === 0 && memberR === 1 && jan > 0 && /^Pending 100\.00/.test(seedText) && janText === 'Due 5,000.00'
-      && info.links >= 2 && info.hrefOk && info.helps === info.cols - 0 && info.figureHelps === 2;
-    return { ok, detail: `nav="${navLabel}"; rows chair=${chairR} member=${memberR}; seed="${seedText}"; jan="${janText}"; ${JSON.stringify(info)}` };
+    // C2: the chair's own seed counted at once (only admin); the member's own upload waits and is in the pending list.
+    const ok = /Sheet view/.test(navLabel) && chairR === 0 && memberR === 1 && jan > 0 && /^Paid 100\.00/.test(seedText) && /^Pending \d/.test(memberSeed)
+      && janText === 'Due 5,000.00' && info.links >= 1 && info.hrefOk && info.helps === info.cols - 0 && info.figureHelps === 2;
+    return { ok, detail: `nav="${navLabel}"; rows chair=${chairR} member=${memberR}; seed="${seedText}"; memberSeed="${memberSeed}"; jan="${janText}"; ${JSON.stringify(info)}` };
   });
 
   await step('sheet', 'arrows + type 2 cells (View only off)', async () => {
@@ -308,9 +326,10 @@ async function sheetFlow(ctx) {
       detail: `afterEsc=${JSON.stringify(afterEsc)}; afterEnter="${afterEnter}"; afterUndo=${JSON.stringify(afterUndo)}` };
   });
 
-  let before = 0;
-  await step('sheet', 'Review lists the 6 rows with "verified + adding = of due" and server totals; writes nothing', async () => {
+  let before = 0, countedBefore = 0;
+  await step('sheet', 'Review lists the 6 rows with "verified + adding = of due", "will count at once" and server totals; writes nothing', async () => {
     before = await pendingMonthly(main, ctx.gid, [uids.chair, uids.member]);
+    countedBefore = await countedMonthly(main, ctx.gid, [uids.chair, uids.member]);
     await main.click('#gsReviewBtn');               // no method chosen yet: refused on the client
     const noMethod = await main.text('#gsContribStatus');
     await main.setVal('gsMethod', 'cash');
@@ -320,7 +339,7 @@ async function sheetFlow(ctx) {
       rows:[...document.querySelectorAll('#gsReview .gs-review-list li')].map(li=>li.textContent), confirm:!!document.querySelector('#gsReview .gs-confirm:not(:disabled)'), methodLocked:document.getElementById('gsMethod').disabled})`);
     const after = await pendingMonthly(main, ctx.gid, [uids.chair, uids.member]);
     await main.shot('10_sheet_review');
-    const rowsOk = info.rows.every(t => /Verified 0\.00 \+ adding 5,000\.00 = 5,000\.00 of due 5,000\.00, pending approval in Payments\./.test(t))
+    const rowsOk = info.rows.every(t => /Verified 0\.00 \+ adding 5,000\.00 = 5,000\.00 of due 5,000\.00\.Ready to save\. Will count at once\./.test(t))
       && info.rows.filter(t => t.startsWith(CHAIR_NAME)).length === 3 && info.rows.some(t => t.includes('January ' + CYCLE_YEAR));
     return { ok: /payment method/i.test(noMethod) && /nothing is saved/.test(info.h) && /6 change\(s\): 6 accepted, 0 refused/.test(info.tot) && /30,000\.00/.test(info.tot) && rowsOk && info.confirm && info.methodLocked && after === before,
       detail: `noMethod="${noMethod}"; totals="${info.tot}"; first="${info.rows[0]}"; pendingBefore=${before} after=${after}` };
@@ -342,25 +361,28 @@ async function sheetFlow(ctx) {
     return { ok: stale.confirmOff && /changed after this review/.test(stale.msg) && n === '6 unsaved changes' && stillOff && mid === before,
       detail: `stale=${JSON.stringify(stale)}; afterUndo="${n}"; stillOff=${stillOff}; pending ${before}->${mid}` };
   });
-  await step('sheet', 'Confirm (double-clicked) -> one save call, 6 pending rows in the DB, results stay, grid reloads', async () => {
+  await step('sheet', 'Confirm (double-clicked) -> one save call, 6 counted rows in the DB (none pending), "Saved 6: 6 counted", grid reloads', async () => {
     const calls0 = await saveCalls(main, 'sheet\\.saveContributions');
     const r = await main.js(`(()=>{const b=document.querySelector('#gsReview .gs-confirm');if(!b)return 'MISSING';b.click();b.click();b.dispatchEvent(new MouseEvent('dblclick',{bubbles:true}));return 'ok';})()`);
     await main.waitFor(`/^Saved$/.test((document.querySelector('#gsReview h3')||{}).textContent||'')`, 30000, 'Saved heading');
     await main.waitFor(`/reloaded/.test(document.querySelector('#gsReview .gs-review-msg').textContent)`, 20000, 'grid reloaded');
     const calls1 = await saveCalls(main, 'sheet\\.saveContributions');
     const after = await pendingMonthly(main, ctx.gid, [uids.chair, uids.member]);
-    const info = await main.js(`({rows:[...document.querySelectorAll('#gsReview .gs-review-list li')].filter(li=>/Saved\\./.test(li.textContent)).length, msg:document.querySelector('#gsReview .gs-review-msg').textContent, confirmLeft:!!document.querySelector('#gsReview .gs-confirm')})`);
+    const counted = await countedMonthly(main, ctx.gid, [uids.chair, uids.member]);
+    const info = await main.js(`({rows:[...document.querySelectorAll('#gsReview .gs-review-list li')].filter(li=>/Saved\\. Counted\\./.test(li.textContent)).length, msg:document.querySelector('#gsReview .gs-review-msg').textContent, confirmLeft:!!document.querySelector('#gsReview .gs-confirm')})`);
     const jt = await cellText(main, CP, chairR, jan), n = await unsavedText(main, CP);
     await main.shot('10_sheet_saved');
-    return { ok: r === 'ok' && calls1 - calls0 === 1 && after - before === 6 && info.rows === 6 && !info.confirmLeft && /^Pending 5,000\.00/.test(jt) && n === 'No unsaved changes',
-      detail: `saveCalls=+${calls1 - calls0}; pending ${before}->${after}; savedRows=${info.rows}; msg="${info.msg}"; chairJan="${jt}"; count="${n}"` };
+    return { ok: r === 'ok' && calls1 - calls0 === 1 && after === before && counted - countedBefore === 6 && info.rows === 6 && !info.confirmLeft
+      && /^Saved 6: 6 counted\. The sheet has been reloaded\./.test(info.msg) && /^Paid 5,000\.00/.test(jt) && n === 'No unsaved changes',
+      detail: `saveCalls=+${calls1 - calls0}; pending ${before}->${after}; counted ${countedBefore}->${counted}; savedRows=${info.rows}; msg="${info.msg}"; chairJan="${jt}"; count="${n}"` };
   });
 
   await step('sheet', 'after the save, clicking again records nothing more (still 6)', async () => {
     const r = await main.click('#gsReview .gs-confirm');
     await ctx.sleep(1500);
     const after = await pendingMonthly(main, ctx.gid, [uids.chair, uids.member]);
-    return { ok: r === 'MISSING' && after - before === 6, detail: `confirm=${r}; pending ${before}->${after}` };
+    const counted = await countedMonthly(main, ctx.gid, [uids.chair, uids.member]);
+    return { ok: r === 'MISSING' && after === before && counted - countedBefore === 6, detail: `confirm=${r}; pending ${before}->${after}; counted ${countedBefore}->${counted}` };
   });
 
   await step('sheet', 'contributions tab at 375px: no page sideways scroll, grid scrolls in its box', async () => {

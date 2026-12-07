@@ -76,15 +76,25 @@ function bn_so_group(string $label, array $rules): stdClass
     return $c;
 }
 
-/** Chair records (and, unless $approve is false, approves) a payment. */
+/**
+ * A payment that counts (the chair records it: C2 approves at once), or, when
+ * $approve is false, a PENDING one (the member's own upload, the only kind that
+ * still waits).
+ */
 function bn_so_pay(stdClass $c, string $uid, string $type, string $amount, array $extra = [], bool $approve = true): string
 {
-    $d = bn_call('record_payment', $c->chair, [], array_merge(['groupId' => $c->groupId, 'targetUid' => $uid,
-        'paymentType' => $type, 'paymentMethod' => 'cash', 'amount' => $amount], $extra), 201, "record {$type} {$amount}");
+    $d = bn_call('record_payment', $approve ? $c->chair : $uid, [], array_merge(['groupId' => $c->groupId, 'targetUid' => $uid,
+        'paymentType' => $type, 'paymentMethod' => 'cash', 'amount' => $amount, 'confirmRepeat' => true], $extra), 201,
+        "record {$type} {$amount}");
     $pid = (string) $d['payment']['paymentId'];
-    if ($approve) {
-        bn_call('approve_payment', $c->chair, [], ['paymentId' => $pid], 200, "approve {$type} {$amount}");
+    if ($approve && $d['awaitingApproval'] && $uid === $c->chair) {
+        // Q2: the chair's own payment, in a group with another admin, waits for that admin.
+        $other = bn_row("SELECT uid FROM members WHERE groupId = :g AND uid <> :u AND status = 'active' "
+            . "AND role IN ('admin', 'senior_admin', 'treasurer') LIMIT 1", [':g' => $c->groupId, ':u' => $c->chair]);
+        $d = bn_call('approve_payment', (string) $other['uid'], [], ['paymentId' => $pid], 200, "approve {$type} {$amount}");
+        $d['awaitingApproval'] = false;
     }
+    bn_assert_same(!$approve, $d['awaitingApproval'], "record {$type} {$amount}: awaitingApproval");
     return $pid;
 }
 
@@ -335,9 +345,10 @@ bn_test('shareout_b_shortfall_listed_and_settle_refused_with_nothing_written', f
 bn_test('shareout_c8_pending_payment_blocks_settle', function () {
     $c = bn_so_group('Share-out C8', []);
     $c->a = bn_fixture_member($c->groupId, 'member', 'A saver');
-    bn_so_pay($c, $c->a, 'seed_money', '100000.00');
-    // The chair's seed is recorded but NOT approved.
-    $pending = bn_so_pay($c, $c->chair, 'seed_money', '100000.00', [], false);
+    // C2: the chair's own seed counts at once (the only admin: selfApproved);
+    // A's seed is A's own upload, recorded but NOT approved.
+    bn_so_pay($c, $c->chair, 'seed_money', '100000.00');
+    $pending = bn_so_pay($c, $c->a, 'seed_money', '100000.00', [], false);
 
     $p = bn_call('cycle_payout_preview', $c->chair, ['groupId' => $c->groupId], [], 200, 'preview');
     bn_assert_same(1, $p['summary']['pendingPayments'], 'preview counts the pending payment');

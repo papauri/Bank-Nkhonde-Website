@@ -84,7 +84,8 @@ bn_test('clock_repayment_at_0030_counted_once_across_a_0100_settle', function ()
     $loanId = bn_clock_at($d . ' 00:10:00', function () use ($chair, $groupId, $a) {
         $p = bn_call('record_payment', $chair, [], ['groupId' => $groupId, 'targetUid' => $a,
             'paymentType' => 'seed_money', 'paymentMethod' => 'cash', 'amount' => '100000.00'], 201, 'seed');
-        bn_call('approve_payment', $chair, [], ['paymentId' => $p['payment']['paymentId']], 200, 'approve seed');
+        // C2: the chair's record for a member counts at once (no approve step).
+        bn_assert_same(false, $p['awaitingApproval'], 'seed counted at once');
         $l = bn_call('request_loan', $a, [], ['groupId' => $groupId, 'principalAmount' => '100000',
             'repaymentPeriod' => 1, 'purpose' => '[TEST] clock'], 201, 'request loan');
         bn_call('approve_loan', $chair, [], ['loanId' => $l['loan']['loanId']], 200, 'approve loan');

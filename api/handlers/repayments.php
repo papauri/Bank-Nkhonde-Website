@@ -13,6 +13,8 @@
  * The repayment flow mirrors the existing proof-of-payment approval flow:
  *   record  -> a 'pending' loan_payments row, with the split already computed.
  *              NOTHING in the ledger moves yet.
+ *              (C2: an admin role recording for ANOTHER member's loan is
+ *              approved at once, in the same transaction - see record_repayment.)
  *   approve -> an admin/treasurer confirms the cash landed; only THEN does the
  *              schedule, the loan and the penalty settlement move, in one
  *              transaction. A payment approved without the ledger moving is a
@@ -126,6 +128,38 @@ if (!function_exists('repayment_rollover_or_501')) {
             return compute_loan_rollover($pdo, $loan, $asOf);
         } catch (RuntimeException $e) {
             json_error($e->getMessage(), 501);
+        }
+    }
+}
+
+if (!function_exists('repayment_penalty_or_refuse')) {
+    /**
+     * repayment_penalty_or_501() for use INSIDE a transaction: the engine's
+     * refusal becomes BnRefusal(<same message>, 501) so the caller rolls back
+     * before answering. A database error is never a refusal.
+     */
+    function repayment_penalty_or_refuse(array $loan, ?array $rules, ?string $asOf = null): array
+    {
+        try {
+            return compute_loan_penalty($loan, $rules, $asOf);
+        } catch (PDOException $e) {
+            throw $e;
+        } catch (RuntimeException $e) {
+            throw new BnRefusal($e->getMessage(), 501);
+        }
+    }
+}
+
+if (!function_exists('repayment_rollover_or_refuse')) {
+    /** repayment_rollover_or_501() for use inside a transaction (BnRefusal 501). */
+    function repayment_rollover_or_refuse(PDO $pdo, array $loan, ?string $asOf = null): array
+    {
+        try {
+            return compute_loan_rollover($pdo, $loan, $asOf);
+        } catch (PDOException $e) {
+            throw $e;
+        } catch (RuntimeException $e) {
+            throw new BnRefusal($e->getMessage(), 501);
         }
     }
 }
@@ -628,8 +662,22 @@ if (!function_exists('loan_balance')) {
 
 if (!function_exists('record_repayment')) {
     /**
-     * POST repayments.record — log a repayment as PENDING with its split already
-     * computed. Nothing in the ledger moves until an admin approves it.
+     * POST repayments.record — log a repayment with its split already computed.
+     *
+     * A borrower's own claim is PENDING: nothing in the ledger moves until an
+     * admin approves it. An admin role recording for ANOTHER member's loan
+     * (cash taken in person) counts at once (C2): the row is inserted approved
+     * (approvedBy = the recorder) and the ledger moves in the same
+     * transaction. An admin's own repayment waits for a different admin,
+     * unless the group has no other active admin (then it counts at once,
+     * selfApproved).
+     *
+     * ONE transaction (S1 rule 5): `groups` FOR UPDATE, then the loan FOR
+     * UPDATE and re-read, the pending check, the schedule and the allocation,
+     * so two writers cannot both allocate against the same schedule. Double
+     * submit guards (S1 rule 4): an optional idempotencyKey, and without one a
+     * 409 on the same approved record by the same admin within 120 s unless
+     * confirmRepeat is true.
      */
     function record_repayment(): void
     {
@@ -644,10 +692,14 @@ if (!function_exists('record_repayment')) {
             json_error('paymentMethod must be one of: cash, bank_transfer, mobile_money.', 422);
         }
 
+        $key = payment_idempotency_key($body);
+        $confirmRepeat = ($body['confirmRepeat'] ?? false) === true;
+
         $pdo = getDbConnection();
         $loan = repayment_fetch_loan($pdo, $loanId);
+        $groupId = (string) $loan['groupId'];
 
-        $caller = require_role((string) $loan['groupId'], REPAYMENT_ANY_MEMBER_ROLES);
+        $caller = require_role($groupId, REPAYMENT_ANY_MEMBER_ROLES);
 
         // A member may only pay THEIR OWN loan. An admin/treasurer may record one
         // against any member's loan — they are the ones taking the cash in person.
@@ -655,7 +707,9 @@ if (!function_exists('record_repayment')) {
             json_error('You do not have permission to perform this action.', 403);
         }
 
-        if (!in_array((string) $loan['status'], REPAYMENT_PAYABLE_STATUSES, true)) {
+        // With an idempotencyKey the status is checked AFTER the key claim: a
+        // keyed repayment that completed the loan must replay, not 409.
+        if ($key === null && !in_array((string) $loan['status'], REPAYMENT_PAYABLE_STATUSES, true)) {
             json_error('This loan is not open for repayment.', 409);
         }
 
@@ -669,104 +723,241 @@ if (!function_exists('record_repayment')) {
             json_error('amount must be greater than zero.', 422);
         }
 
-        // Only ONE pending repayment at a time per loan. The split stored on a
-        // pending payment is computed against the CURRENT schedule; a second
-        // pending payment would be split against a schedule the first one is
-        // about to change, and the two would double-allocate the same interest.
-        $pendingStmt = $pdo->prepare(
-            "SELECT COUNT(*) AS n FROM loan_payments WHERE loanId = :loanId AND status = 'pending'"
-        );
-        $pendingStmt->execute([':loanId' => $loanId]);
-        if ((int) $pendingStmt->fetch()['n'] > 0) {
-            json_error(
-                'A repayment on this loan is already awaiting approval; it must be approved first.',
-                409
-            );
-        }
-
-        $rules = penalty_fetch_rules($pdo, (string) $loan['groupId']);
-        $penalty = repayment_penalty_or_501($loan, $rules);
-        $penaltyOutstandingMinor = money_to_minor($penalty['amountOutstanding']);
-        $rollover = repayment_rollover_or_501($pdo, $loan);
-        $rolloverOutstandingMinor = money_to_minor($rollover['amountOutstanding']);
-
-        $schedule = repayment_fetch_schedule($pdo, $loanId);
-
-        // The cap is derived from the very rows the payment is allocated against,
-        // so the allocator can never be handed more than it can place.
-        $scheduleOutstandingMinor = 0;
-        foreach ($schedule as $row) {
-            $split = repayment_split_instalment($row);
-            $scheduleOutstandingMinor += $split['interestOutstanding'] + $split['principalOutstanding'];
-        }
-
-        $totalOutstandingMinor = $penaltyOutstandingMinor + $rolloverOutstandingMinor + $scheduleOutstandingMinor;
-
-        if ($totalOutstandingMinor <= 0) {
-            json_error('This loan has nothing outstanding to repay.', 409);
-        }
-
-        // An overpayment is REJECTED, never silently credited: this system has no
-        // concept of a credit balance, and inventing one here would put money on
-        // the ledger that no rule knows how to pay back.
-        if ($amountMinor > $totalOutstandingMinor) {
-            json_error('Payment exceeds the outstanding balance.', 422);
-        }
-
-        $split = repayment_allocate($amountMinor, $penaltyOutstandingMinor, $schedule, $rolloverOutstandingMinor);
-
-        $paymentId = bin2hex(random_bytes(16));
         $proofUrl = $body['proofOfPaymentImageUrl'] ?? null;
         $proofUrl = is_string($proofUrl) && trim($proofUrl) !== '' ? trim($proofUrl) : null;
         $notes = $body['notes'] ?? null;
         $notes = is_string($notes) && trim($notes) !== '' ? trim($notes) : null;
 
-        // Denormalised payer identity comes from the loan row, not the body.
-        $insert = $pdo->prepare(
-            'INSERT INTO loan_payments '
-            . '(paymentId, loanId, groupId, uid, userName, amount, principalPortion, '
-            . 'interestPortion, rolloverInterestPortion, penaltyPortion, scheduledAmount, scheduledMonth, status, '
-            . 'proofOfPaymentImageUrl, proofOfPaymentUploadedAt, paidAt, createdAt, '
-            . 'paymentMethod, notes) '
-            . 'VALUES (:paymentId, :loanId, :groupId, :uid, :userName, :amount, :principalPortion, '
-            . ":interestPortion, :rolloverInterestPortion, :penaltyPortion, :scheduledAmount, :scheduledMonth, 'pending', "
-            . ':proofUrl, :proofUploadedAt, NOW(), NOW(), :paymentMethod, :notes)'
-        );
-        $insert->execute([
-            ':paymentId' => $paymentId,
-            ':loanId' => $loanId,
-            ':groupId' => $loan['groupId'],
-            ':uid' => $loan['borrowerId'],
-            ':userName' => $loan['borrowerName'],
-            ':amount' => money_from_minor($amountMinor),
-            ':principalPortion' => money_from_minor($split['principal']),
-            ':interestPortion' => money_from_minor($split['interest']),
-            ':rolloverInterestPortion' => money_from_minor($split['rollover']),
-            ':penaltyPortion' => money_from_minor($split['penalty']),
-            ':scheduledAmount' => (string) $loan['monthlyPayment'],
-            ':scheduledMonth' => $split['scheduledMonth'] ?? 0,
-            ':proofUrl' => $proofUrl,
-            ':proofUploadedAt' => $proofUrl === null ? null : date('Y-m-d H:i:s'),
-            ':paymentMethod' => $method,
-            ':notes' => $notes,
-        ]);
+        $envelope = null;
+        $replayed = false;
+        $pdo->beginTransaction();
+        try {
+            $lockStmt = $pdo->prepare('SELECT groupId FROM `groups` WHERE groupId = :groupId FOR UPDATE');
+            $lockStmt->execute([':groupId' => $groupId]);
 
-        $paymentStmt = $pdo->prepare('SELECT * FROM loan_payments WHERE paymentId = :paymentId LIMIT 1');
-        $paymentStmt->execute([':paymentId' => $paymentId]);
+            // Re-read the loan under its lock: everything below is priced on it.
+            $loanStmt = $pdo->prepare(
+                'SELECT loanId, groupId, loanNumber, borrowerId, borrowerName, status, '
+                . 'principalAmount, approvedAmount, repaymentPeriod, totalInterest, totalRepayment, '
+                . 'monthlyPayment, amountRepaid, remainingBalance, penaltiesCharged, completedAt '
+                . 'FROM loans WHERE loanId = :loanId LIMIT 1 FOR UPDATE'
+            );
+            $loanStmt->execute([':loanId' => $loanId]);
+            $loan = $loanStmt->fetch();
+            if ($loan === false) {
+                throw new BnRefusal('Loan not found.', 404);
+            }
 
-        json_response([
-            'payment' => $paymentStmt->fetch(),
-            'allocation' => [
-                'penaltyPortion' => money_from_minor($split['penalty']),
-                'interestPortion' => money_from_minor($split['interest']),
-                // The part of interestPortion that is rollover interest (P3-12).
-                'rolloverInterestPortion' => money_from_minor($split['rollover']),
-                'principalPortion' => money_from_minor($split['principal']),
-                'amount' => money_from_minor($amountMinor),
-            ],
-            'penalty' => $penalty,
-            'rollover' => $rollover,
-        ], 201);
+            $claim = null;
+            if ($key !== null) {
+                $payloadHash = hash('sha256', json_encode([
+                    'loanId' => $loanId,
+                    'amount' => money_from_minor($amountMinor),
+                    'paymentMethod' => $method,
+                ], JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE));
+                $claim = payment_idempotency_claim($pdo, $caller, $groupId, 'repayments.record', $key, $payloadHash);
+                if ($claim['replay'] !== null) {
+                    $envelope = $claim['replay'];
+                    $envelope['replayed'] = true;
+                    $replayed = true;
+                }
+            }
+
+            if (!$replayed) {
+                if (!in_array((string) $loan['status'], REPAYMENT_PAYABLE_STATUSES, true)) {
+                    throw new BnRefusal('This loan is not open for repayment.', 409);
+                }
+
+                // Only ONE pending repayment at a time per loan. The split stored on
+                // a pending payment is computed against the CURRENT schedule; a
+                // second one would be split against a schedule the first is about
+                // to change, and the two would double-allocate the same interest.
+                $pendingStmt = $pdo->prepare(
+                    "SELECT COUNT(*) AS n FROM loan_payments WHERE loanId = :loanId AND status = 'pending'"
+                );
+                $pendingStmt->execute([':loanId' => $loanId]);
+                if ((int) $pendingStmt->fetch()['n'] > 0) {
+                    throw new BnRefusal(
+                        'A repayment on this loan is already awaiting approval; it must be approved first.',
+                        409
+                    );
+                }
+
+                $rules = penalty_fetch_rules($pdo, $groupId);
+                $penalty = repayment_penalty_or_refuse($loan, $rules);
+                $penaltyOutstandingMinor = money_to_minor($penalty['amountOutstanding']);
+                $rollover = repayment_rollover_or_refuse($pdo, $loan);
+                $rolloverOutstandingMinor = money_to_minor($rollover['amountOutstanding']);
+
+                $schedule = repayment_fetch_schedule($pdo, $loanId);
+
+                // The cap is derived from the very rows the payment is allocated
+                // against, so the allocator can never be handed more than it can place.
+                $scheduleOutstandingMinor = 0;
+                foreach ($schedule as $row) {
+                    $split = repayment_split_instalment($row);
+                    $scheduleOutstandingMinor += $split['interestOutstanding'] + $split['principalOutstanding'];
+                }
+
+                $totalOutstandingMinor = $penaltyOutstandingMinor + $rolloverOutstandingMinor + $scheduleOutstandingMinor;
+
+                if ($totalOutstandingMinor <= 0) {
+                    throw new BnRefusal('This loan has nothing outstanding to repay.', 409);
+                }
+
+                // An overpayment is REJECTED, never silently credited: this system
+                // has no concept of a credit balance.
+                if ($amountMinor > $totalOutstandingMinor) {
+                    throw new BnRefusal('Payment exceeds the outstanding balance.', 422);
+                }
+
+                $split = repayment_allocate($amountMinor, $penaltyOutstandingMinor, $schedule, $rolloverOutstandingMinor);
+
+                // DOES THIS RECORD COUNT AT ONCE? Only an admin role's, and only
+                // for another member's loan, or their own when nobody else
+                // could approve it (Q2 + owner 2026-12-08).
+                $own = (string) $loan['borrowerId'] === (string) $caller['uid'];
+                $approveNow = in_array((string) $caller['role'], REPAYMENT_ADMIN_ROLES, true)
+                    && (!$own || !payment_other_admin_exists($pdo, $groupId, (string) $caller['uid']));
+                $selfApproved = $approveNow && $own;
+
+                if ($approveNow && $key === null && !$confirmRepeat
+                    && payment_recent_entry_exists($pdo, $groupId, (string) $caller['uid'], 'repayment.entry',
+                        'loanId', $loanId, $amountMinor)) {
+                    throw new BnRefusal(
+                        'The same repayment was recorded on this loan less than 2 minutes ago. '
+                        . 'Confirm to record it again.',
+                        409
+                    );
+                }
+
+                $paymentId = bin2hex(random_bytes(16));
+
+                // Denormalised payer identity comes from the loan row, not the body.
+                // An approved row is written BEFORE the ledger moves: the rollover
+                // read in repayment_apply_approved nets this row's own portion.
+                $insert = $pdo->prepare(
+                    'INSERT INTO loan_payments '
+                    . '(paymentId, loanId, groupId, uid, userName, amount, principalPortion, '
+                    . 'interestPortion, rolloverInterestPortion, penaltyPortion, scheduledAmount, scheduledMonth, status, '
+                    . 'approvedBy, approvedAt, '
+                    . 'proofOfPaymentImageUrl, proofOfPaymentUploadedAt, paidAt, createdAt, '
+                    . 'paymentMethod, notes) '
+                    . 'VALUES (:paymentId, :loanId, :groupId, :uid, :userName, :amount, :principalPortion, '
+                    . ':interestPortion, :rolloverInterestPortion, :penaltyPortion, :scheduledAmount, :scheduledMonth, '
+                    . ':status, :approvedBy, ' . ($approveNow ? 'NOW()' : 'NULL') . ', '
+                    . ':proofUrl, :proofUploadedAt, NOW(), NOW(), :paymentMethod, :notes)'
+                );
+                $insert->execute([
+                    ':paymentId' => $paymentId,
+                    ':loanId' => $loanId,
+                    ':groupId' => $groupId,
+                    ':uid' => $loan['borrowerId'],
+                    ':userName' => $loan['borrowerName'],
+                    ':amount' => money_from_minor($amountMinor),
+                    ':principalPortion' => money_from_minor($split['principal']),
+                    ':interestPortion' => money_from_minor($split['interest']),
+                    ':rolloverInterestPortion' => money_from_minor($split['rollover']),
+                    ':penaltyPortion' => money_from_minor($split['penalty']),
+                    ':scheduledAmount' => (string) $loan['monthlyPayment'],
+                    ':scheduledMonth' => $split['scheduledMonth'] ?? 0,
+                    ':status' => $approveNow ? 'approved' : 'pending',
+                    ':approvedBy' => $approveNow ? (string) $caller['uid'] : null,
+                    ':proofUrl' => $proofUrl,
+                    ':proofUploadedAt' => $proofUrl === null ? null : date('Y-m-d H:i:s'),
+                    ':paymentMethod' => $method,
+                    ':notes' => $notes,
+                ]);
+
+                if ($approveNow) {
+                    repayment_apply_approved(
+                        $pdo,
+                        $loan,
+                        $split['penalty'],
+                        $split['interest'],
+                        $split['principal'],
+                        $split['penalty'] > 0 ? $penalty : null,
+                        (string) $caller['uid'],
+                        $split['rollover']
+                    );
+                }
+
+                $paymentStmt = $pdo->prepare('SELECT * FROM loan_payments WHERE paymentId = :paymentId LIMIT 1');
+                $paymentStmt->execute([':paymentId' => $paymentId]);
+                $paymentRow = $paymentStmt->fetch();
+
+                if ($approveNow) {
+                    repayment_write_entry($pdo, $caller, $paymentRow, (string) $caller['uid'], $selfApproved);
+                }
+
+                $envelope = [
+                    'payment' => $paymentRow,
+                    // S1 rule 7: from the row's real status.
+                    'awaitingApproval' => (string) $paymentRow['status'] === 'pending',
+                    'selfApproved' => $selfApproved,
+                    'allocation' => [
+                        'penaltyPortion' => money_from_minor($split['penalty']),
+                        'interestPortion' => money_from_minor($split['interest']),
+                        // The part of interestPortion that is rollover interest (P3-12).
+                        'rolloverInterestPortion' => money_from_minor($split['rollover']),
+                        'principalPortion' => money_from_minor($split['principal']),
+                        'amount' => money_from_minor($amountMinor),
+                    ],
+                    'penalty' => $penalty,
+                    'rollover' => $rollover,
+                    'replayed' => false,
+                ];
+                if ($claim !== null) {
+                    payment_idempotency_store($pdo, $claim['logId'], $envelope);
+                }
+            }
+
+            // A replay wrote nothing: roll the (colliding) claim attempt back.
+            if ($replayed) {
+                $pdo->rollBack();
+            } else {
+                $pdo->commit();
+            }
+        } catch (BnRefusal $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            json_error($e->publicMessage, $e->httpCode);
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
+
+        json_response($envelope, 201);
+    }
+}
+
+if (!function_exists('repayment_write_entry')) {
+    /**
+     * S1 rule 6 for a repayment: the ONE audit "entry" row an approval writes
+     * (a record that counts at once, or repayments.approve). The target a
+     * later reversal (C2b) uses; loanId is kept for the 120 s repeat guard.
+     */
+    function repayment_write_entry(
+        PDO $pdo,
+        array $caller,
+        array $paymentRow,
+        ?string $recordedBy,
+        bool $selfApproved
+    ): string {
+        return payment_write_entry($pdo, $caller, (string) $paymentRow['groupId'], 'repayment.entry', 'loan_payment',
+            (string) $paymentRow['paymentId'], null, [
+                'added' => money_from_minor(money_to_minor(trim((string) $paymentRow['amount']))),
+                'penaltySettled' => money_from_minor(money_to_minor(trim((string) $paymentRow['penaltyPortion']))),
+                'recordedBy' => $recordedBy,
+                'approvedBy' => (string) $caller['uid'],
+                'paidAt' => $paymentRow['paidAt'] ?? null,
+                'selfApproved' => $selfApproved,
+                'uid' => (string) $paymentRow['uid'],
+                'loanId' => (string) $paymentRow['loanId'],
+            ]);
     }
 }
 
@@ -997,6 +1188,17 @@ if (!function_exists('approve_repayment')) {
             json_error('Only a pending payment can be approved.', 409);
         }
 
+        // Q2 (owner 2026-12-07): the borrower cannot approve their own
+        // repayment while another active admin exists. In a one-admin group
+        // nobody else could, so it is allowed and flagged selfApproved.
+        $selfApproved = false;
+        if ((string) $loan['borrowerId'] === (string) $caller['uid']) {
+            if (payment_other_admin_exists($pdo, (string) $loan['groupId'], (string) $caller['uid'])) {
+                json_error('Another admin must approve your own payment.', 403);
+            }
+            $selfApproved = true;
+        }
+
         $amountMinor = money_to_minor(trim((string) $payment['amount']));
         $penaltyMinor = money_to_minor(trim((string) $payment['penaltyPortion']));
         $interestMinor = money_to_minor(trim((string) $payment['interestPortion']));
@@ -1043,6 +1245,12 @@ if (!function_exists('approve_repayment')) {
                 $rolloverMinor
             );
 
+            // S1 rule 6: the entry row. A pending repayment is the borrower's
+            // own claim (an admin's record for another counts at once).
+            $rowStmt = $pdo->prepare('SELECT * FROM loan_payments WHERE paymentId = :paymentId LIMIT 1');
+            $rowStmt->execute([':paymentId' => $paymentId]);
+            repayment_write_entry($pdo, $caller, $rowStmt->fetch(), (string) $payment['uid'], $selfApproved);
+
             $pdo->commit();
         } catch (Throwable $e) {
             if ($pdo->inTransaction()) {
@@ -1056,6 +1264,7 @@ if (!function_exists('approve_repayment')) {
         json_response([
             'loan' => $updatedLoan,
             'schedule' => repayment_fetch_schedule($pdo, (string) $loan['loanId']),
+            'selfApproved' => $selfApproved,
         ]);
     }
 }

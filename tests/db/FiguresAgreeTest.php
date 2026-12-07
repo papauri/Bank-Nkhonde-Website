@@ -53,15 +53,14 @@ function bn_fig_ctx(stdClass $c): stdClass
         $c->$k = bn_fixture_member($c->groupId, 'member', $label);
     }
 
+    // C2: the chair's record counts at once; a pending claim is the member's own upload.
     $seed = function (string $uid, string $amount, bool $approve) use ($c): string {
-        $d = bn_call('record_payment', $c->chair, [], [
+        $d = bn_call('record_payment', $approve ? $c->chair : $uid, [], [
             'groupId' => $c->groupId, 'targetUid' => $uid, 'paymentType' => 'seed_money',
-            'paymentMethod' => 'cash', 'amount' => $amount,
+            'paymentMethod' => 'cash', 'amount' => $amount, 'confirmRepeat' => true,
         ], 201, "record seed {$amount}");
         $pid = (string) $d['payment']['paymentId'];
-        if ($approve) {
-            bn_call('approve_payment', $c->chair, [], ['paymentId' => $pid], 200, "approve seed {$amount}");
-        }
+        bn_assert_same(!$approve, $d['awaitingApproval'], "seed {$amount} awaitingApproval");
         return $pid;
     };
     $seed($c->paid, '100000.00', true);

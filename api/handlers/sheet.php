@@ -489,6 +489,9 @@ if (!function_exists('sheet_save_contributions_in_tx')) {
                 'paymentType' => $ch['paymentType'],
                 'year' => $ch['year'],
                 'month' => $ch['month'],
+                'approvalStatus' => null,
+                'paymentId' => null,
+                'verifiedBefore' => null,
             ];
             try {
                 $gridRow = $gridRows[$ch['uid']] ?? null;
@@ -546,6 +549,13 @@ if (!function_exists('sheet_save_contributions_in_tx')) {
                 $addingMinor += money_to_minor($result['effect']['adding']);
                 $out['status'] = 'ok';
                 $out['reason'] = null;
+                // C2 / S1 rule 7: the row's real status (an admin's row for another
+                // member counts at once; their own row waits for another admin),
+                // its id, and the core's own this-year verifiedBefore (the seed
+                // effect below is overwritten with the all-years position).
+                $out['approvalStatus'] = (string) $result['status'];
+                $out['paymentId'] = (string) $result['payment']['paymentId'];
+                $out['verifiedBefore'] = $result['effect']['verifiedBefore'];
                 $out['effect'] = [
                     'verified' => $result['effect']['verifiedBefore'],
                     'adding' => $result['effect']['adding'],
@@ -614,8 +624,11 @@ if (!function_exists('sheet_save_contributions')) {
      * Body: {groupId, mode: validate|save, idempotencyKey (UUID), paymentMethod,
      * notes?, changes[{uid, paymentType, year, month, amount}]}.
      *
-     * Every row goes through payment_record_core, so each is a PENDING claim
-     * that ADDS to the cell (D2, D3). All-or-nothing: validate, or any refused
+     * Every row goes through payment_record_core and ADDS to the cell (D2,
+     * D3). C2: a row for ANOTHER member counts at once (approved by the saving
+     * admin, in this transaction); the admin's own row stays a PENDING claim
+     * for a different admin (unless the group has no other admin). Each row
+     * reports approvalStatus + paymentId. All-or-nothing: validate, or any refused
      * row, rolls the whole batch back (no audit row either, so a retry with
      * the same key works). A save commits every row plus one audit row whose
      * key makes a retry return the stored result (replayed:true).

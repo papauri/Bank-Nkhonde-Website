@@ -35,9 +35,24 @@ function bn_sg_record(stdClass $c, string $uid, string $type, string $amount, ar
     return (string) $d['payment']['paymentId'];
 }
 
+/** The member's own upload: since C2 the only kind of record that still waits for approval. */
+function bn_sg_upload(stdClass $c, string $uid, string $type, string $amount, array $extra = []): string
+{
+    $d = bn_call('record_payment', $uid, [], array_merge([
+        'groupId' => $c->groupId,
+        'paymentType' => $type,
+        'paymentMethod' => 'cash',
+        'amount' => $amount,
+        'year' => $c->year,
+    ], $extra), 201, "upload {$type} {$amount}");
+    return (string) $d['payment']['paymentId'];
+}
+
+/** C2: the chair's record for a member already counts (approved at once); assert it. */
 function bn_sg_approve(stdClass $c, string $paymentId): void
 {
-    bn_call('approve_payment', $c->chair, [], ['paymentId' => $paymentId], 200, 'approve ' . $paymentId);
+    $row = bn_row('SELECT approvalStatus FROM payments WHERE paymentId = :p', [':p' => $paymentId]);
+    bn_assert_true(in_array($row['approvalStatus'] ?? '', ['approved', 'completed'], true), 'counted at once ' . $paymentId);
 }
 
 function bn_sg_ctx(stdClass $c): stdClass
@@ -80,16 +95,16 @@ function bn_sg_ctx(stdClass $c): stdClass
     bn_sg_approve($c, bn_sg_record($c, $c->full, 'seed_money', '1000.00', ['year' => $c->year - 1]));
 
     // Pending: May and seed money awaiting approval.
-    $c->pendMayId = bn_sg_record($c, $c->pend, 'monthly_contribution', '100.00', ['month' => 'May']);
-    $c->pendSeedId = bn_sg_record($c, $c->pend, 'seed_money', '500.00');
+    $c->pendMayId = bn_sg_upload($c, $c->pend, 'monthly_contribution', '100.00', ['month' => 'May']);
+    $c->pendSeedId = bn_sg_upload($c, $c->pend, 'seed_money', '500.00');
 
     // Rejected: June refused.
-    $rejId = bn_sg_record($c, $c->rej, 'monthly_contribution', '100.00', ['month' => 'June']);
+    $rejId = bn_sg_upload($c, $c->rej, 'monthly_contribution', '100.00', ['month' => 'June']);
     bn_call('reject_payment', $c->chair, [], ['paymentId' => $rejId, 'rejectionReason' => 'No cash seen'], 200, 'reject');
 
     // Top-up pending: 30 of July approved, then 20 more claimed.
     bn_sg_approve($c, bn_sg_record($c, $c->top, 'monthly_contribution', '30.00', ['month' => 'July']));
-    $c->topId = bn_sg_record($c, $c->top, 'monthly_contribution', '20.00', ['month' => 'July']);
+    $c->topId = bn_sg_upload($c, $c->top, 'monthly_contribution', '20.00', ['month' => 'July']);
 
     // Inactive: paid March while active, then made inactive. Scoped UPDATE.
     bn_sg_approve($c, bn_sg_record($c, $c->gone, 'monthly_contribution', '100.00', ['month' => 'March']));

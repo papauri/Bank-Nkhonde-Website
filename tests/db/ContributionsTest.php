@@ -67,6 +67,17 @@ function bn_con_record(stdClass $c, string $uid, string $amount, array $extra = 
     ], $extra), $expect, "record {$amount}");
 }
 
+/** The member's own upload (C2: the only way a claim still waits for approval). */
+function bn_con_upload(stdClass $c, string $uid, string $amount, int $expect = 201): array
+{
+    return bn_call('record_payment', $uid, [], [
+        'groupId' => $c->groupId,
+        'paymentType' => 'seed_money',
+        'paymentMethod' => 'cash',
+        'amount' => $amount,
+    ], $expect, "upload {$amount}");
+}
+
 function bn_con_seed_row(stdClass $c, string $uid): ?array
 {
     return bn_row(
@@ -87,17 +98,20 @@ bn_test('contrib_unpaid_member_owes_seed_plus_10_days_penalty', function () use 
 
 bn_test('contrib_pending_claim_is_not_money', function () use ($bnCon) {
     $c = bn_con_ctx($bnCon);
-    $d = bn_con_record($c, $c->paid, '1000000.00');
+    // C2: a chair's record for a member counts at once, so the pending claim
+    // is the member's own upload.
+    $d = bn_con_upload($c, $c->paid, '1000000.00');
     $c->paidPaymentId = (string) $d['payment']['paymentId'];
     $row = bn_con_seed_row($c, $c->paid);
     bn_assert_same('pending', $row['approvalStatus'], 'row status');
     bn_assert_same('1000000.00', $row['amountPaid'], 'row amountPaid');
     bn_assert_same('0.00', $row['arrears'], 'row arrears');
-    bn_assert_same(1, (int) $row['recordedManually'], 'recorded on behalf');
+    bn_assert_same(0, (int) $row['recordedManually'], 'uploaded by the member, not on behalf');
     $o = bn_con_obligations($c, $c->paid);
     bn_assert_same('0.00', $o['seedMoney']['amountPaid'], 'verified paid while pending');
     bn_assert_same('1000000.00', $o['seedMoney']['arrears'], 'still owed while pending');
     // A second claim while one is pending is refused.
+    bn_con_upload($c, $c->paid, '1.00', 409);
     bn_con_record($c, $c->paid, '1.00', [], 409);
 });
 
@@ -120,9 +134,10 @@ bn_test('contrib_full_payment_approved_clears_arrears_and_penalty', function () 
 
 bn_test('contrib_partial_payment_keeps_full_penalty_running', function () use ($bnCon) {
     $c = bn_con_ctx($bnCon);
+    // C2: the chair's record for a member counts at once (no approve step).
     $d = bn_con_record($c, $c->part, '400000.00');
+    bn_assert_same(false, $d['awaitingApproval'], 'counted at once');
     $c->partPaymentId = (string) $d['payment']['paymentId'];
-    bn_call('approve_payment', $c->chair, [], ['paymentId' => $c->partPaymentId], 200, 'approve part');
     $row = bn_con_seed_row($c, $c->part);
     bn_assert_same('approved', $row['approvalStatus'], 'row status (not completed)');
     bn_assert_same('600000.00', $row['arrears'], 'row arrears');
@@ -137,8 +152,8 @@ bn_test('contrib_partial_payment_keeps_full_penalty_running', function () use ($
 
 bn_test('contrib_penalty_part_paid_then_waived', function () use ($bnCon) {
     $c = bn_con_ctx($bnCon);
-    bn_con_record($c, $c->part, '100000.00', ['penaltyAmount' => '20000.00']);
-    $d = bn_call('approve_payment', $c->chair, [], ['paymentId' => $c->partPaymentId], 200, 'approve with penalty');
+    // C2: recorded by the chair = approved at once, penalty settled in the same transaction.
+    $d = bn_con_record($c, $c->part, '100000.00', ['penaltyAmount' => '20000.00']);
     bn_assert_same('20000.00', $d['penaltySettled'], 'penalty settled');
     $s = bn_rows('SELECT amountPaid, amountWaived, status, loanId FROM penalty_settlements WHERE paymentId = :p',
         [':p' => $c->partPaymentId]);
@@ -169,8 +184,9 @@ bn_test('contrib_rejected_topup_keeps_the_verified_part_payment', function () us
     $c = bn_con_ctx($bnCon);
     $d = bn_con_record($c, $c->top, '400000.00');
     $pid = (string) $d['payment']['paymentId'];
-    bn_call('approve_payment', $c->chair, [], ['paymentId' => $pid], 200, 'approve 400,000');
-    bn_con_record($c, $c->top, '100000.00');
+    bn_assert_same('approved', $d['payment']['approvalStatus'], 'the chair 400,000 counts at once');
+    // C2: the top-up that can be rejected is the member's own (pending) upload.
+    bn_con_upload($c, $c->top, '100000.00');
     bn_call('reject_payment', $c->chair, [], ['paymentId' => $pid, 'rejectionReason' => '[TEST] no receipt'], 200, 'reject top-up');
     $row = bn_con_seed_row($c, $c->top);
     $o = bn_con_obligations($c, $c->top);
@@ -197,7 +213,7 @@ bn_test('contrib_monthly_paid_in_advance', function () use ($bnCon) {
     bn_assert_same(1, (int) $row['isAdvancedPayment'], 'isAdvancedPayment');
     bn_assert_true(substr((string) $row['dueDate'], 0, 10) > date('Y-m-d'), 'due date is in the future');
     bn_assert_same('0.00', $row['arrears'], 'arrears');
-    bn_call('approve_payment', $c->chair, [], ['paymentId' => $pid], 200, 'approve advance');
+    // C2: recorded by the chair = approved at once.
     $row = bn_row('SELECT approvalStatus FROM payments WHERE paymentId = :p', [':p' => $pid]);
     bn_assert_same('completed', $row['approvalStatus'], 'advance row status');
     // Edge: advance means early, not extra.

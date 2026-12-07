@@ -1861,17 +1861,21 @@ async function handleRecordPayment(e) {
       proofUrl = await uploadRepaymentProof(proofFile, selectedGroupId);
     }
 
-    // Server computes the split (principal/interest/penalty) and files the
-    // payment as PENDING; nothing on the ledger moves until it is approved.
-    await apiPost("repayments.record", {
+    // Server computes the split (principal/interest/penalty). C2: a repayment
+    // on another member's loan counts at once; on the admin's own loan it
+    // waits for a different admin. The answer's awaitingApproval says which.
+    const res = await recordWithRepeatCheck("repayments.record", {
       loanId,
       amount,
       paymentMethod: method,
       notes: notes || undefined,
       proofOfPaymentImageUrl: proofUrl,
     });
+    if (res === null) return; // the admin chose not to record the same repayment again
     hideModal("recordPaymentModal");
-    showToast("Payment recorded — awaiting approval", "success");
+    showToast(res && res.awaitingApproval === true
+      ? "Payment recorded. Waiting for another admin to approve it."
+      : "Payment recorded. Counted.", "success");
     await loadGroupData();
   } catch (error) {
     handleApiError(error, "Failed to record payment");
@@ -2580,6 +2584,24 @@ function showSpinner(show) {
 }
 
 /** Centralised ApiError handling: 401 -> login (already handled by requireSession). */
+/**
+ * POST a record call. On the server's "recorded less than 2 minutes ago" 409,
+ * ask once and resend the SAME body with confirmRepeat: true (no second proof
+ * upload). Returns null when the admin says no. Every other error is thrown unchanged.
+ */
+async function recordWithRepeatCheck(action, body) {
+  try {
+    return await apiPost(action, body);
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 409 && /less than 2 minutes ago/.test(error.message || "")) {
+      const question = String(error.message).replace(/\s*Confirm to record it again\.?\s*$/, "") + " Record it again?";
+      if (!window.confirm(question)) return null;
+      return apiPost(action, Object.assign({}, body, {confirmRepeat: true}));
+    }
+    throw error;
+  }
+}
+
 function handleApiError(error, fallback) {
   if (error instanceof ApiError) {
     if (error.status === 401) {
@@ -2587,7 +2609,8 @@ function handleApiError(error, fallback) {
       return;
     }
     if (error.status === 403) {
-      showToast("You do not have permission to do that.", "error");
+      // The server's own sentence, e.g. "Another admin must approve your own payment."
+      showToast(error.message || "You do not have permission to do that.", "error");
       return;
     }
     showToast(error.message || fallback, "error");

@@ -165,8 +165,11 @@ bn_test('record_core_obligation_and_penalty_refusals', function () use ($bnRc) {
     $a = bn_rc_admin($c->chair);
     $pdo = bn_pdo();
 
-    $r = payment_record_core($pdo, $a, $c->groupId, bn_rc_seed($c->part, '400.00'));
+    // C2: an admin's record for a member counts at once, so the pending claim
+    // is the member's own upload (targetUid = self is the member's own payment).
+    $r = payment_record_core($pdo, ['uid' => $c->part, 'role' => 'member'], $c->groupId, bn_rc_seed($c->part, '400.00'));
     bn_assert_same(false, $pdo->inTransaction(), 'owned transaction committed');
+    bn_assert_same(true, $r['awaitingApproval'], 'member upload waits');
     $pid = (string) $r['payment']['paymentId'];
     bn_rc_refused($a, $c->groupId, bn_rc_seed($c->part, '1.00'), 409,
         'A payment for this obligation is already awaiting approval; it must be approved or rejected first.',
@@ -187,8 +190,9 @@ bn_test('record_core_obligation_and_penalty_refusals', function () use ($bnRc) {
     bn_assert_same('approved', $row['approvalStatus'], 'refusals left the approved row alone');
     bn_assert_same('400.00', $row['amountPaid'], 'refusals left amountPaid alone');
 
+    // C2: the admin's record of the rest counts at once (no approve step).
     $r = payment_record_core($pdo, $a, $c->groupId, bn_rc_seed($c->part, '600.00'));
-    bn_call('approve_payment', $c->chair, [], ['paymentId' => $pid], 200, 'approve the rest');
+    bn_assert_same('completed', $r['payment']['approvalStatus'], 'the rest counted at once');
     bn_rc_refused($a, $c->groupId, bn_rc_seed($c->part, '0.01'), 409,
         'This obligation is already fully paid.', 'fully paid');
 });
@@ -218,13 +222,17 @@ bn_test('record_core_does_not_commit_inside_an_outer_transaction', function () u
         bn_assert_same('250.00', $r['payment']['amountPaid'] ?? null, 'returned row');
         bn_assert_same(['verifiedBefore' => '0.00', 'adding' => '250.00', 'newPendingTotal' => '250.00', 'due' => '1000.00'],
             $r['effect'], 'effect of a new row');
-        bn_assert_same('pending', bn_rc_row($c->groupId, $c->tx)['approvalStatus'] ?? null, 'row visible inside');
+        // C2: approved inside the SAME (outer) transaction, entry row included.
+        bn_assert_same('approved', bn_rc_row($c->groupId, $c->tx)['approvalStatus'] ?? null, 'row visible inside');
+        bn_assert_same(false, $r['awaitingApproval'], 'counted at once inside');
+        bn_assert_same(1, count(bn_rows('SELECT logId FROM audit_logs WHERE entityId = :p AND action = \'payment.entry\'',
+            [':p' => $r['payment']['paymentId']])), 'entry row inside');
 
         // A refusal inside the outer transaction neither commits nor rolls back.
         $GLOBALS['__bn_first'] = null;
         bn_assert_throws('BnRefusal', function () use ($pdo, $a, $c) {
-            payment_record_core($pdo, $a, $c->groupId, bn_rc_seed($c->tx, '1.00'));
-        }, 'pending claim refused inside');
+            payment_record_core($pdo, $a, $c->groupId, bn_rc_seed($c->tx, '750.01'));
+        }, 'overpayment refused inside');
         bn_assert_same(null, $GLOBALS['__bn_first'], 'refusal inside emitted nothing');
         bn_assert_same(true, $pdo->inTransaction(), 'outer transaction still open after a refusal');
         bn_assert_same('250.00', bn_rc_row($c->groupId, $c->tx)['amountPaid'] ?? null, 'row survives the refusal');
@@ -234,19 +242,22 @@ bn_test('record_core_does_not_commit_inside_an_outer_transaction', function () u
         }
     }
     bn_assert_same(null, bn_rc_row($c->groupId, $c->tx), 'outer rollback leaves no row');
+    bn_assert_same([], bn_rows('SELECT logId FROM audit_logs WHERE entityId = :p', [':p' => $r['payment']['paymentId']]),
+        'outer rollback leaves no entry row');
 });
 
 bn_test('record_core_topup_inside_outer_transaction_keeps_prior_verified', function () use ($bnRc) {
     $c = bn_rc_ctx($bnRc);
     $a = bn_rc_admin($c->chair);
     $pdo = bn_pdo();
+    // C2: the admin's 400 counts at once; the pending top-up is the member's own upload.
     $r = payment_record_core($pdo, $a, $c->groupId, bn_rc_seed($c->top, '400.00'));
     $pid = (string) $r['payment']['paymentId'];
-    bn_call('approve_payment', $c->chair, [], ['paymentId' => $pid], 200, 'approve 400');
+    bn_assert_same('approved', $r['payment']['approvalStatus'], '400 counted at once');
 
     $pdo->beginTransaction();
     try {
-        $r = payment_record_core($pdo, $a, $c->groupId, bn_rc_seed($c->top, '100.00'));
+        $r = payment_record_core($pdo, ['uid' => $c->top, 'role' => 'member'], $c->groupId, bn_rc_seed($c->top, '100.00'));
         bn_assert_same(true, $pdo->inTransaction(), 'outer transaction still open');
         bn_assert_same(['verifiedBefore' => '400.00', 'adding' => '100.00', 'newPendingTotal' => '500.00', 'due' => '1000.00'],
             $r['effect'], 'effect of a top-up');
@@ -256,7 +267,7 @@ bn_test('record_core_topup_inside_outer_transaction_keeps_prior_verified', funct
         bn_assert_same('400.00', $row['priorVerifiedAmount'], 'priorVerifiedAmount kept');
         bn_assert_same('pending', $row['approvalStatus'], 'row pending');
         bn_assert_same('500.00', $row['arrears'], 'arrears 1,000 - 500');
-        bn_assert_same(1, (int) $row['recordedManually'], 'recorded on behalf');
+        bn_assert_same(0, (int) $row['recordedManually'], 'the member\'s own upload');
     } finally {
         if ($pdo->inTransaction()) {
             $pdo->rollBack();
@@ -276,8 +287,11 @@ bn_test('record_core_owned_write_matches_the_handler', function () use ($bnRc) {
     bn_assert_same(false, $pdo->inTransaction(), 'core committed its own transaction');
     $h = bn_call('record_payment', $c->chair, [], array_merge(['groupId' => $c->groupId], bn_rc_seed($c->b, '300.00', $extra)),
         201, 'handler twin');
-    bn_assert_same(['payment', 'awaitingApproval', 'penalty'], array_keys($h), 'handler envelope keys');
-    bn_assert_same(true, $h['awaitingApproval'], 'awaitingApproval');
+    bn_assert_same(['payment', 'awaitingApproval', 'selfApproved', 'penaltySettled', 'penalty', 'replayed'], array_keys($h),
+        'handler envelope keys');
+    // C2: an admin's record for a member counts at once.
+    bn_assert_same(false, $h['awaitingApproval'], 'awaitingApproval');
+    bn_assert_same('20.00', $h['penaltySettled'], 'penaltySettled');
 
     $ra = bn_rc_row($c->groupId, $c->a);
     $rb = bn_rc_row($c->groupId, $c->b);
@@ -287,7 +301,10 @@ bn_test('record_core_owned_write_matches_the_handler', function () use ($bnRc) {
         bn_assert_same($rb[$col], $ra[$col], "core vs handler: {$col}");
     }
     bn_assert_same('300.00', $ra['amountPaid'], 'amountPaid');
-    bn_assert_same('20.00', $ra['penaltyAmountClaimed'], 'penalty claim');
+    bn_assert_same('0.00', $ra['penaltyAmountClaimed'], 'penalty claim converted at once');
+    bn_assert_same('approved', $ra['approvalStatus'], 'approved at once');
+    bn_assert_same(['20.00', 'partial'], array_values(bn_row('SELECT amountPaid, status FROM penalty_settlements WHERE paymentId = :p',
+        [':p' => $ra['paymentId']])), 'penalty settled');
 
     // SC7: an admin's own payment is not "recorded on behalf".
     $own = payment_record_core($pdo, bn_rc_admin($c->chair), $c->groupId, [
@@ -295,6 +312,8 @@ bn_test('record_core_owned_write_matches_the_handler', function () use ($bnRc) {
     ]);
     bn_assert_same(0, (int) $own['payment']['recordedManually'], 'own payment recordedManually');
     bn_assert_same($c->chair, (string) $own['payment']['uid'], 'own payment uid');
+    // A one-admin group (the chair is the only admin): own payment counts, flagged.
+    bn_assert_same([false, true], [$own['awaitingApproval'], $own['selfApproved']], 'own payment self-approved');
 });
 
 /** A second connection to the SAME guarded test DB (never printed, checked by name). */

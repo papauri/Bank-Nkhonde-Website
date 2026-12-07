@@ -351,3 +351,50 @@ selfApproved (shown in history + audit row); as soon as a second admin exists th
 ASSUMPTIONS (main session, recorded; owner may override): T2a — penalties the group keeps and withheld interest absorb expenses
 before members' profit; returnsCapital=0 — expenses come from the savings the group keeps. Risk: after a share-out settled with no
 end date, an expense dated that same day is refused (and future dates are refused) -> record it the next day; the 409 says so.
+
+## Owner FEATURE 2026-12-08: amount typing (verbatim: "when typing in cell add things like comma separation and showing in advance how that amount affects the cell money wise")
+- U8 (ui-builder, NORMAL): NEW shared scripts/amount_input.js — thousands separators AS YOU TYPE (string operations only, never Number();
+  caret kept in place; paste of "50000" or "50,000.5" normalised; parseAmountText in sheet_grid.js already accepts commas).
+  Money inputs become type="text" inputmode="decimal" (type=number cannot show commas). Applied to: Sheet grid amount cells,
+  then every money form (record payment / repayment, new loan, rates in Group settings, set payout, expenses) as each is free.
+- C10 (builder-critical, after C2; money): server DRY-RUN previews, no writes, same code path as the real write so the preview
+  can never disagree with what saving does: POST payments.preview {groupId, targetUid, paymentType, month?, year?, amount} ->
+  {due, paidBefore, thisAmount, after: {stillOwed, overBy, status}, lateFee: {owed, settledByThis}} and POST repayments.preview
+  {loanId, amount} -> {principal, interest, penalty, remainingAfter, clearsLoan}. Read-only => write-gate exempt. Client calls
+  it debounced (~300 ms) and shows ONE plain line under the cell/field, e.g. "Pays December in full", "20,000 still owed after
+  this", "5,000 more than owed - will be refused", "Clears the loan", "Includes a 5,000 late fee". No client money maths.
+- Tests: PreviewTest (preview == the write's result for full / part / over / late-fee / loan cases); full_pass step: type 30000
+  in a sheet cell -> shows "30,000" and the server line.
+
+## Owner FEATURE 2026-12-08: discard + bulk payments with different methods (verbatim: "also have a discard option and bulk payment options for example if users used different pay methods")
+Today (grep): sheet bulk save takes ONE paymentMethod for the whole batch (sheet.php ~624/659; group_sheet_sql.js ~431); the grid has
+Undo (last edit) but no "discard all"; PAYMENT_METHODS = cash, bank_transfer, mobile_money (payments.php ~38).
+Interpretation (main session, recorded; owner may correct): (1) DISCARD = one "Discard changes" button that drops every unsaved
+edit (Sheet grid, the meeting sheet, Take payment, Set payout), with a one-line "Discard N unsaved changes?" confirm; nothing is
+sent. (2) BULK + MIXED METHODS = record several payments in ONE go where each line has its own method: in the Sheet/meeting sheet
+each changed cell carries a method (default = the batch method, changeable per cell/row); in Take payment a member's visit can hold
+several lines (this month's contribution by mobile money, a loan repayment in cash, the seed balance by bank transfer), and ONE
+obligation may be split across methods (e.g. 30,000 cash + 20,000 mobile money = two entries on the same obligation; each entry's
+method kept in its rule-6 audit entry row; the payment row shows the method of a single entry or "Mixed").
+- U9 (ui-builder, NORMAL, when sheet_grid.js / group_sheet_sql.js are free): "Discard changes" in the grid + forms.
+- C11 (builder-critical, after C2, together with C6): server — sheet.saveContributions accepts changes[].paymentMethod (falls
+  back to the batch method; validated against PAYMENT_METHODS); NEW POST payments.recordBatch {groupId, targetUid,
+  idempotencyKey, lines[{kind: payment|repayment, paymentType?, month?, year?, loanId?, amount, paymentMethod}]} — ALL lines in ONE
+  transaction through the same record cores (C2 rules: admin-for-other counts at once, own waits, one-admin flag), all-or-nothing,
+  one audit entry per line; client — the Take payment modal (C6) builds the lines, each with amount (U8 formatting) + method + the
+  C10 preview line, and a total "Taking 120,000 in 3 lines: 70,000 cash, 50,000 mobile money".
+- Tests: BatchRecordTest (mixed methods saved per line; one bad line -> nothing written; replay by key -> same result; split of one
+  obligation across two methods = two entries, sums right); SheetSaveTest per-cell method.
+
+## OWNER DECISION 2026-12-08 (AskUserQuestion, BINDING): unpaid contributions of a shared-out cycle are CLOSED
+Context: C2 refuses a top-up whose earlier verified part was paid in an already-shared-out cycle (else money already shared
+would be counted again). Final review found the consequence: payments.php ~3628 + payment_recompute_member_flags ~1062-1074 keep
+the rest "owed" forever -> eligibleForLoan stays 0 for the year. Owner: "Close it at share-out": once a cycle is shared out, its
+unpaid / part-paid contributions (seed, monthly, fee obligations of that window) are no longer owed, accrue no more late fees and
+never block a loan; history shows them as "Not paid - cycle closed". The share-out already paid each member from what they saved.
+- C2c (builder-critical, after C2 ships): ONE definition of "owed" = obligations inside the current (not settled) cycle window,
+  used by payment_recompute_member_flags, payments.obligations / groupArrears / memberBreakdown, the penalty engine, the loan gate,
+  sheet cells and the meeting sheet. First grep how inCycle (e2f57ce, scripts/obligation_months.js) already excludes out-of-cycle
+  months and reuse it; list every reader changed. Tests: part-paid June + share-out settled 30 June -> not owed, no late fee,
+  eligibleForLoan follows the real gate, history status "Not paid - cycle closed"; unpaid obligations of the CURRENT cycle
+  unchanged. rc + fr.

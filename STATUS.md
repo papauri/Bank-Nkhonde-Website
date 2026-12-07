@@ -250,6 +250,11 @@ Plan detail and progress live in `.claude/LAUNCH_PLAN.md` (created by the planne
       LATER: full_pass.mjs ~489 flow 6 avatar check reads naturalWidth with no wait (flaky); broadcast "Message Type"
       select shown but never sent; Sheet "Due to date" grand total no longer shown; Loans opens on an empty Active tab
       when every loan is repaid; share-out Gross "?" wrong after an adjustment.
+    - Owner FEATURES 2026-12-08 (planned in SIMPLIFY_PLAN, bottom): (1) amount typing: commas as you type + a server
+      dry-run line showing how the amount affects the cell (U8 + C10); (2) "Discard changes" + bulk payments with a
+      different payment method per line / split of one obligation across methods (U9 + C11, with C6 Take payment).
+      Owner 2026-12-08 granted permission to run the DDL tool: ran on p601229, everything present.
+      Owner 2026-12-08: review/reporting guardrails added to CLAUDE.md (ba3cef2).
     - C1a-c root causes found (SIMPLIFY_PLAN "C1 root causes"); fixes BUILT, reviewer-critical RUNNING (builder-critical; payments.php,
       loans.php, dashboard/analytics/payments/interest pages, ContributionsTest).
     - Table fix BUILT (uncommitted: styles/design-system.css "TABLE v3" block at the end, scripts/bn_table_grid.js):

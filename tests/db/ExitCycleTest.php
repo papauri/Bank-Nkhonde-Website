@@ -114,7 +114,8 @@ bn_test('exit_setup_seed_and_loans', function () use ($bnExit) {
     foreach ([$c->a, $c->t, $c->d, $c->r] as $uid) {
         $d = bn_call('record_payment', $c->chair, [], ['groupId' => $c->groupId, 'targetUid' => $uid,
             'paymentType' => 'seed_money', 'paymentMethod' => 'cash', 'amount' => '100000.00'], 201, 'seed');
-        bn_call('approve_payment', $c->chair, [], ['paymentId' => $d['payment']['paymentId']], 200, 'approve seed');
+        // C2: the chair's record for a member counts at once (no approve step).
+        bn_assert_same(false, $d['awaitingApproval'], 'seed counted at once');
     }
     $c->loanA = bn_exit_loan($c, $c->a, '100000', 1, ['115000.00']);
     $c->loanD = bn_exit_loan($c, $c->d, '100000', 2, ['65000.00']);
@@ -338,7 +339,8 @@ function bn_exit_policy_group(string $policy, string $method): stdClass
     foreach ([$c->a, $c->r] as $uid) {
         $d = bn_call('record_payment', $c->chair, [], ['groupId' => $c->groupId, 'targetUid' => $uid,
             'paymentType' => 'seed_money', 'paymentMethod' => 'cash', 'amount' => '100000.00'], 201, 'seed');
-        bn_call('approve_payment', $c->chair, [], ['paymentId' => $d['payment']['paymentId']], 200, 'approve seed');
+        // C2: the chair's record for a member counts at once (no approve step).
+        bn_assert_same(false, $d['awaitingApproval'], 'seed counted at once');
     }
     bn_exit_loan($c, $c->r, '100000', 1, ['115000.00']);
     bn_exit_invariant($c, 21500000, "{$policy} before resign");
@@ -449,7 +451,8 @@ function bn_exit_offset_group(string $principal, ?string $pastDueDate): stdClass
     foreach ([$c->a, $c->r] as $uid) {
         $d = bn_call('record_payment', $c->chair, [], ['groupId' => $c->groupId, 'targetUid' => $uid,
             'paymentType' => 'seed_money', 'paymentMethod' => 'cash', 'amount' => '100000.00'], 201, 'seed');
-        bn_call('approve_payment', $c->chair, [], ['paymentId' => $d['payment']['paymentId']], 200, 'approve seed');
+        // C2: the chair's record for a member counts at once (no approve step).
+        bn_assert_same(false, $d['awaitingApproval'], 'seed counted at once');
     }
     $c->loan = bn_exit_loan($c, $c->r, $principal, 1, []);
     if ($pastDueDate !== null) {
@@ -562,7 +565,8 @@ bn_test('exit_resigned_loan_larger_than_payout_keeps_the_rest', function () {
     bn_exit_invariant($c, 5000000, 'offset-larger before settle');
 
     // A repayment awaiting approval blocks the settle (it would be charged twice).
-    $pend = bn_call('record_repayment', $c->chair, [], ['loanId' => $c->loan, 'amount' => '1000.00',
+    // C2: the chair's record would count at once; the pending one is the borrower's own.
+    $pend = bn_call('record_repayment', $c->r, [], ['loanId' => $c->loan, 'amount' => '1000.00',
         'paymentMethod' => 'cash'], 201, 'pending repayment');
     $p = bn_call('cycle_payout_preview', $c->chair, ['groupId' => $c->groupId], [], 200, 'preview with pending');
     bn_assert_same(true, bn_exit_preview_row($p, $c->r)['loanRepaymentPending'] ?? null, 'preview flags the pending repayment');

@@ -2200,7 +2200,7 @@ async function handleRecordPayment(e) {
       proof = await uploadProof(proofFile, selectedGroupId);
     }
 
-    await apiPost("payments.record", {
+    const res = await recordWithRepeatCheck("payments.record", {
       groupId: selectedGroupId,
       targetUid,
       paymentType,
@@ -2215,26 +2215,29 @@ async function handleRecordPayment(e) {
       isAdvancedPayment: paymentType === "monthly_contribution" ? !!isAdvanced : undefined,
     });
 
+    if (res === null) return; // the admin chose not to record the same payment again
+
+    /* C2: the server's answer decides the wording. A payment for another
+       member counts at once; the admin's own waits for a different admin
+       (the only case that is still pending here). */
+    const waits = res && res.awaitingApproval === true;
     hideModal("recordPaymentModal");
     showToast(
-      penaltyAmount
-        ? `Payment recorded with ${formatCurrency(penaltyAmount)} penalty — approve it below`
-        : "Payment recorded — approve it below",
+      (penaltyAmount
+        ? `Payment recorded with ${formatCurrency(penaltyAmount)} penalty. `
+        : "Payment recorded. ")
+        + (waits ? "Waiting for another admin to approve it." : "Counted."),
       "success"
     );
     // The member's position has moved, so the cached obligations are stale.
     recordModalObligations = null;
     await loadGroupData();
 
-    /* TAKE THE ADMIN STRAIGHT TO THE APPROVAL.
-       Recording files a PENDING claim on purpose — recording and banking are
-       different acts. But the admin was told "awaiting approval" and left to
-       navigate there themselves, which is how claims sat unapproved. The
-       approval stays a separate, deliberate step; it is simply no longer
-       hidden. After loadGroupData() so the new row is rendered. */
-    activateTab("pending");
-    document.getElementById("pendingPaymentsList")
-      ?.scrollIntoView({ behavior: "smooth", block: "start" });
+    if (waits) {
+      activateTab("pending");
+      document.getElementById("pendingPaymentsList")
+        ?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
   } catch (error) {
     handleApiError(error, "Failed to record payment");
   } finally {
@@ -2554,6 +2557,24 @@ function showSpinner(show) {
 }
 
 /** Centralised ApiError handling: 401 -> login (already handled by requireSession). */
+/**
+ * POST a record call. On the server's "recorded less than 2 minutes ago" 409,
+ * ask once and resend the SAME body with confirmRepeat: true (no second proof
+ * upload). Returns null when the admin says no. Every other error is thrown unchanged.
+ */
+async function recordWithRepeatCheck(action, body) {
+  try {
+    return await apiPost(action, body);
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 409 && /less than 2 minutes ago/.test(error.message || "")) {
+      const question = String(error.message).replace(/\s*Confirm to record it again\.?\s*$/, "") + " Record it again?";
+      if (!window.confirm(question)) return null;
+      return apiPost(action, Object.assign({}, body, {confirmRepeat: true}));
+    }
+    throw error;
+  }
+}
+
 function handleApiError(error, fallback) {
   if (error instanceof ApiError) {
     if (error.status === 401) {
@@ -2561,7 +2582,8 @@ function handleApiError(error, fallback) {
       return;
     }
     if (error.status === 403) {
-      showToast("You do not have permission to do that.", "error");
+      // The server's own sentence, e.g. "Another admin must approve your own payment."
+      showToast(error.message || "You do not have permission to do that.", "error");
       return;
     }
     showToast(error.message || fallback, "error");

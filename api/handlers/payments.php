@@ -3019,6 +3019,469 @@ if (!function_exists('member_group_stats')) {
     }
 }
 
+if (!function_exists('payment_other_admin_exists')) {
+    /**
+     * Q2 (owner 2026-12-07) + ONE-ADMIN GROUPS (owner 2026-12-08): is there an
+     * ACTIVE admin, senior_admin or treasurer in the group other than $uid?
+     * When there is, an admin's own payment waits for them. When there is not,
+     * nobody else could ever approve it, so it counts at once, flagged
+     * selfApproved. Shared with repayments.php (same roles).
+     */
+    function payment_other_admin_exists(PDO $pdo, string $groupId, string $uid): bool
+    {
+        $in = implode(', ', array_fill(0, count(PAYMENT_ADMIN_ROLES), '?'));
+        $stmt = $pdo->prepare(
+            'SELECT COUNT(*) AS n FROM members WHERE groupId = ? AND uid <> ? '
+            . "AND status = 'active' AND role IN ({$in})"
+        );
+        $stmt->execute(array_merge([$groupId, $uid], PAYMENT_ADMIN_ROLES));
+
+        return (int) $stmt->fetch()['n'] > 0;
+    }
+}
+
+if (!function_exists('payment_write_audit')) {
+    /**
+     * One audit_logs row. performedByName and groupName are NOT NULL, so both
+     * are read here. A duplicate logId raises PDOException 1062 to the caller
+     * (the idempotency claim relies on that).
+     */
+    function payment_write_audit(
+        PDO $pdo,
+        array $caller,
+        string $groupId,
+        string $logId,
+        string $action,
+        string $entityType,
+        string $entityId,
+        ?array $before,
+        ?array $after
+    ): void {
+        $stmt = $pdo->prepare('SELECT fullName FROM users WHERE uid = :uid LIMIT 1');
+        $stmt->execute([':uid' => (string) $caller['uid']]);
+        $performedByName = (string) ($stmt->fetchColumn() ?: '');
+        $stmt = $pdo->prepare('SELECT groupName FROM `groups` WHERE groupId = :groupId LIMIT 1');
+        $stmt->execute([':groupId' => $groupId]);
+        $groupName = (string) ($stmt->fetchColumn() ?: '');
+
+        $flags = JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE;
+        $insert = $pdo->prepare(
+            'INSERT INTO audit_logs (logId, action, entityType, entityId, performedBy, performedByName, '
+            . 'performedByRole, groupId, groupName, changesBeforeJson, changesAfterJson, ipAddress, '
+            . 'userAgent, timestamp) VALUES (:logId, :action, :entityType, :entityId, :performedBy, '
+            . ':performedByName, :performedByRole, :groupId, :groupName, :before, :after, :ip, :ua, NOW())'
+        );
+        $insert->execute([
+            ':logId' => $logId,
+            ':action' => $action,
+            ':entityType' => $entityType,
+            ':entityId' => $entityId,
+            ':performedBy' => (string) $caller['uid'],
+            ':performedByName' => $performedByName,
+            ':performedByRole' => (string) $caller['role'],
+            ':groupId' => $groupId,
+            ':groupName' => $groupName,
+            ':before' => $before === null ? null : json_encode($before, $flags),
+            ':after' => $after === null ? null : json_encode($after, $flags),
+            ':ip' => isset($_SERVER['REMOTE_ADDR']) ? substr((string) $_SERVER['REMOTE_ADDR'], 0, 45) : null,
+            ':ua' => isset($_SERVER['HTTP_USER_AGENT']) ? (string) $_SERVER['HTTP_USER_AGENT'] : null,
+        ]);
+    }
+}
+
+if (!function_exists('payment_write_entry')) {
+    /**
+     * S1 rule 6: the ONE audit row an approval writes (payments.approve, a
+     * record that counts at once, a sheet row that counts at once, and the
+     * repayment twins). It is the "entry" a later reversal (C2b) targets and
+     * keeps who recorded the money across top-ups.
+     *
+     * action 'payment.entry' / 'repayment.entry'; entityType 'payment' /
+     * 'loan_payment'; entityId the row id; after = {added, penaltySettled,
+     * recordedBy, approvedBy, paidAt, selfApproved, ...}.
+     *
+     * @return string the logId
+     */
+    function payment_write_entry(
+        PDO $pdo,
+        array $caller,
+        string $groupId,
+        string $action,
+        string $entityType,
+        string $entityId,
+        ?array $before,
+        array $after
+    ): string {
+        $logId = 'entry:' . bin2hex(random_bytes(16));
+        payment_write_audit($pdo, $caller, $groupId, $logId, $action, $entityType, $entityId, $before, $after);
+
+        return $logId;
+    }
+}
+
+if (!function_exists('payment_recent_entry_exists')) {
+    /**
+     * S1 rule 4, the 120-second repeat guard (no idempotencyKey sent): did
+     * THIS caller record-and-approve the same amount against the same target
+     * (a payments row, or a loan) in the last 120 seconds? Read from the entry
+     * rows; the window is the DATABASE clock, the same NOW() the rows carry.
+     * Amounts compare as integer minor units, never as floats.
+     *
+     * @param string $matchKey 'entityId' (a payments row) or 'loanId'
+     */
+    function payment_recent_entry_exists(
+        PDO $pdo,
+        string $groupId,
+        string $callerUid,
+        string $action,
+        string $matchKey,
+        string $matchValue,
+        int $amountMinor
+    ): bool {
+        $stmt = $pdo->prepare(
+            'SELECT entityId, changesAfterJson FROM audit_logs '
+            . 'WHERE groupId = :groupId AND action = :action AND performedBy = :uid '
+            . 'AND timestamp >= NOW() - INTERVAL 120 SECOND'
+        );
+        $stmt->execute([':groupId' => $groupId, ':action' => $action, ':uid' => $callerUid]);
+        foreach ($stmt->fetchAll() as $row) {
+            $after = json_decode((string) $row['changesAfterJson'], true);
+            if (!is_array($after) || (string) ($after['recordedBy'] ?? '') !== $callerUid) {
+                continue;
+            }
+            $value = $matchKey === 'entityId' ? (string) $row['entityId'] : (string) ($after[$matchKey] ?? '');
+            if ($value !== $matchValue) {
+                continue;
+            }
+            try {
+                if (money_to_minor((string) ($after['added'] ?? '')) === $amountMinor) {
+                    return true;
+                }
+            } catch (InvalidArgumentException $e) {
+                continue;
+            }
+        }
+
+        return false;
+    }
+}
+
+if (!function_exists('payment_idempotency_key')) {
+    /**
+     * The optional idempotencyKey of payments.record / repayments.record (S1
+     * rule 4): null when absent, the lower-cased UUID when valid, else 422.
+     * Called before require_role (a shape check, as the handlers' others).
+     */
+    function payment_idempotency_key(array $body): ?string
+    {
+        $key = $body['idempotencyKey'] ?? null;
+        if ($key === null || $key === '') {
+            return null;
+        }
+        if (!is_string($key)
+            || preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i', $key) !== 1) {
+            json_error('idempotencyKey must be a UUID.', 422);
+        }
+
+        return strtolower($key);
+    }
+}
+
+if (!function_exists('payment_idempotency_claim')) {
+    /**
+     * Claim an idempotencyKey inside the caller's transaction (after the
+     * `groups` lock), the sheet.php pattern: the audit row's primary key IS
+     * the key, so a replay collides (1062). An exact replay returns the stored
+     * envelope (the caller rolls back: nothing is written twice); the same key
+     * with a different request is a 409.
+     *
+     * @return array{logId: string, replay: ?array}
+     * @throws BnRefusal
+     */
+    function payment_idempotency_claim(
+        PDO $pdo,
+        array $caller,
+        string $groupId,
+        string $action,
+        string $key,
+        string $payloadHash
+    ): array {
+        $logId = 'idem:' . hash('sha256', implode('|', [$action, $groupId, (string) $caller['uid'], $key]));
+        try {
+            payment_write_audit($pdo, $caller, $groupId, $logId, $action, 'idempotency', $groupId,
+                ['payloadHash' => $payloadHash], null);
+        } catch (PDOException $e) {
+            if (($e->errorInfo[1] ?? null) !== 1062) {
+                throw $e;
+            }
+            $stmt = $pdo->prepare(
+                'SELECT changesBeforeJson, changesAfterJson FROM audit_logs WHERE logId = :logId LIMIT 1'
+            );
+            $stmt->execute([':logId' => $logId]);
+            $stored = $stmt->fetch();
+            $before = $stored === false ? null : json_decode((string) $stored['changesBeforeJson'], true);
+            if (!is_array($before) || !hash_equals((string) ($before['payloadHash'] ?? ''), $payloadHash)) {
+                throw new BnRefusal('This idempotencyKey was already used for a different payment.', 409);
+            }
+            $after = json_decode((string) $stored['changesAfterJson'], true);
+            if (!is_array($after)) {
+                throw new RuntimeException('Stored payment result is unreadable.');
+            }
+
+            return ['logId' => $logId, 'replay' => $after];
+        }
+
+        return ['logId' => $logId, 'replay' => null];
+    }
+}
+
+if (!function_exists('payment_idempotency_store')) {
+    /** Store the envelope a replay of this key returns (same transaction as the write). */
+    function payment_idempotency_store(PDO $pdo, string $logId, array $envelope): void
+    {
+        $stmt = $pdo->prepare('UPDATE audit_logs SET changesAfterJson = :after WHERE logId = :logId');
+        $stmt->execute([
+            ':after' => json_encode($envelope, JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE),
+            ':logId' => $logId,
+        ]);
+    }
+}
+
+if (!function_exists('payment_money_canonical')) {
+    /** A money input as a canonical string for a payload hash (never throws). */
+    function payment_money_canonical($value): string
+    {
+        try {
+            return money_from_minor(money_to_minor(payment_money_input_to_string_or_refuse($value)));
+        } catch (BnRefusal $e) {
+        } catch (InvalidArgumentException $e) {
+        }
+
+        return json_encode($value, JSON_INVALID_UTF8_SUBSTITUTE) ?: '';
+    }
+}
+
+if (!function_exists('payment_last_settled_end')) {
+    /**
+     * The end of the latest SETTLED share-out of the group, or null. Money
+     * with a paidAt before it was already counted (and shared out) there.
+     */
+    function payment_last_settled_end(PDO $pdo, string $groupId): ?string
+    {
+        $stmt = $pdo->prepare(
+            "SELECT MAX(cycleEndDate) FROM cycle_payouts WHERE groupId = :groupId AND status = 'settled'"
+        );
+        $stmt->execute([':groupId' => $groupId]);
+        $end = $stmt->fetchColumn();
+
+        return $end === false || $end === null ? null : (string) $end;
+    }
+}
+
+if (!function_exists('payment_approve_core_in_tx')) {
+    /**
+     * The approval of ONE pending payments row (S1 rule 1): the body of
+     * payments.approve, also run by payment_record_core_in_tx when an admin's
+     * record counts at once. Runs ONLY inside an open transaction whose owner
+     * already holds the group's `groups` row FOR UPDATE; never begins, commits
+     * or rolls back, never emits a response (every refusal is a BnRefusal).
+     *
+     * The row is re-read FOR UPDATE. Q2: the payer approving their own payment
+     * is refused (403) while another active admin exists; in a one-admin group
+     * it is allowed and flagged selfApproved (owner 2026-12-08).
+     *
+     * THE PENALTY HALF. A claimed penalty portion is re-priced against the
+     * engine and settled in the same transaction (penalty_settlements 'paid'
+     * or 'partial'), clamped to what is still owed. The arrears it accrued on
+     * are the ones BEFORE this claim: $opts['priorVerifiedMinor'] when the
+     * record step passes its own figure (so the quoted penalty IS the settled
+     * one), else the row's priorVerifiedAmount (a top-up), else the verified
+     * total of the obligation (S1 rule 2).
+     *
+     * @param array $opts priorVerifiedMinor ?int; recordedBy ?string (who
+     *                    recorded the money; derived when absent)
+     * @return array{payment: array, member: array, penaltySettled: string, selfApproved: bool, entryLogId: string}
+     * @throws BnRefusal
+     */
+    function payment_approve_core_in_tx(PDO $pdo, array $caller, array $payment, array $opts = []): array
+    {
+        if (!in_array((string) $caller['role'], PAYMENT_ADMIN_ROLES, true)) {
+            throw new BnRefusal('You do not have permission to perform this action.', 403);
+        }
+
+        $paymentId = (string) $payment['paymentId'];
+        $rowStmt = $pdo->prepare('SELECT * FROM payments WHERE paymentId = :paymentId LIMIT 1 FOR UPDATE');
+        $rowStmt->execute([':paymentId' => $paymentId]);
+        $payment = $rowStmt->fetch();
+        if ($payment === false || (string) $payment['approvalStatus'] !== 'pending') {
+            throw new BnRefusal('Only a pending payment can be approved.', 409);
+        }
+        $groupId = (string) $payment['groupId'];
+        $uid = (string) $payment['uid'];
+
+        $selfApproved = false;
+        if ((string) $caller['uid'] === $uid) {
+            if (payment_other_admin_exists($pdo, $groupId, $uid)) {
+                throw new BnRefusal('Another admin must approve your own payment.', 403);
+            }
+            $selfApproved = true;
+        }
+
+        $arrearsMinor = money_to_minor(trim((string) $payment['arrears']));
+        $cleared = $arrearsMinor <= 0;
+        $paidMinor = money_to_minor(trim((string) $payment['amountPaid']));
+        $totalMinor = money_to_minor(trim((string) $payment['totalAmount']));
+        $priorVerifiedCol = $payment['priorVerifiedAmount'] === null
+            ? null
+            : money_to_minor(trim((string) $payment['priorVerifiedAmount']));
+        $priorVerifiedOpt = isset($opts['priorVerifiedMinor']) ? (int) $opts['priorVerifiedMinor'] : null;
+
+        // S1 rule 6: what THIS approval adds, read before priorVerifiedAmount
+        // is cleared below.
+        $addedMinor = $paidMinor - ($priorVerifiedOpt ?? $priorVerifiedCol ?? 0);
+        $verifiedBeforeMinor = $priorVerifiedOpt ?? $priorVerifiedCol ?? 0;
+
+        $rules = payment_fetch_rules($pdo, $groupId);
+
+        $penaltyClaimMinor = money_to_minor(trim((string) ($payment['penaltyAmountClaimed'] ?? '0.00')));
+        $penaltySettlement = null;
+
+        if ($penaltyClaimMinor > 0) {
+            if ($priorVerifiedOpt !== null) {
+                $basisMinor = $priorVerifiedOpt;
+            } elseif ($priorVerifiedCol !== null) {
+                $basisMinor = $priorVerifiedCol;
+            } else {
+                $basisMinor = payment_settled_minor(
+                    $pdo,
+                    $groupId,
+                    $uid,
+                    (string) $payment['paymentType'],
+                    (int) $payment['year'],
+                    $payment['month'] === null ? null : (string) $payment['month']
+                );
+            }
+            $priorArrearsMinor = max(0, $totalMinor - $basisMinor);
+
+            // The SAME due-date source record validated the claim against.
+            $livePenalty = payment_penalty_or_refuse(
+                $rules,
+                payment_penalty_due_date(
+                    $rules,
+                    (string) $payment['paymentType'],
+                    $payment['month'] === null ? null : (string) $payment['month'],
+                    (int) $payment['year']
+                ),
+                $priorArrearsMinor,
+                $totalMinor,
+                $paymentId
+            );
+            $outstandingMinor = money_to_minor($livePenalty['amountOutstanding']);
+
+            // Clamp rather than refuse: the contribution itself is good money,
+            // and a penalty that shrank since recording must not strand it.
+            $collectMinor = min($penaltyClaimMinor, $outstandingMinor);
+            if ($collectMinor > 0) {
+                $penaltySettlement = [
+                    'penalty' => $livePenalty,
+                    'collectMinor' => $collectMinor,
+                    'status' => $collectMinor >= $outstandingMinor ? 'paid' : 'partial',
+                ];
+            }
+        }
+
+        $claim = $pdo->prepare(
+            'UPDATE payments SET approvalStatus = :approvalStatus, paymentStatus = :paymentStatus, '
+            . 'approvedBy = :approvedBy, approvedAt = NOW(), '
+            . 'proofOfPaymentVerifiedBy = :verifiedBy, proofOfPaymentVerifiedAt = NOW(), '
+            // The whole amountPaid is now verified; nothing left to restore.
+            . 'priorVerifiedAmount = NULL, '
+            . 'rejectedBy = NULL, rejectedAt = NULL, rejectionReason = NULL, updatedAt = NOW() '
+            . "WHERE paymentId = :paymentId AND approvalStatus = 'pending'"
+        );
+        $claim->execute([
+            ':approvalStatus' => $cleared ? 'completed' : 'approved',
+            ':paymentStatus' => $cleared ? 'Completed' : 'Pending',
+            ':approvedBy' => $caller['uid'],
+            ':verifiedBy' => $caller['uid'],
+            ':paymentId' => $paymentId,
+        ]);
+        if ($claim->rowCount() !== 1) {
+            throw new BnRefusal('Only a pending payment can be approved.', 409);
+        }
+
+        // The penalty becomes a settled fact in the SAME transaction as the
+        // contribution it arrived with (amountWaived 0: nothing was forgiven).
+        if ($penaltySettlement !== null) {
+            $settlement = $pdo->prepare(
+                'INSERT INTO penalty_settlements '
+                . '(groupId, uid, loanId, paymentId, accruedFrom, accruedTo, daysCharged, '
+                . 'dailyAmount, amountAccrued, amountPaid, amountWaived, status, waivedReason, '
+                . 'settledBy, settledAt, createdAt) '
+                . 'VALUES (:groupId, :uid, NULL, :paymentId, :accruedFrom, :accruedTo, :daysCharged, '
+                . ":dailyAmount, :amountAccrued, :amountPaid, '0.00', :status, NULL, "
+                . ':settledBy, NOW(), NOW())'
+            );
+            $settlement->execute([
+                ':groupId' => $groupId,
+                ':uid' => $uid,
+                ':paymentId' => $paymentId,
+                ':accruedFrom' => $penaltySettlement['penalty']['firstChargeableDay'],
+                ':accruedTo' => $penaltySettlement['penalty']['asOf'],
+                ':daysCharged' => $penaltySettlement['penalty']['daysCharged'],
+                ':dailyAmount' => $penaltySettlement['penalty']['dailyAmount'],
+                ':amountAccrued' => $penaltySettlement['penalty']['amountAccrued'],
+                ':amountPaid' => money_from_minor($penaltySettlement['collectMinor']),
+                ':status' => $penaltySettlement['status'],
+                ':settledBy' => $caller['uid'],
+            ]);
+
+            // The claim has been converted into a settlement. Zeroing it stops
+            // any later read from banking the same penalty a second time.
+            $clearClaim = $pdo->prepare(
+                "UPDATE payments SET penaltyAmountClaimed = '0.00' WHERE paymentId = :paymentId"
+            );
+            $clearClaim->execute([':paymentId' => $paymentId]);
+        }
+
+        // Derived, never incremented. Fresh queries, inside the transaction.
+        $flags = payment_recompute_member_flags($pdo, $groupId, $uid, $rules);
+
+        $rowStmt = $pdo->prepare('SELECT * FROM payments WHERE paymentId = :paymentId LIMIT 1');
+        $rowStmt->execute([':paymentId' => $paymentId]);
+        $approved = $rowStmt->fetch();
+
+        $penaltySettled = $penaltySettlement === null ? '0.00' : money_from_minor($penaltySettlement['collectMinor']);
+
+        // Who recorded the money: given by the record step; else the member
+        // themselves (an upload); null for an old on-behalf row (not stored).
+        $recordedBy = array_key_exists('recordedBy', $opts)
+            ? $opts['recordedBy']
+            : ((int) ($payment['recordedManually'] ?? 0) === 1 ? null : $uid);
+
+        $entryLogId = payment_write_entry($pdo, $caller, $groupId, 'payment.entry', 'payment', $paymentId,
+            ['verifiedBefore' => money_from_minor($verifiedBeforeMinor)],
+            [
+                'added' => money_from_minor($addedMinor),
+                'penaltySettled' => $penaltySettled,
+                'recordedBy' => $recordedBy,
+                'approvedBy' => (string) $caller['uid'],
+                'paidAt' => $approved['paidAt'] ?? null,
+                'selfApproved' => $selfApproved,
+                'uid' => $uid,
+            ]
+        );
+
+        return [
+            'payment' => $approved,
+            'member' => $flags,
+            'penaltySettled' => $penaltySettled,
+            'selfApproved' => $selfApproved,
+            'entryLogId' => $entryLogId,
+        ];
+    }
+}
+
 if (!function_exists('payment_record_core_in_tx')) {
     /**
      * The body of payment_record_core(). Runs ONLY inside an open transaction
@@ -3026,11 +3489,23 @@ if (!function_exists('payment_record_core_in_tx')) {
      * begins, commits or rolls back. The obligation row and the verified total
      * are locking reads, so two writers cannot both pass the ceiling check.
      *
-     * @return array{payment: array|false, penalty: array, effect: array{verifiedBefore: string,
-     *     adding: string, newPendingTotal: string, due: string}}
+     * RECORD AND APPROVE (C2, owner 2026-12-07/08). An admin role recording
+     * for ANOTHER member: the row is approved at once by
+     * payment_approve_core_in_tx in this same transaction (approvedBy = the
+     * recorder, the penalty settled as on approve). An admin's OWN payment
+     * stays pending for a different admin, unless the group has no other
+     * active admin (then it counts at once, selfApproved). A member's upload
+     * always stays pending.
+     *
+     * @param array $opts repeatGuard bool: refuse (409) the same approved
+     *                    record by this caller within 120 s (payments.record
+     *                    without an idempotencyKey or confirmRepeat)
+     * @return array{payment: array|false, penalty: array, status: string, awaitingApproval: bool,
+     *     selfApproved: bool, penaltySettled: string, member: ?array, entryLogId: ?string,
+     *     effect: array{verifiedBefore: string, adding: string, newPendingTotal: string, due: string}}
      * @throws BnRefusal
      */
-    function payment_record_core_in_tx(PDO $pdo, array $caller, string $groupId, array $input): array
+    function payment_record_core_in_tx(PDO $pdo, array $caller, string $groupId, array $input, array $opts = []): array
     {
         if ($groupId === '') {
             throw new BnRefusal('groupId is required.', 422);
@@ -3064,20 +3539,29 @@ if (!function_exists('payment_record_core_in_tx')) {
         // admin or treasurer may record one on behalf of a member who handed over
         // cash in person — that, and only that, is what targetUid is for.
         $targetUid = (string) $caller['uid'];
-        $onBehalf = false;
-
         $requested = $input['targetUid'] ?? null;
-        if (is_string($requested) && trim($requested) !== '' && trim($requested) !== (string) $caller['uid']) {
-            if (!in_array((string) $caller['role'], PAYMENT_ADMIN_ROLES, true)) {
+        if (is_string($requested) && trim($requested) !== '') {
+            $targetUid = trim($requested);
+            // A plain member asking for anyone else is refused before any lookup.
+            if (strcasecmp($targetUid, (string) $caller['uid']) !== 0
+                && !in_array((string) $caller['role'], PAYMENT_ADMIN_ROLES, true)) {
                 throw new BnRefusal('You do not have permission to record a payment for another member.', 403);
             }
-            $targetUid = trim($requested);
-            $onBehalf = true;
         }
 
         $member = payment_fetch_member($pdo, $groupId, $targetUid);
         if ($member === null) {
             throw new BnRefusal('That member is not in this group.', 404);
+        }
+        /* "For another member" is decided on the STORED uid (review 2026-12-08): the
+           uid columns are utf8mb4_unicode_ci (case-insensitive), so a targetUid that
+           differs from the caller's only in letter case finds the caller's own row.
+           Comparing the raw input would treat that as "on behalf" and let an admin
+           approve their own payment. */
+        $targetUid = (string) $member['uid'];
+        $onBehalf = $targetUid !== (string) $caller['uid'];
+        if ($onBehalf && !in_array((string) $caller['role'], PAYMENT_ADMIN_ROLES, true)) {
+            throw new BnRefusal('You do not have permission to record a payment for another member.', 403);
         }
         if ((string) $member['status'] !== 'active') {
             throw new BnRefusal('That member is not active in this group.', 409);
@@ -3135,6 +3619,24 @@ if (!function_exists('payment_record_core_in_tx')) {
             );
         }
 
+        // A TOP-UP ACROSS A SETTLED SHARE-OUT IS REFUSED (Spec-check risk,
+        // option b). The row has ONE paidAt and the share-out counts the WHOLE
+        // amountPaid by it, so a top-up (which moves paidAt to now) would count
+        // the verified part again in this cycle; keeping the old paidAt
+        // instead would push the new money into the settled cycle, where it is
+        // never shared. Refusing leaves every figure true.
+        if ($existing !== null && in_array((string) $existing['approvalStatus'], PAYMENT_SETTLED_STATUSES, true)) {
+            $settledEnd = payment_last_settled_end($pdo, $groupId);
+            $existingPaidAt = $existing['paidAt'] === null ? null : (string) $existing['paidAt'];
+            if ($settledEnd !== null && ($existingPaidAt === null || $existingPaidAt < $settledEnd)) {
+                throw new BnRefusal(
+                    'Part of this obligation was paid in a cycle that has already been shared out, '
+                    . 'so it cannot be topped up.',
+                    409
+                );
+            }
+        }
+
         $newPaidMinor = $priorPaidMinor + $amountMinor;
 
         // An overpayment is REFUSED, never silently credited: this system has no
@@ -3183,7 +3685,8 @@ if (!function_exists('payment_record_core_in_tx')) {
         //
         // The claim is recorded here but NOT settled: like the contribution, a
         // penalty payment is an assertion until an admin approves it. The
-        // penalty_settlements row is written by approve_payment().
+        // penalty_settlements row is written by payment_approve_core_in_tx()
+        // (payments.approve, or below when this record counts at once).
         $penaltyClaimMinor = 0;
         if (isset($input['penaltyAmount']) && $input['penaltyAmount'] !== '' && $input['penaltyAmount'] !== null) {
             try {
@@ -3226,6 +3729,23 @@ if (!function_exists('payment_record_core_in_tx')) {
                     422
                 );
             }
+        }
+
+        // DOES THIS RECORD COUNT AT ONCE? Only an admin role's, and only for
+        // another member, or for themselves when nobody else could approve it.
+        $approveNow = in_array((string) $caller['role'], PAYMENT_ADMIN_ROLES, true)
+            && ($onBehalf || !payment_other_admin_exists($pdo, $groupId, (string) $caller['uid']));
+
+        // Instant approval removes the "approve it twice" pause, so a double
+        // click must not bank the money twice (S1 rule 4).
+        if ($approveNow && !empty($opts['repeatGuard']) && $existing !== null
+            && payment_recent_entry_exists($pdo, $groupId, (string) $caller['uid'], 'payment.entry',
+                'entityId', (string) $existing['paymentId'], $amountMinor)) {
+            throw new BnRefusal(
+                'The same payment was recorded for this member less than 2 minutes ago. '
+                . 'Confirm to record it again.',
+                409
+            );
         }
 
         $proofUrl = $input['proofOfPaymentImageUrl'] ?? null;
@@ -3344,8 +3864,28 @@ if (!function_exists('payment_record_core_in_tx')) {
         $stmt->execute([':paymentId' => $paymentId]);
         $payment = $stmt->fetch();
 
+        // The same transaction approves it: approvedBy = the recorder, the
+        // penalty settled against the SAME prior position the claim was
+        // priced on above (quoted penalty == settled penalty, S1 rule 2).
+        $approval = null;
+        if ($approveNow) {
+            $approval = payment_approve_core_in_tx($pdo, $caller, $payment, [
+                'priorVerifiedMinor' => $priorPaidMinor,
+                'recordedBy' => (string) $caller['uid'],
+            ]);
+            $payment = $approval['payment'];
+        }
+        $status = (string) $payment['approvalStatus'];
+
         return [
             'payment' => $payment,
+            'status' => $status,
+            // S1 rule 7: the real status, never assumed.
+            'awaitingApproval' => $status === 'pending',
+            'selfApproved' => $approval !== null && $approval['selfApproved'],
+            'penaltySettled' => $approval === null ? '0.00' : $approval['penaltySettled'],
+            'member' => $approval === null ? null : $approval['member'],
+            'entryLogId' => $approval === null ? null : $approval['entryLogId'],
             // BL-6(b): obligation basis = $totalMinor, the same full-obligation
             // value (from payment_rule_amount_minor) that produced $arrearsMinor
             // above (max(0, $totalMinor - $newPaidMinor)).
@@ -3366,7 +3906,9 @@ if (!function_exists('payment_record_core_in_tx')) {
 if (!function_exists('payment_record_core')) {
     /**
      * The one money path behind payments.record (and the bulk sheet save): log
-     * an offline payment as a PENDING claim.
+     * an offline payment. A member's upload (and an admin's own payment while
+     * another admin exists) is a PENDING claim; an admin role's record for
+     * another member counts at once (see payment_record_core_in_tx).
      *
      * Every refusal is a BnRefusal carrying the exact public message and HTTP
      * code the handler has always sent; nothing here emits a response. The shape
@@ -3382,14 +3924,13 @@ if (!function_exists('payment_record_core')) {
      *   bulk saves on one group serialise. Any refusal or error rolls back, so
      *   a refusal (501 included) means nothing was written.
      *
-     * @return array{payment: array|false, penalty: array, effect: array{verifiedBefore: string,
-     *     adding: string, newPendingTotal: string, due: string}}
+     * @return array see payment_record_core_in_tx()
      * @throws BnRefusal
      */
-    function payment_record_core(PDO $pdo, array $caller, string $groupId, array $input): array
+    function payment_record_core(PDO $pdo, array $caller, string $groupId, array $input, array $opts = []): array
     {
         if ($pdo->inTransaction()) {
-            return payment_record_core_in_tx($pdo, $caller, $groupId, $input);
+            return payment_record_core_in_tx($pdo, $caller, $groupId, $input, $opts);
         }
 
         $pdo->beginTransaction();
@@ -3397,7 +3938,7 @@ if (!function_exists('payment_record_core')) {
             $lockStmt = $pdo->prepare('SELECT groupId FROM `groups` WHERE groupId = :groupId FOR UPDATE');
             $lockStmt->execute([':groupId' => $groupId]);
 
-            $result = payment_record_core_in_tx($pdo, $caller, $groupId, $input);
+            $result = payment_record_core_in_tx($pdo, $caller, $groupId, $input, $opts);
 
             $pdo->commit();
         } catch (Throwable $e) {
@@ -3413,12 +3954,18 @@ if (!function_exists('payment_record_core')) {
 
 if (!function_exists('record_payment')) {
     /**
-     * POST payments.record — log an offline payment as a PENDING claim.
+     * POST payments.record — log an offline payment.
      *
-     * Nothing about the member's standing moves here. The row carries the claim
-     * and the receipt; an admin decides whether it is true. The money logic is
-     * payment_record_core(); this handler keeps the request shape checks (before
-     * require_role, so a malformed request is a 422 before any 403) and the gate.
+     * A member's own upload is a PENDING claim: nothing about their standing
+     * moves until an admin decides whether it is true. An admin role recording
+     * for another member (cash handed over in person) counts at once, in the
+     * same transaction (C2). The money logic is payment_record_core_in_tx();
+     * this handler keeps the request shape checks (before require_role, so a
+     * malformed request is a 422 before any 403), the gate, and the two
+     * double-submit guards of S1 rule 4: an optional idempotencyKey (a replay
+     * returns the first result and writes nothing) and, without one, a 409 on
+     * the same approved record by the same admin within 120 s unless
+     * confirmRepeat is true.
      */
     function record_payment(): void
     {
@@ -3440,6 +3987,7 @@ if (!function_exists('record_payment')) {
         }
 
         // month is set ONLY for a monthly contribution, and must be a real month.
+        $month = null;
         if ($paymentType === 'monthly_contribution') {
             $month = (string) ($body['month'] ?? '');
             if (!in_array($month, PAYMENT_MONTHS, true)) {
@@ -3452,22 +4000,79 @@ if (!function_exists('record_payment')) {
             json_error('year is not a valid year.', 422);
         }
 
+        $key = payment_idempotency_key($body);
+        $confirmRepeat = ($body['confirmRepeat'] ?? false) === true;
+
         $caller = require_role($groupId, PAYMENT_ANY_MEMBER_ROLES);
 
         $pdo = getDbConnection();
 
+        $envelope = null;
+        $replayed = false;
+        $pdo->beginTransaction();
         try {
-            $result = payment_record_core($pdo, $caller, $groupId, $body);
+            // The groups row FIRST, as every hand entry and bulk save.
+            $lockStmt = $pdo->prepare('SELECT groupId FROM `groups` WHERE groupId = :groupId FOR UPDATE');
+            $lockStmt->execute([':groupId' => $groupId]);
+
+            $claim = null;
+            if ($key !== null) {
+                $target = $body['targetUid'] ?? null;
+                $payloadHash = hash('sha256', json_encode([
+                    'targetUid' => is_string($target) ? trim($target) : '',
+                    'paymentType' => $paymentType,
+                    'month' => $month,
+                    'year' => $year,
+                    'amount' => payment_money_canonical($body['amount'] ?? ''),
+                    'penaltyAmount' => isset($body['penaltyAmount']) && $body['penaltyAmount'] !== ''
+                        ? payment_money_canonical($body['penaltyAmount']) : '',
+                    'paymentMethod' => $method,
+                ], JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE));
+                $claim = payment_idempotency_claim($pdo, $caller, $groupId, 'payments.record', $key, $payloadHash);
+                if ($claim['replay'] !== null) {
+                    $envelope = $claim['replay'];
+                    $envelope['replayed'] = true;
+                    $replayed = true;
+                }
+            }
+
+            if (!$replayed) {
+                $result = payment_record_core_in_tx($pdo, $caller, $groupId, $body, [
+                    'repeatGuard' => $key === null && !$confirmRepeat,
+                ]);
+                $envelope = [
+                    'payment' => $result['payment'],
+                    // S1 rule 7: from the row's real status.
+                    'awaitingApproval' => $result['awaitingApproval'],
+                    'selfApproved' => $result['selfApproved'],
+                    'penaltySettled' => $result['penaltySettled'],
+                    'penalty' => $result['penalty'],
+                    'replayed' => false,
+                ];
+                if ($claim !== null) {
+                    payment_idempotency_store($pdo, $claim['logId'], $envelope);
+                }
+            }
+
+            // A replay wrote nothing: roll the (colliding) claim attempt back.
+            if ($replayed) {
+                $pdo->rollBack();
+            } else {
+                $pdo->commit();
+            }
         } catch (BnRefusal $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
             json_error($e->publicMessage, $e->httpCode);
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
         }
 
-        json_response([
-            'payment' => $result['payment'],
-            // The claim is NOT yet money. Say so plainly.
-            'awaitingApproval' => true,
-            'penalty' => $result['penalty'],
-        ], 201);
+        json_response($envelope, 201);
     }
 }
 
@@ -3489,6 +4094,12 @@ if (!function_exists('approve_payment')) {
      * waive_contribution_penalty() already uses for forgiveness. Approving the
      * contribution but not its penalty would leave the member paying the same
      * late fee forever.
+     *
+     * The body is payment_approve_core_in_tx() (shared with a record that
+     * counts at once). Here: lookup, gate, the 409 pre-check, then ONE
+     * transaction that locks `groups` FIRST (the order cycle settle uses), then
+     * the payment row. Q2: an admin cannot approve their own payment while
+     * another active admin exists (403).
      */
     function approve_payment(): void
     {
@@ -3516,135 +4127,19 @@ if (!function_exists('approve_payment')) {
             json_error('Only a pending payment can be approved.', 409);
         }
 
-        $arrearsMinor = money_to_minor(trim((string) $payment['arrears']));
-        $cleared = $arrearsMinor <= 0;
-
-        $rules = payment_fetch_rules($pdo, $groupId);
-
-        // The penalty portion the claim carried, if any. Re-priced against the
-        // engine below before anything is written — the claim was recorded at an
-        // earlier date, and a penalty that has since been waived or paid by
-        // another route must not be collected twice.
-        $penaltyClaimMinor = money_to_minor(trim((string) ($payment['penaltyAmountClaimed'] ?? '0.00')));
-        $penaltySettlement = null;
-
-        if ($penaltyClaimMinor > 0) {
-            // The arrears the penalty accrued against are the ones that existed
-            // BEFORE this claim was applied to the row: amountPaid already
-            // includes the pending claim, so add it back out.
-            $paidMinor = money_to_minor(trim((string) $payment['amountPaid']));
-            $totalMinor = money_to_minor(trim((string) $payment['totalAmount']));
-            $settledNowMinor = payment_settled_minor(
-                $pdo,
-                $groupId,
-                (string) $payment['uid'],
-                (string) $payment['paymentType'],
-                (int) $payment['year'],
-                $payment['month'] === null ? null : (string) $payment['month']
-            );
-            $priorArrearsMinor = max(0, $totalMinor - $settledNowMinor);
-
-            // The SAME due-date source record_payment() validated the claim
-            // against. Using the row's stored dueDate here instead would let the
-            // quoted penalty and the settled penalty disagree.
-            $livePenalty = payment_penalty_or_501(
-                $rules,
-                payment_penalty_due_date(
-                    $rules,
-                    (string) $payment['paymentType'],
-                    $payment['month'] === null ? null : (string) $payment['month'],
-                    (int) $payment['year']
-                ),
-                $priorArrearsMinor,
-                $totalMinor,
-                $paymentId
-            );
-            $outstandingMinor = money_to_minor($livePenalty['amountOutstanding']);
-
-            // Clamp rather than refuse: the contribution itself is good money that
-            // the admin is approving, and failing the whole approval because the
-            // penalty shrank between recording and approval would strand a real
-            // payment. Collect at most what is actually still owed.
-            $collectMinor = min($penaltyClaimMinor, $outstandingMinor);
-            if ($collectMinor > 0) {
-                $penaltySettlement = [
-                    'penalty' => $livePenalty,
-                    'collectMinor' => $collectMinor,
-                    // 'paid' clears the outstanding penalty in full; 'partial'
-                    // leaves a remainder still accruing against the member.
-                    'status' => $collectMinor >= $outstandingMinor ? 'paid' : 'partial',
-                ];
-            }
-            unset($paidMinor);
-        }
-
         $pdo->beginTransaction();
         try {
-            $claim = $pdo->prepare(
-                'UPDATE payments SET approvalStatus = :approvalStatus, paymentStatus = :paymentStatus, '
-                . 'approvedBy = :approvedBy, approvedAt = NOW(), '
-                . 'proofOfPaymentVerifiedBy = :verifiedBy, proofOfPaymentVerifiedAt = NOW(), '
-                // The whole amountPaid is now verified; nothing left to restore.
-                . 'priorVerifiedAmount = NULL, '
-                . 'rejectedBy = NULL, rejectedAt = NULL, rejectionReason = NULL, updatedAt = NOW() '
-                . "WHERE paymentId = :paymentId AND approvalStatus = 'pending'"
-            );
-            $claim->execute([
-                ':approvalStatus' => $cleared ? 'completed' : 'approved',
-                ':paymentStatus' => $cleared ? 'Completed' : 'Pending',
-                ':approvedBy' => $caller['uid'],
-                ':verifiedBy' => $caller['uid'],
-                ':paymentId' => $paymentId,
-            ]);
+            $lockStmt = $pdo->prepare('SELECT groupId FROM `groups` WHERE groupId = :groupId FOR UPDATE');
+            $lockStmt->execute([':groupId' => $groupId]);
 
-            // Guards a concurrent double-approval: only one caller can win the row,
-            // and the loser applies nothing.
-            if ($claim->rowCount() !== 1) {
-                $pdo->rollBack();
-                json_error('Only a pending payment can be approved.', 409);
-            }
-
-            // The penalty becomes a settled fact in the SAME transaction as the
-            // contribution it arrived with — same shape as the waiver row in
-            // waive_contribution_penalty(), with amountPaid carrying the money and
-            // amountWaived left at zero (nothing was forgiven here).
-            if ($penaltySettlement !== null) {
-                $settlement = $pdo->prepare(
-                    'INSERT INTO penalty_settlements '
-                    . '(groupId, uid, loanId, paymentId, accruedFrom, accruedTo, daysCharged, '
-                    . 'dailyAmount, amountAccrued, amountPaid, amountWaived, status, waivedReason, '
-                    . 'settledBy, settledAt, createdAt) '
-                    . 'VALUES (:groupId, :uid, NULL, :paymentId, :accruedFrom, :accruedTo, :daysCharged, '
-                    . ":dailyAmount, :amountAccrued, :amountPaid, '0.00', :status, NULL, "
-                    . ':settledBy, NOW(), NOW())'
-                );
-                $settlement->execute([
-                    ':groupId' => $groupId,
-                    ':uid' => $payment['uid'],
-                    ':paymentId' => $paymentId,
-                    ':accruedFrom' => $penaltySettlement['penalty']['firstChargeableDay'],
-                    ':accruedTo' => $penaltySettlement['penalty']['asOf'],
-                    ':daysCharged' => $penaltySettlement['penalty']['daysCharged'],
-                    ':dailyAmount' => $penaltySettlement['penalty']['dailyAmount'],
-                    ':amountAccrued' => $penaltySettlement['penalty']['amountAccrued'],
-                    ':amountPaid' => money_from_minor($penaltySettlement['collectMinor']),
-                    ':status' => $penaltySettlement['status'],
-                    ':settledBy' => $caller['uid'],
-                ]);
-
-                // The claim has been converted into a settlement. Zeroing it is
-                // what stops a re-approval (or any later read of this column)
-                // from banking the same penalty a second time.
-                $clearClaim = $pdo->prepare(
-                    "UPDATE payments SET penaltyAmountClaimed = '0.00' WHERE paymentId = :paymentId"
-                );
-                $clearClaim->execute([':paymentId' => $paymentId]);
-            }
-
-            // Derived, never incremented. Fresh queries, inside the transaction.
-            $flags = payment_recompute_member_flags($pdo, $groupId, (string) $payment['uid'], $rules);
+            $approval = payment_approve_core_in_tx($pdo, $caller, $payment);
 
             $pdo->commit();
+        } catch (BnRefusal $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            json_error($e->publicMessage, $e->httpCode);
         } catch (Throwable $e) {
             if ($pdo->inTransaction()) {
                 $pdo->rollBack();
@@ -3652,16 +4147,13 @@ if (!function_exists('approve_payment')) {
             throw $e;
         }
 
-        $stmt->execute([':paymentId' => $paymentId]);
-
         json_response([
-            'payment' => $stmt->fetch(),
-            'member' => $flags,
+            'payment' => $approval['payment'],
+            'member' => $approval['member'],
             // What was actually banked against the penalty, so the UI can say so
             // rather than leaving the admin to guess.
-            'penaltySettled' => $penaltySettlement === null
-                ? '0.00'
-                : money_from_minor($penaltySettlement['collectMinor']),
+            'penaltySettled' => $approval['penaltySettled'],
+            'selfApproved' => $approval['selfApproved'],
         ]);
     }
 }

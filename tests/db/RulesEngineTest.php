@@ -218,7 +218,8 @@ bn_test('re_d2_request_passes_at_exact_limit_refuses_at_limit_plus_cent', functi
     foreach ([['seed_money', '10000.00'], ['service_fee', '5000.00']] as [$type, $amount]) {
         $d = bn_call('record_payment', $c->chair, [], ['groupId' => $c->groupId, 'targetUid' => $c->b,
             'paymentType' => $type, 'paymentMethod' => 'cash', 'amount' => $amount], 201, "record {$type}");
-        bn_call('approve_payment', $c->chair, [], ['paymentId' => $d['payment']['paymentId']], 200, "approve {$type}");
+        // C2: the chair's record for a member counts at once (no approve step).
+        bn_assert_same(false, $d['awaitingApproval'], "{$type} counted at once");
     }
     bn_re_set($c, ['loanMaxSavingsMultiple' => '3'], 200, 'multiple 3');
 

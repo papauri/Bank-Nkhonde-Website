@@ -1077,21 +1077,25 @@ async function handlePaymentSubmit(e) {
     //    mirroring its credentials + defensive parsing.
     const proofUrl = await uploadProof(proofFile, currentGroupId);
 
-    // 2) File the repayment. It lands PENDING; the SERVER computes the split.
-    await apiPost("repayments.record", {
+    // 2) File the repayment; the SERVER computes the split. A member's lands
+    //    pending; the answer's awaitingApproval says which (C2).
+    const res = await recordWithRepeatCheck("repayments.record", {
       loanId,
       amount,
       paymentMethod: method,
       notes: notes || undefined,
       proofOfPaymentImageUrl: proofUrl,
     });
+    if (res === null) return; // chose not to record the same repayment again
 
     closePaymentModal();
     document.getElementById("loanPaymentForm")?.reset();
     const dateInput = document.getElementById("paymentDate");
     if (dateInput) dateInput.value = new Date().toISOString().split("T")[0];
 
-    showToast("Payment submitted — awaiting admin approval.", "success");
+    showToast(res && res.awaitingApproval === true
+      ? "Payment submitted. Waiting for approval."
+      : "Payment recorded. Counted.", "success");
     await loadLoanData();
   } catch (error) {
     handleApiError(error, "Failed to submit payment");
@@ -1209,6 +1213,24 @@ function hideModal(id) {
   if (!modal) return;
   modal.classList.remove("active");
   modal.classList.add("hidden");
+}
+
+/**
+ * POST a record call. On the server's "recorded less than 2 minutes ago" 409,
+ * ask once and resend the SAME body with confirmRepeat: true (no second proof
+ * upload). Returns null when the payer says no. Every other error is thrown unchanged.
+ */
+async function recordWithRepeatCheck(action, body) {
+  try {
+    return await apiPost(action, body);
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 409 && /less than 2 minutes ago/.test(error.message || "")) {
+      const question = String(error.message).replace(/\s*Confirm to record it again\.?\s*$/, "") + " Record it again?";
+      if (!window.confirm(question)) return null;
+      return apiPost(action, Object.assign({}, body, {confirmRepeat: true}));
+    }
+    throw error;
+  }
 }
 
 function handleApiError(error, fallback) {

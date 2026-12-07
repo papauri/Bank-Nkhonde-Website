@@ -86,9 +86,23 @@ function bn_ss_record(string $chair, string $groupId, string $uid, string $type,
     return (string) $d['payment']['paymentId'];
 }
 
+/** C2: the chair's record for a member already counts (approved at once); assert it. */
 function bn_ss_approve(string $chair, string $paymentId): void
 {
-    bn_call('approve_payment', $chair, [], ['paymentId' => $paymentId], 200, 'approve ' . $paymentId);
+    $row = bn_row('SELECT approvalStatus, approvedBy FROM payments WHERE paymentId = :p', [':p' => $paymentId]);
+    bn_assert_true(in_array($row['approvalStatus'] ?? '', ['approved', 'completed'], true)
+        && ($row['approvedBy'] ?? null) === $chair, 'counted at once by the chair ' . $paymentId);
+}
+
+/** The member's own upload: since C2 the only kind of record that still waits. */
+function bn_ss_upload(string $groupId, string $uid, string $type, string $amount, int $year, ?string $month = null): string
+{
+    $body = ['groupId' => $groupId, 'paymentType' => $type, 'paymentMethod' => 'cash', 'amount' => $amount, 'year' => $year];
+    if ($month !== null) {
+        $body['month'] = $month;
+    }
+    $d = bn_call('record_payment', $uid, [], $body, 201, "upload {$type} {$amount}");
+    return (string) $d['payment']['paymentId'];
 }
 
 function bn_ss_count(string $table, string $groupId): int
@@ -189,13 +203,16 @@ bn_test('sheet_save_bulk_equals_hand_entries_on_a_twin_group', function () {
     bn_assert_same(6, count($bulkRows), 'six obligations written (March top-up is one row)');
     bn_assert_same($handRows, $bulkRows, 'bulk rows = hand rows, column for column');
 
-    // D2 + SC7, spelt out.
+    // C2 + SC7, spelt out: every row counts at once (the chair's own cell too:
+    // the twin groups have one admin, so it is selfApproved).
     foreach ($bulkRows as $k => $r) {
-        bn_assert_same('pending', $r['approvalStatus'], "{$k} pending");
+        bn_assert_true(in_array($r['approvalStatus'], ['approved', 'completed'], true), "{$k} counted at once");
+        bn_assert_same('chair', $r['approvedBy'], "{$k} approvedBy the saving chair");
         bn_assert_same($r['uid'] === 'chair' ? 0 : 1, (int) $r['recordedManually'], "{$k} recordedManually");
     }
-    bn_assert_same('40.00', $bulkRows['m1|monthly_contribution|' . $year . '|March']['priorVerifiedAmount'],
-        'top-up keeps the verified 40 aside');
+    $march = $bulkRows['m1|monthly_contribution|' . $year . '|March'];
+    bn_assert_same(['70.00', null], [$march['amountPaid'], $march['priorVerifiedAmount']],
+        'top-up of the verified 40 counted at once: 70, nothing left aside');
 });
 
 bn_test('sheet_save_validate_writes_nothing', function () use ($bnSs) {
@@ -263,7 +280,7 @@ bn_test('sheet_save_refuses_locked_cells', function () use ($bnSs) {
     $pend = bn_fixture_member($c->groupId, 'member', 'Locked pending');
     $paid = bn_fixture_member($c->groupId, 'member', 'Locked paid');
     $gone = bn_fixture_member($c->groupId, 'member', 'Locked inactive');
-    bn_ss_record($c->chair, $c->groupId, $pend, 'monthly_contribution', '50.00', $c->year, 'May');
+    bn_ss_upload($c->groupId, $pend, 'monthly_contribution', '50.00', $c->year, 'May');
     bn_ss_approve($c->chair, bn_ss_record($c->chair, $c->groupId, $paid, 'service_fee', '50.00', $c->year));
     bn_assert_test_group($c->groupId);
     $s = bn_pdo()->prepare("UPDATE members SET status = 'inactive' WHERE groupId = :g AND uid = :u");

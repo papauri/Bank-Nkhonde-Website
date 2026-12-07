@@ -11,8 +11,9 @@
  * Rules this file keeps (SHEETS_PLAN D2, D3, D7, D12):
  *   - NO money maths. Every figure and total shown comes from the server as a string; amounts typed
  *     or pasted are only checked and normalised by parseAmountText and sent as strings.
- *   - A cell means "money received now", ADDED to what is there; every saved row is PENDING until it
- *     is approved in Payments.
+ *   - A cell means "money received now", ADDED to what is there. A saved row for another member
+ *     counts at once; the admin's own row waits for another admin (C2). Each result row says which,
+ *     from the server's approvalStatus.
  *   - "Review changes" runs mode=validate (the server rolls it back) and shows exactly what a save
  *     would do. The idempotency key is made when Review opens and reused by every Confirm retry, so
  *     a retry after a lost response never records twice (the server answers replayed:true).
@@ -371,7 +372,7 @@ function renderContribGrid(data) {
         if (!cell) return {text: ""};
         if (value !== "") {
           return {text: "+" + fmtMoney(value) + " new", className: "gs-c-new",
-            title: "Not saved yet. Adds " + fmtMoney(value) + " to what is recorded; waits for approval in Payments."};
+            title: "Not saved yet. Adds " + fmtMoney(value) + " to what is recorded when you save."};
         }
         return statusView(cell, lockLabels);
       },
@@ -442,8 +443,13 @@ function describeContribRow(row, y) {
   } else if (row.effect) {
     const e = row.effect;
     out.lines.push({text: "Verified " + fmtMoney(e.verified) + " + adding " + fmtMoney(e.adding) + " = "
-      + fmtMoney(e.newPendingTotal) + " of due " + fmtMoney(e.due) + ", pending approval in Payments."});
-    out.lines.push({text: row.status === "saved" ? "Saved." : "Ready to save.", good: row.status === "saved"});
+      + fmtMoney(e.newPendingTotal) + " of due " + fmtMoney(e.due) + "."});
+    // C2: the server's approvalStatus for this row. On the sheet a waiting row is always the admin's own.
+    const waits = row.approvalStatus === "pending";
+    out.lines.push({text: row.status === "saved"
+      ? (waits ? "Saved. Waiting for another admin." : "Saved. Counted.")
+      : (waits ? "Ready to save. Will wait for another admin." : "Ready to save. Will count at once."),
+      good: row.status === "saved"});
   }
   return out;
 }
@@ -452,6 +458,17 @@ function contribTotalsText(res) {
   const t = res.totals || {};
   return (t.count || 0) + " change(s): " + (t.ok || 0) + " accepted, " + (t.refused || 0) + " refused. Adding MWK "
     + fmtMoney(t.adding || "0.00") + " in total (server figure).";
+}
+
+/** "Saved 6: 5 counted, 1 waiting for another admin." from each row's server approvalStatus (C2). */
+function contribSavedText(res) {
+  const rows = res.rows || [];
+  const waiting = rows.filter((r) => r.approvalStatus === "pending").length;
+  const counted = rows.filter((r) => r.approvalStatus === "approved" || r.approvalStatus === "completed").length;
+  const parts = [];
+  if (counted > 0 || waiting === 0) parts.push(counted + " counted");
+  if (waiting > 0) parts.push(waiting + " waiting for another admin");
+  return "Saved " + ((res.totals && res.totals.count) || rows.length) + ": " + parts.join(", ") + ".";
 }
 
 function reviewContributions() {
@@ -467,7 +484,7 @@ function reviewContributions() {
     totalsHelp: "Counts and the amount being added come from the server's check of these exact changes. Nothing is written until you confirm, and then only if every row is accepted.",
     savedText: (res) => res.replayed
       ? "This save had already gone through; nothing was recorded twice."
-      : "Saved " + ((res.totals && res.totals.count) || 0) + " payment(s). Each one waits for approval in Payments.",
+      : contribSavedText(res),
     reload: async () => { $("gsNote").value = ""; await loadContributions(); },
   });
 }

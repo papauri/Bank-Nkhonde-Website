@@ -8,8 +8,9 @@
 //
 // Fixture: full_pass makes the group with cycleStartDate = 1 Jan NEXT year, and the share-out counts payments by
 // paidAt inside the cycle window, so every figure would be 0.00. The flow moves the TEST group's cycle start to
-// 1 Jan this year, turns "savings back" on, and approves the pending seed-money payments the downloads flow made,
-// so the chair and the member each have a real gross payout to adjust.
+// 1 Jan this year, turns "savings back" on, and approves the pending seed-money payment the downloads flow made (the
+// member's own upload; C2: the chair's records counted at once), so the chair and the member each have a real gross
+// payout to adjust.
 
 const PAGE = '/pages/cycle_shareout.html';
 const THIS_YEAR = new Date().getFullYear();
@@ -65,7 +66,7 @@ async function shareoutFlow(ctx) {
     const pv = await get(main, 'cycle.payout.preview', { groupId: ctx.gid });
     before = pv.json && pv.json.data;
     const withGross = before ? before.members.filter(m => minor(m.payoutAmount) >= 100n).length : 0;
-    return { ok: codes.length >= 2 && codes.every(c => c === 200) && pv.status === 200 && withGross >= 2,
+    return { ok: codes.length >= 1 && codes.every(c => c === 200) && pv.status === 200 && withGross >= 2,
       detail: `approved=${JSON.stringify(codes)}; preview=${pv.status}; members=${before ? before.members.length : '-'}; with gross>=1.00: ${withGross}` };
   });
   if (!before) return;
