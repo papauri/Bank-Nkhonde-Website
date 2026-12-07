@@ -30,7 +30,7 @@
 // Must run synchronously at module-evaluation time, before DOMContentLoaded.
 window.__bnSpa = true;
 
-/** Whitelisted pages: filename -> {module specifier, nav id, topbar title}. */
+/** Whitelisted pages: filename -> {module specifier, nav id, topbar title}. title = the nav label (nav_sql.js navLabel() wins anyway). */
 const PAGE_CONFIG = {
   "admin_dashboard.html": {
     variant: "admin",
@@ -42,13 +42,13 @@ const PAGE_CONFIG = {
     variant: "admin",
     module: "./manage_members_new_sql.js",
     nav: "members",
-    title: "Manage Members",
+    title: "Members",
   },
   "manage_loans.html": {
     variant: "admin",
     module: "./manage_loans_sql.js",
     nav: "loans",
-    title: "Manage Loans",
+    title: "Loans",
   },
   "analytics.html": {
     variant: "admin",
@@ -60,55 +60,55 @@ const PAGE_CONFIG = {
     variant: "admin",
     module: "./approve_registrations_sql.js",
     nav: "approvals",
-    title: "Approve Registrations",
+    title: "Invite members",
   },
   "broadcast_notifications.html": {
     variant: "admin",
     module: "./broadcast_notifications_sql.js",
     nav: "broadcast",
-    title: "Broadcast Notifications",
+    title: "Broadcast",
   },
   "contributions_overview.html": {
     variant: "admin",
     module: "./contributions_overview_sql.js",
     nav: "contributions",
-    title: "Contributions Overview",
+    title: "Contributions",
   },
   "financial_reports.html": {
     variant: "admin",
     module: "./financial_reports_sql.js",
     nav: "reports",
-    title: "Financial Reports",
+    title: "Reports",
   },
   "cycle_shareout.html": {
     variant: "admin",
     module: "./cycle_shareout_sql.js",
     nav: "shareout",
-    title: "Cycle Share-Out",
+    title: "Share-out",
   },
   "manage_payments.html": {
     variant: "admin",
     module: "./manage_payments_sql.js",
     nav: "payments",
-    title: "Manage Payments",
+    title: "Payments",
   },
   "manage_rules.html": {
     variant: "admin",
     module: "./manage_rules_sql.js",
     nav: "rules",
-    title: "Manage Rules",
+    title: "Rules",
   },
   "interest_penalties.html": {
     variant: "admin",
     module: "./interest_penalties_sql.js",
     nav: "penalties",
-    title: "Interest & Penalties",
+    title: "Interest and penalties",
   },
   "seed_money_overview.html": {
     variant: "admin",
     module: "./seed_money_overview_sql.js",
     nav: "seed-money",
-    title: "Seed Money Overview",
+    title: "Seed money",
   },
   "settings.html": {
     variant: "admin",
@@ -126,13 +126,13 @@ const PAGE_CONFIG = {
     variant: "user",
     module: "./user_analytics_sql.js",
     nav: "user_analytics",
-    title: "My Analytics",
+    title: "Analytics",
   },
   "loan_payments.html": {
     variant: "user",
     module: "./loan_payments_sql.js",
     nav: "loan_payments",
-    title: "Loan Payments",
+    title: "Loan payments",
   },
   "contacts.html": {
     variant: "user",
@@ -150,7 +150,7 @@ const PAGE_CONFIG = {
     variant: "user",
     module: "./view_rules_sql.js",
     nav: "view_rules",
-    title: "Group Rules",
+    title: "Rules",
   },
 };
 

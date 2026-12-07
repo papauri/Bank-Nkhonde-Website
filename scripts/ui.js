@@ -11,30 +11,22 @@
  */
 
 /**
- * An empty state that tells the user what happened AND what to do next.
+ * THE empty state (owner 2026-12-07): a bold line, one plain sentence, then the next action. No icon, no emoji.
+ * Markup: div.bn-empty.empty-state > .empty-state-title + p.empty-state-text + .empty-state-actions > .btn.
+ * Hide a card whose emptiness is by design instead of showing this.
  *
  * @param {Object} opts
- * @param {string} opts.icon emoji/glyph
- * @param {string} opts.title short statement of the situation
- * @param {string=} opts.description optional supporting line
+ * @param {string} opts.title bold line: what is empty ("No pending loans")
+ * @param {string=} opts.description ONE sentence: why, or what happens next
  * @param {Array<{label: string, onClick: (function()|undefined),
  *                href: (string|undefined), variant: (string|undefined)}>=}
- *        opts.actions what the user can do from here
- * @param {boolean=} opts.good true when "empty" is a GOOD outcome (all caught
- *        up), so it doesn't read like missing data
+ *        opts.actions the next action(s); one is the norm (a link or a button)
+ * @param {boolean=} opts.good true when "empty" is a GOOD outcome (all caught up)
  * @return {HTMLElement}
  */
 export function emptyState(opts = {}) {
   const wrap = document.createElement("div");
-  wrap.className = "empty-state" + (opts.good ? " is-good" : "");
-
-  if (opts.icon) {
-    const icon = document.createElement("div");
-    icon.className = "empty-state-icon";
-    icon.setAttribute("aria-hidden", "true");
-    icon.textContent = opts.icon;
-    wrap.appendChild(icon);
-  }
+  wrap.className = "bn-empty empty-state" + (opts.good ? " is-good" : "");
 
   if (opts.title) {
     const t = document.createElement("div");
@@ -151,8 +143,8 @@ export function toneForStatus(status) {
 }
 
 /**
- * A consistent section header: title, optional explanatory line, optional
- * actions on the right.
+ * A consistent section header: title (sentence case, the one .bn-section-title class), optional explanatory
+ * line, optional actions on the right.
  * @param {Object} opts
  * @param {string} opts.title
  * @param {string=} opts.description
@@ -161,18 +153,18 @@ export function toneForStatus(status) {
  */
 export function sectionHead(opts = {}) {
   const head = document.createElement("div");
-  head.className = "section-head";
+  head.className = "bn-section-head";
 
   const text = document.createElement("div");
-  text.className = "section-head-text";
+  text.className = "bn-section-head-text";
   const title = document.createElement("h2");
-  title.className = "section-head-title";
+  title.className = "bn-section-title";
   title.textContent = opts.title || "";
   text.appendChild(title);
 
   if (opts.description) {
     const d = document.createElement("p");
-    d.className = "section-head-desc";
+    d.className = "bn-section-desc";
     d.textContent = opts.description;
     text.appendChild(d);
   }
@@ -180,7 +172,7 @@ export function sectionHead(opts = {}) {
 
   if (Array.isArray(opts.actions) && opts.actions.length) {
     const acts = document.createElement("div");
-    acts.className = "section-head-actions";
+    acts.className = "bn-section-actions";
     opts.actions.forEach((a) => a && acts.appendChild(a));
     head.appendChild(acts);
   }
@@ -377,7 +369,7 @@ export function renderQuickAmounts(container, options, input, customLabel) {
 function formatDueForChip(dueDate) {
   const d = new Date(String(dueDate).replace(" ", "T"));
   if (isNaN(d.getTime())) return "";
-  const text = d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+  const text = formatDate(d);
   const today = new Date();
   today.setHours(0, 0, 0, 0);
   return d < today ? `Overdue since ${text}` : `Due ${text}`;
@@ -430,4 +422,135 @@ function formatAmountForChip(amount) {
   const n = Number(amount);
   if (!Number.isFinite(n)) return String(amount);
   return `MWK ${n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+/* ============================================================
+   PAGE SHELL HELPERS (U3, owner 2026-12-07 "uniformity in design")
+   ============================================================ */
+
+const MONTHS_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+/**
+ * The one date format on every screen: "5 Dec 2026". Display only; it never decides anything.
+ * Accepts a Date, a timestamp, or a server string ("2026-12-05", "2026-12-05 14:30:00", ISO). A date-only or
+ * space-separated server string is read as written (no time-zone shift). Anything unreadable gives "".
+ * @param {(Date|string|number|null|undefined)} value
+ * @return {string}
+ */
+export function formatDate(value) {
+  if (value === null || value === undefined || value === "") return "";
+  let d;
+  if (value instanceof Date) {
+    d = value;
+  } else if (typeof value === "string") {
+    const m = /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2}))?(?::\d{2})?$/.exec(value.trim());
+    d = m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : new Date(value);
+  } else {
+    d = new Date(value);
+  }
+  if (isNaN(d.getTime())) return "";
+  return `${d.getDate()} ${MONTHS_SHORT[d.getMonth()]} ${d.getFullYear()}`;
+}
+
+/**
+ * "More" menu for the page action bar and any button row: one toggle button that opens a short list of plain
+ * actions. Closes on outside click, Escape, or choosing an item. Items are links (href) or buttons (onClick).
+ * @param {Array<{label: string, onClick: (function()|undefined), href: (string|undefined)}>} items
+ * @param {string=} label toggle text, default "More"
+ * @return {?HTMLElement} null when there are no items
+ */
+export function moreMenu(items, label) {
+  const list = Array.isArray(items) ? items.filter(Boolean) : [];
+  if (!list.length) return null;
+
+  const wrap = document.createElement("div");
+  wrap.className = "bn-more";
+
+  const toggle = document.createElement("button");
+  toggle.type = "button";
+  toggle.className = "btn btn-secondary bn-more-toggle";
+  toggle.textContent = label || "More";
+  toggle.setAttribute("aria-haspopup", "true");
+  toggle.setAttribute("aria-expanded", "false");
+
+  const menu = document.createElement("div");
+  menu.className = "bn-more-menu";
+  menu.hidden = true;
+
+  const close = () => {
+    menu.hidden = true;
+    toggle.setAttribute("aria-expanded", "false");
+    document.removeEventListener("click", onDocClick, true);
+    document.removeEventListener("keydown", onKey, true);
+  };
+  const onDocClick = (e) => { if (!wrap.contains(e.target)) close(); };
+  const onKey = (e) => { if (e.key === "Escape") { close(); toggle.focus(); } };
+
+  list.forEach((item) => {
+    const el = document.createElement(item.href ? "a" : "button");
+    el.className = "bn-more-item";
+    el.textContent = item.label;
+    if (item.href) {
+      el.href = item.href;
+    } else {
+      el.type = "button";
+      el.addEventListener("click", () => { close(); if (item.onClick) item.onClick(); });
+    }
+    menu.appendChild(el);
+  });
+
+  toggle.addEventListener("click", () => {
+    if (!menu.hidden) { close(); return; }
+    menu.hidden = false;
+    toggle.setAttribute("aria-expanded", "true");
+    document.addEventListener("click", onDocClick, true);
+    document.addEventListener("keydown", onKey, true);
+  });
+
+  wrap.append(toggle, menu);
+  return wrap;
+}
+
+/**
+ * The right-hand side of the standard action bar: ONE primary action, then a More menu for the rest.
+ * Put the result inside <div class="bn-actionbar"> after the group select (see styles/design-system.css).
+ * @param {Object} opts
+ * @param {{label: string, onClick: (function()|undefined), href: (string|undefined)}=} opts.primary
+ * @param {Array<{label: string, onClick: (function()|undefined), href: (string|undefined)}>=} opts.more
+ * @return {HTMLElement} div.bn-actionbar-right
+ */
+export function actionBarRight(opts = {}) {
+  const right = document.createElement("div");
+  right.className = "bn-actionbar-right";
+  const p = opts.primary;
+  if (p) {
+    const el = document.createElement(p.href ? "a" : "button");
+    el.className = "btn btn-primary";
+    el.textContent = p.label;
+    if (p.href) {
+      el.href = p.href;
+    } else {
+      el.type = "button";
+      if (p.onClick) el.addEventListener("click", p.onClick);
+    }
+    right.appendChild(el);
+  }
+  const more = moreMenu(opts.more);
+  if (more) right.appendChild(more);
+  return right;
+}
+
+/**
+ * Hide the group picker when the user has only one group (a picker with one choice is noise). Call it after
+ * the options are filled. The select itself stays in the DOM, so existing code that reads its value still works.
+ * @param {?HTMLSelectElement} select the group <select>
+ * @param {?HTMLElement=} holder what to hide (default: the .bn-actionbar-left around it, else the select)
+ */
+export function hideIfSingleGroup(select, holder) {
+  if (!select) return;
+  const real = Array.from(select.options).filter((o) => o.value !== "");
+  const box = holder || select.closest(".bn-actionbar-left") || select;
+  // Hide only when exactly one real group exists AND it is already the selected one; a picker still showing its
+  // placeholder is the user's only way to choose.
+  box.hidden = !(real.length === 1 && select.value === real[0].value);
 }

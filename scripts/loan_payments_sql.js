@@ -18,7 +18,7 @@
  */
 
 import {apiGet, apiPost, requireSession, listMyGroups, ApiError, redirectToLogin, logout, apiUrl} from "./api.js";
-import { emptyState as uiEmptyState, skeletonRows, renderQuickAmounts, renderUpcomingInstalments } from "./ui.js";
+import { emptyState as uiEmptyState, skeletonRows, renderQuickAmounts, renderUpcomingInstalments } from "./ui.js?v=20261209";
 import { formatCurrency } from "./utils_financial.js";
 import { getParam, setParam, setTabCount, markTabSelected } from "./bn_list_ui.js";
 import { enhanceTable } from "./bn_table_grid.js?v=20261209";

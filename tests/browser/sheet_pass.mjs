@@ -450,11 +450,43 @@ async function membersFlow(ctx) {
   });
 }
 
+/** U3 page shell: the top-bar title is the nav label (no "Manage ..." titles), also after an in-app (SPA) switch. */
+async function shellFlow(ctx) {
+  const { step, main } = ctx;
+  ctx.setPhase('shell');
+  const PAGES = [['/pages/manage_payments.html', 'payments'], ['/pages/manage_loans.html', 'loans'], ['/pages/manage_members.html', 'members']];
+  const state = () => main.js(`(()=>{const t=document.querySelector('.topbar-title'),d=document.getElementById('currentDate');
+    const a=document.querySelector('.sidebar-nav-item.active[data-nav] span');
+    return {title:t?t.textContent.trim():null,label:a?a.textContent.trim():null,date:d?d.textContent.trim():null,active:(document.querySelector('.sidebar-nav-item.active')||{dataset:{}}).dataset.nav||null};})()`);
+  await step('shell', 'top bar title = nav label on Payments, Loans and Members (full page load)', async () => {
+    const seen = [];
+    let ok = true;
+    for (const [path, nav] of PAGES) {
+      await main.nav(path);
+      await main.waitFor(`!!document.querySelector('.topbar-title') && !!document.querySelector('.sidebar-nav-item.active')`, 30000, 'top bar on ' + path);
+      const st = await state();
+      seen.push(`${nav}: "${st.title}" / nav "${st.label}"`);
+      if (!(st.active === nav && st.title && st.title === st.label && !/^Manage /.test(st.title))) ok = false;
+    }
+    await main.shot('12_shell_members');
+    return { ok, detail: seen.join('; ') };
+  });
+  await step('shell', 'top bar title follows the nav label after an in-app switch; date reads "5 Dec 2026"', async () => {
+    await main.nav('/pages/manage_payments.html');
+    await main.waitFor(`!!document.querySelector('.sidebar-nav-item[data-nav="loans"]')`, 30000, 'sidebar');
+    await main.click('.sidebar-nav-item[data-nav="loans"]');
+    await main.waitFor(`(document.querySelector('.topbar-title')||{}).textContent==='Loans'`, 20000, 'title Loans after switch');
+    const st = await state();
+    return { ok: st.title === st.label && /^\d{1,2} [A-Z][a-z]{2} \d{4}$/.test(st.date || ''), detail: JSON.stringify(st) };
+  });
+}
+
 export async function runSheetFlows(ctx) {
   await downloadsFlow(ctx);
 
   // ======== TASK 10 appends its flows here: ========
   await sheetFlow(ctx);    // flow "sheet"   (contribution sheet grid)
   await membersFlow(ctx);  // flow "members" (members screen)
+  await shellFlow(ctx);    // flow "shell"   (U3 page shell: top bar title = nav label)
   // =================================================
 }

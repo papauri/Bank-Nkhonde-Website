@@ -32,6 +32,7 @@ import {
 } from "./api.js";
 import {imageProblem, postImageForm, safeLocalPath} from "./image_upload.js?v=20261204";
 import {initSpaRouter} from "./spa-router.js?v=20261204";
+import {formatDate} from "./ui.js?v=20261209";
 import {initializeNotifications, cleanupNotifications} from "./notifications-handler_sql.js";
 
 const LOGIN_URL = "../login.html";
@@ -72,21 +73,21 @@ const ICONS = {
 const ADMIN_NAV_ITEMS = [
   {nav: "dashboard", label: "Dashboard", href: "admin_dashboard.html", icon: ICONS.dashboard},
   {nav: "analytics", label: "Analytics", href: "analytics.html", icon: ICONS.analytics},
-  {nav: "shareout", label: "Share-Out", href: "cycle_shareout.html", icon: ICONS.analytics},
+  {nav: "shareout", label: "Share-out", href: "cycle_shareout.html", icon: ICONS.analytics},
 
   {section: "Money"},
   {nav: "payments", label: "Payments", href: "manage_payments.html", icon: ICONS.payments},
   {nav: "sheet", label: "Sheet view", href: "group_sheet.html", icon: ICONS.payments},
-  {nav: "loans", label: "Manage Loans", href: "manage_loans.html", icon: ICONS.loans},
+  {nav: "loans", label: "Loans", href: "manage_loans.html", icon: ICONS.loans},
   {nav: "contributions", label: "Contributions", href: "contributions_overview.html", icon: ICONS.payments},
-  {nav: "seed-money", label: "Seed Money", href: "seed_money_overview.html", icon: ICONS.payments},
-  {nav: "penalties", label: "Interest & Penalties", href: "interest_penalties.html", icon: ICONS.loans},
-  {nav: "reports", label: "Financial Reports", href: "financial_reports.html", icon: ICONS.analytics},
+  {nav: "seed-money", label: "Seed money", href: "seed_money_overview.html", icon: ICONS.payments},
+  {nav: "penalties", label: "Interest and penalties", href: "interest_penalties.html", icon: ICONS.loans},
+  {nav: "reports", label: "Reports", href: "financial_reports.html", icon: ICONS.analytics},
 
   {section: "Admin"},
   {nav: "members", label: "Members", href: "manage_members.html", icon: ICONS.members},
-  {nav: "approvals", label: "Invite Members", href: "approve_registrations.html", icon: ICONS.members},
-  {nav: "rules", label: "Manage Rules", href: "manage_rules.html", icon: ICONS.rules},
+  {nav: "approvals", label: "Invite members", href: "approve_registrations.html", icon: ICONS.members},
+  {nav: "rules", label: "Rules", href: "manage_rules.html", icon: ICONS.rules},
   {nav: "broadcast", label: "Broadcast", href: "broadcast_notifications.html", icon: ICONS.messages},
   {nav: "settings", label: "Settings", href: "settings.html", icon: ICONS.settings},
 ];
@@ -114,12 +115,25 @@ const USER_QUICK_ACTIONS = [
 const USER_SIDEBAR_NAV_ITEMS = [
   {nav: "user_dashboard", label: "Dashboard", href: "user_dashboard.html", icon: ICONS.dashboard},
   {nav: "user_analytics", label: "Analytics", href: "user_analytics.html", icon: ICONS.analytics},
-  {nav: "loan_payments", label: "Loan Payments", href: "loan_payments.html", icon: ICONS.payments},
+  {nav: "loan_payments", label: "Loan payments", href: "loan_payments.html", icon: ICONS.payments},
   {nav: "contacts", label: "Contacts", href: "contacts.html", icon: ICONS.members},
   {nav: "messages", label: "Messages", href: "messages.html", icon: ICONS.messages},
   {nav: "view_rules", label: "Rules", href: "view_rules.html", icon: ICONS.rules},
   {nav: "settings", label: "Settings", href: "settings.html", icon: ICONS.settings},
 ];
+
+/**
+ * The top-bar title IS the nav label (owner 2026-12-07: "top bar = nav label, no second h1"). One source: the
+ * nav item lists above. A page that is not in a nav list falls back to the title it passed.
+ * @param {string} activePage Nav identifier ("payments", "user_dashboard", ...).
+ * @param {string} [fallback] Title to use when no nav item matches.
+ * @return {string}
+ */
+export function navLabel(activePage, fallback = "") {
+  const all = ADMIN_NAV_ITEMS.concat(USER_SIDEBAR_NAV_ITEMS);
+  const hit = all.find((item) => item.nav && item.nav === activePage);
+  return hit ? hit.label : fallback;
+}
 
 /**
  * Build an SVG element from a static icon key. Never pass user data here.
@@ -547,7 +561,7 @@ function renderSidebarNav(user, opts, config) {
   titleWrapper.className = "topbar-title-wrapper";
   const titleEl = document.createElement("h1");
   titleEl.className = "topbar-title";
-  titleEl.textContent = pageTitle;
+  titleEl.textContent = navLabel(activePage, pageTitle);
   const dateEl = document.createElement("div");
   dateEl.id = "currentDate";
   titleWrapper.appendChild(titleEl);
@@ -1055,9 +1069,7 @@ function watchGroupChange() {
 function updateCurrentDate(dateEl) {
   const el = dateEl || document.getElementById("currentDate");
   if (!el) return;
-  const now = new Date();
-  const options = {weekday: "long", year: "numeric", month: "long", day: "numeric"};
-  el.textContent = now.toLocaleDateString("en-US", options);
+  el.textContent = formatDate(new Date()); // "7 Dec 2026", the one date format
 }
 
 /* ============================================================
@@ -1142,7 +1154,7 @@ export function updateActiveNav(activePage, pageTitle) {
 
   if (typeof pageTitle === "string") {
     const titleEl = document.querySelector(".topbar-title");
-    if (titleEl) titleEl.textContent = pageTitle;
+    if (titleEl) titleEl.textContent = navLabel(activePage, pageTitle);
   }
 }
 

@@ -54,7 +54,7 @@
 import {apiGet, requireSession, listMyGroups, ApiError, redirectToLogin, logout, downloadExport} from "./api.js";
 import { formatCurrency } from "./utils_financial.js";
 import { isOwedMonth, isCycleMonth } from "./obligation_months.js";
-import { emptyState as uiEmptyState } from "./ui.js";
+import { emptyState as uiEmptyState } from "./ui.js?v=20261209";
 import { attachCardInfo, infoContent } from "./card_info.js";
 import { mountAccountingDownload } from "./accounting_download.js";
 import { enhanceTable } from "./bn_table_grid.js?v=20261209";

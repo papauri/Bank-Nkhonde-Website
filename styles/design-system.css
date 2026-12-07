@@ -2873,7 +2873,8 @@ main#mainContent .spinner-overlay,
 }
 
 .bn-tab.is-selected .bn-tab-count,
-.bn-tab[aria-selected="true"] .bn-tab-count {
+.bn-tab[aria-selected="true"] .bn-tab-count,
+.action-tab.active .bn-tab-count {
   background: var(--bn-accent-tint);
   color: var(--bn-accent-hover);
 }
@@ -3077,6 +3078,112 @@ button.bn-chip.is-selected {
 .bn-switch input:checked + .bn-switch-track::before { transform: translateX(20px); }
 .bn-switch input:focus-visible + .bn-switch-track { outline: 2px solid var(--bn-accent); outline-offset: 2px; }
 .bn-switch input:disabled + .bn-switch-track { opacity: 0.5; }
+
+/* ============================================================================
+   PAGE SHELL (U3, owner 2026-12-07 "uniformity in design", "powerfully minimalistic")
+   One shell for every admin/member page. Pages apply it; they do not restyle it.
+     Top bar       title = the nav label (nav_sql.js navLabel()); NO second h1 under it. A page may keep one
+                   plain sentence under the action bar if it needs context: .bn-page-context.
+     Action bar    <div class="bn-actionbar">
+                     <div class="bn-actionbar-left"> group <select class="form-select"> </div>   (ui.js hideIfSingleGroup)
+                     <div class="bn-actionbar-right"> 1 .btn.btn-primary + .bn-more menu </div>    (ui.js actionBarRight)
+                   </div>
+     Tabs          .bn-tabs > .bn-tab[.is-selected] + .bn-tab-count   (underline + count; the only tab style)
+     Section title .bn-section-title (inside .bn-section-head), sentence case ("Members who owe")
+     Modal         .modal-overlay > .modal-content > .modal-header (.modal-title + .modal-close)
+                   + .modal-body + .modal-footer. Footer: Cancel (.btn-secondary/.btn-ghost) LEFT, primary RIGHT,
+                   whatever the order in the HTML.
+     Empty state   ui.js emptyState({title, description, actions}) = bold line + one sentence + next action
+     Dates         ui.js formatDate(value) = "5 Dec 2026"
+   ============================================================================ */
+.bn-actionbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--bn-space-2) var(--bn-space-3);
+  margin: 0 0 var(--bn-space-4);
+  min-width: 0;
+}
+.bn-actionbar-left { display: flex; align-items: center; gap: var(--bn-space-2); flex: 0 1 320px; min-width: 0; }
+.bn-actionbar-left[hidden] { display: none; }
+.bn-actionbar-left .form-select, .bn-actionbar-left select { width: 100%; min-width: 0; min-height: 40px; }
+.bn-actionbar-right { display: flex; align-items: center; gap: var(--bn-space-2); margin-left: auto; }
+.bn-actionbar-right .btn { min-height: 40px; }
+
+.bn-more { position: relative; display: inline-block; flex: 0 0 auto; }
+.bn-more-toggle::after { content: "\25BE"; margin-left: 6px; font-size: 10px; }
+.bn-more-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  min-width: 190px;
+  padding: var(--bn-space-1);
+  background: var(--bn-white);
+  border: 1px solid var(--bn-gray-300);
+  border-radius: var(--bn-radius-md);
+  box-shadow: var(--bn-shadow-hover);
+}
+.bn-more-menu[hidden] { display: none; }
+.bn-more-item {
+  display: flex;
+  align-items: center;
+  min-height: 40px;
+  padding: 0 var(--bn-space-3);
+  border: 0;
+  border-radius: var(--bn-radius-sm);
+  background: transparent;
+  font: inherit;
+  font-size: var(--bn-text-sm);
+  color: var(--bn-dark);
+  text-align: left;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.bn-more-item:hover { background: var(--bn-gray-100); color: var(--bn-dark); }
+
+@media (max-width: 480px) {
+  .bn-actionbar-left { flex: 1 1 100%; }
+  .bn-actionbar-right { width: 100%; margin-left: 0; }
+  .bn-actionbar-right > .btn { flex: 1 1 auto; }
+  .bn-actionbar-right .btn, .bn-more-item { min-height: 44px; }
+  .bn-actionbar-left .form-select, .bn-actionbar-left select { min-height: 44px; }
+  .bn-more { flex: 0 0 auto; }
+}
+
+/* One section title: sentence case, one size. The older content-section-title is the same thing. */
+.bn-section-title, .dashboard-content .content-section-title {
+  font-size: var(--bn-text-lg);
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--bn-dark);
+}
+.bn-section-head-text { min-width: 0; flex: 1 1 auto; }
+.bn-section-desc { margin: var(--bn-space-1) 0 0; font-size: var(--bn-text-sm); line-height: 1.4; color: var(--bn-gray-700); }
+
+/* One modal shell: titles in sentence case; Cancel left, primary right (visual order, not HTML order). */
+.modal-title, .message-modal-title { text-transform: none; letter-spacing: 0; }
+.modal-footer > :is(.btn-secondary, .btn-ghost, .btn-outline) { order: 1; margin-right: auto; }
+.modal-footer > :is(.btn-primary, .btn-accent, .btn-danger, .btn-success) { order: 2; }
+
+/* One empty state: bold line, one sentence, next action. No icon. */
+.bn-empty.empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--bn-space-2);
+  padding: var(--bn-space-8) var(--bn-space-4);
+  text-align: center;
+}
+.bn-empty .empty-state-title { margin: 0; font-size: var(--bn-text-base); font-weight: 600; color: var(--bn-dark); }
+.bn-empty .empty-state-text { margin: 0; max-width: 360px; font-size: var(--bn-text-sm); color: var(--bn-gray-700); }
+.bn-empty .empty-state-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--bn-space-2); margin-top: var(--bn-space-2); }
 
 /* ============================================================================
    TABLE GRID (scripts/bn_table_grid.js, owner 2026-12-07): spreadsheet look for list tables.
