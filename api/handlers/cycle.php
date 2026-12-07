@@ -276,11 +276,15 @@ if (!function_exists('cycle_collect_member_figures')) {
         }
 
         // --- Contributions actually paid in ---
+        // C7 (owner 2026-12-07): only SEED + MONTHLY contributions are the
+        // member's savings (capital). Service fees are kept by the group and
+        // are never handed back or used as a weight.
         $paidStatuses = CYCLE_PAID_PAYMENT_STATUSES;
         $paidPlaceholders = implode(', ', array_fill(0, count($paidStatuses), '?'));
         $contribStmt = $pdo->prepare(
             'SELECT uid, SUM(amountPaid) AS total FROM payments '
             . 'WHERE groupId = ? AND approvalStatus IN (' . $paidPlaceholders . ') '
+            . "AND paymentType IN ('seed_money', 'monthly_contribution') "
             . $win('paidAt')
             . ' GROUP BY uid'
         );
@@ -477,6 +481,25 @@ if (!function_exists('cycle_compute_payout')) {
 
         $rules = cycle_fetch_rules($pdo, $groupId);
 
+        return cycle_payout_from_figures($figures, $rules);
+    }
+}
+
+if (!function_exists('cycle_payout_from_figures')) {
+    /**
+     * THE ONE PAYOUT FORMULA. Pure: no database. cycle_compute_payout() (the
+     * lifecycle exit/estate paths) and cycle_shareout_compute() (preview,
+     * settle) both run their figures through it, so the split rules, the
+     * rounding and the reconciliation gate exist exactly once.
+     *
+     * @param array<int,array> $figures cycle_collect_member_figures() rows
+     *        (joinedAt ASC), possibly with interest/penalty added by the caller
+     * @param array|null $rules cycle_fetch_rules() row
+     *
+     * @throws RuntimeException when the share-out does not balance.
+     */
+    function cycle_payout_from_figures(array $figures, ?array $rules): array
+    {
         /* EXIT PAYOUT POLICY (P3-11), applied HERE ONLY so preview, settle and
            lifecycle can never disagree. For a member who resigned this cycle:
              principal_only       - their own savings back, no profit share
@@ -743,6 +766,291 @@ if (!function_exists('cycle_resigned_loan_offsets')) {
     }
 }
 
+if (!function_exists('cycle_shareout_cash_held')) {
+    /**
+     * C1(b): the money the group holds NOW, all time, in minor units. The
+     * share-out may never hand over more than this.
+     *
+     *   approved/completed contributions (seed, monthly AND service fees)
+     * + approved loan repayments (incl. share-out offsets)
+     * + contribution penalties paid (penalty_settlements, loanId IS NULL;
+     *   a loan penalty is already inside loan_payments.amount)
+     * - money lent: COALESCE(approvedAmount, principalAmount) of every loan
+     *   that left the box (approved, disbursed, completed, defaulted - a
+     *   defaulted/written-off loan's money left and never came back)
+     * - settled cycle payouts (gross) - estates paid (members.exitSettledAmount)
+     *
+     * HOW IT DIFFERS FROM payments.accountingSummary cashPosition
+     * (payments.php ~2840): cashPosition counts loans at principalAmount (what
+     * was REQUESTED), this counts what was actually lent (approvedAmount when
+     * the loan was approved for less); and it selects contribution penalties
+     * as loanId IS NULL where cashPosition uses paymentId IS NOT NULL. Same
+     * definition as the test money oracle (tests/lib/scenario.php).
+     * DECIMAL SUMs are exact; combined here as integers.
+     */
+    function cycle_shareout_cash_held(PDO $pdo, string $groupId): int
+    {
+        $sum = static function (string $sql) use ($pdo, $groupId): int {
+            $stmt = $pdo->prepare($sql);
+            $stmt->execute([':groupId' => $groupId]);
+            return cycle_minor($stmt->fetchColumn());
+        };
+
+        $inMinor = $sum(
+            'SELECT SUM(amountPaid) FROM payments WHERE groupId = :groupId '
+            . "AND approvalStatus IN ('approved', 'completed')"
+        )
+            + $sum("SELECT SUM(amount) FROM loan_payments WHERE groupId = :groupId AND status = 'approved'")
+            + $sum('SELECT SUM(amountPaid) FROM penalty_settlements WHERE groupId = :groupId AND loanId IS NULL');
+
+        $outMinor = $sum(
+            'SELECT SUM(COALESCE(approvedAmount, principalAmount)) FROM loans WHERE groupId = :groupId '
+            . "AND status IN ('approved', 'disbursed', 'completed', 'defaulted')"
+        )
+            + $sum("SELECT SUM(payoutAmount) FROM cycle_payouts WHERE groupId = :groupId AND status = 'settled'")
+            + $sum('SELECT SUM(exitSettledAmount) FROM members WHERE groupId = :groupId AND exitSettledAmount IS NOT NULL');
+
+        return $inMinor - $outMinor;
+    }
+}
+
+if (!function_exists('cycle_shareout_pending_counts')) {
+    /**
+     * C8: contributions and loan repayments in the group still awaiting
+     * approval. A pending top-up hides the verified savings on its row
+     * (payments.php ~3204), so the share-out is not settled while any exist.
+     *
+     * @return array{payments:int, loanRepayments:int}
+     */
+    function cycle_shareout_pending_counts(PDO $pdo, string $groupId): array
+    {
+        $p = $pdo->prepare("SELECT COUNT(*) FROM payments WHERE groupId = :groupId AND approvalStatus = 'pending'");
+        $p->execute([':groupId' => $groupId]);
+        $l = $pdo->prepare("SELECT COUNT(*) FROM loan_payments WHERE groupId = :groupId AND status = 'pending'");
+        $l->execute([':groupId' => $groupId]);
+
+        return ['payments' => (int) $p->fetchColumn(), 'loanRepayments' => (int) $l->fetchColumn()];
+    }
+}
+
+if (!function_exists('cycle_shareout_compute')) {
+    /**
+     * THE CYCLE-END SHARE-OUT (owner 2026-12-07, .claude/SHAREOUT_PLAN.md D3,
+     * C1-C9). Used ONLY by cycle.payout.preview and cycle.settle (and later
+     * cycle.pool / manual adjustments). cycle_compute_payout() is unchanged and
+     * still serves the lifecycle exit/estate paths (C3).
+     *
+     * On top of cycle_compute_payout()'s figures:
+     *  (a) every NON-resigned member's open loans are cleared in full at
+     *      share-out. The balance is read by the same reader as a resigned
+     *      member's offset (cycle_resigned_loan_offsets: live penalty +
+     *      rollover + unpaid schedule; remaining scheduled interest is charged
+     *      in full) and split penalty -> interest -> principal by
+     *      repayment_allocate();
+     *  (b) those interest parts join the interest pool and are credited to the
+     *      borrower's interestPaidMinor (C5: under refund_to_payer the borrower
+     *      gets them back); the penalty parts and the CONTRIBUTION penalties
+     *      paid this cycle (penalty_settlements, C4) join the penalty pool;
+     *  (c) the pools are split by THE one formula, cycle_payout_from_figures();
+     *  (d-e) cycle_shareout_net(): gross, loan cleared, net, shortfall, cash.
+     * Resigned members keep their exit policy and today's PARTIAL offset (C9);
+     * their offset is not added to any pool.
+     *
+     * @param bool $forUpdate lock the loan rows read (settle, in its transaction)
+     * @throws RuntimeException when anything does not reconcile, or the
+     *         penalty/rollover engine cannot price a loan.
+     */
+    function cycle_shareout_compute(PDO $pdo, string $groupId, bool $forUpdate = false): array
+    {
+        [$cycleStart, $cycleEnd] = cycle_window($pdo, $groupId);
+        $figures = cycle_collect_member_figures($pdo, $groupId, $cycleStart, $cycleEnd, null, true);
+        $rules = cycle_fetch_rules($pdo, $groupId);
+
+        // (a) Full clear: an unlimited "payout" makes the reader offset each
+        // loan's whole balance, so offsetMinor === balanceMinor per loan.
+        $clearAll = [];
+        foreach ($figures as $row) {
+            if (empty($row['isResigned'])) {
+                $clearAll[(string) $row['uid']] = PHP_INT_MAX;
+            }
+        }
+        $clearing = cycle_resigned_loan_offsets($pdo, $groupId, $clearAll, $forUpdate);
+
+        // C4: contribution penalties actually paid in this cycle's window.
+        $penSql = 'SELECT uid, SUM(amountPaid) AS total FROM penalty_settlements '
+            . 'WHERE groupId = ? AND loanId IS NULL';
+        $penParams = [$groupId];
+        if ($cycleStart !== null) {
+            $penSql .= ' AND settledAt >= ?';
+            $penParams[] = $cycleStart;
+            if ($cycleEnd !== null) {
+                $penSql .= ' AND settledAt < ?';
+                $penParams[] = $cycleEnd;
+            }
+        }
+        $penStmt = $pdo->prepare($penSql . ' GROUP BY uid');
+        $penStmt->execute($penParams);
+        $contribPenaltyByUid = [];
+        foreach ($penStmt->fetchAll() as $penRow) {
+            $contribPenaltyByUid[(string) $penRow['uid']] = cycle_minor($penRow['total']);
+        }
+
+        // (b) Add the cleared parts and contribution penalties to the figures.
+        $paidInterestMinor = 0;
+        $paidPenaltyMinor = 0;
+        $contribPenaltyMinor = 0;
+        $clearedInterestMinor = 0;
+        $clearedPenaltyMinor = 0;
+        foreach ($figures as $i => $row) {
+            $uid = (string) $row['uid'];
+            $paidInterestMinor += (int) $row['interestPaidMinor'];
+            $paidPenaltyMinor += (int) $row['penaltiesPaidMinor'];
+
+            $interestPart = 0;
+            $penaltyPart = 0;
+            $balanceMinor = 0;
+            foreach ($clearing[$uid]['loans'] ?? [] as $part) {
+                if ($part['split'] === null || $part['offsetMinor'] !== $part['balanceMinor']) {
+                    throw new RuntimeException('A loan could not be read in full for the share-out.');
+                }
+                $interestPart += $part['split']['interest'];
+                $penaltyPart += $part['split']['penalty'];
+                $balanceMinor += $part['balanceMinor'];
+            }
+            $contrib = $contribPenaltyByUid[$uid] ?? 0;
+
+            $figures[$i]['interestPaidInCycleMinor'] = (int) $row['interestPaidMinor'];
+            $figures[$i]['clearedInterestMinor'] = $interestPart;
+            $figures[$i]['clearedPenaltyMinor'] = $penaltyPart;
+            $figures[$i]['contributionPenaltiesPaidMinor'] = $contrib;
+            $figures[$i]['interestPaidMinor'] = (int) $row['interestPaidMinor'] + $interestPart;
+            $figures[$i]['penaltiesPaidMinor'] = (int) $row['penaltiesPaidMinor'] + $penaltyPart + $contrib;
+
+            $contribPenaltyMinor += $contrib;
+            $clearedInterestMinor += $interestPart;
+            $clearedPenaltyMinor += $penaltyPart;
+        }
+
+        // (c) The one formula (its own gate: paid + withheld = pools + capital).
+        $payout = cycle_payout_from_figures($figures, $rules);
+
+        // C1(a), the gate EXTENDED: the pools are exactly what was paid this
+        // cycle plus what the share-out clears - nothing more, nothing less.
+        if ($payout['poolMinor'] !== $paidInterestMinor + $clearedInterestMinor
+            || $payout['penaltyPoolMinor'] !== $paidPenaltyMinor + $contribPenaltyMinor + $clearedPenaltyMinor) {
+            throw new RuntimeException(
+                'Cycle payout failed reconciliation; the pools do not match the money behind them.'
+            );
+        }
+
+        // Service fees are kept by the group (D2/C7): reported, never shared.
+        $feeSql = 'SELECT SUM(amountPaid) FROM payments WHERE groupId = ? '
+            . "AND approvalStatus IN ('approved', 'completed') AND paymentType = 'service_fee'";
+        $feeParams = [$groupId];
+        if ($cycleStart !== null) {
+            $feeSql .= ' AND paidAt >= ?';
+            $feeParams[] = $cycleStart;
+            if ($cycleEnd !== null) {
+                $feeSql .= ' AND paidAt < ?';
+                $feeParams[] = $cycleEnd;
+            }
+        }
+        $feeStmt = $pdo->prepare($feeSql);
+        $feeStmt->execute($feeParams);
+
+        $payout['cycleStart'] = $cycleStart;
+        $payout['cycleEnd'] = $cycleEnd;
+        $payout['interestPaidInCycleMinor'] = $paidInterestMinor;
+        $payout['clearedInterestMinor'] = $clearedInterestMinor;
+        $payout['clearedPenaltyMinor'] = $clearedPenaltyMinor;
+        $payout['contributionPenaltiesMinor'] = $contribPenaltyMinor;
+        $payout['serviceFeesKeptMinor'] = cycle_minor($feeStmt->fetchColumn());
+
+        return cycle_shareout_net($pdo, $groupId, $payout, $clearing, $forUpdate);
+    }
+}
+
+if (!function_exists('cycle_shareout_net')) {
+    /**
+     * (d-e) From each member's GROSS payout (payoutMinor) to what is handed
+     * over. Kept separate from the pool split so a later manual adjustment of
+     * gross figures (D8) runs through exactly this step.
+     *
+     *   non-resigned: loanCleared = the whole balance; net = gross - balance;
+     *                 gross < balance is a SHORTFALL (settle refuses).
+     *   resigned:     today's partial offset, min(balance, gross) (C9).
+     * Then the cash check (C1 b): held now - sum(net) must be >= 0.
+     *
+     * @param array $clearing cycle_resigned_loan_offsets() for the non-resigned
+     */
+    function cycle_shareout_net(PDO $pdo, string $groupId, array $payout, array $clearing, bool $forUpdate): array
+    {
+        $grossResigned = [];
+        foreach ($payout['members'] as $row) {
+            if (!empty($row['isResigned'])) {
+                $grossResigned[(string) $row['uid']] = (int) $row['payoutMinor'];
+            }
+        }
+        $resignedOffsets = cycle_resigned_loan_offsets($pdo, $groupId, $grossResigned, $forUpdate);
+
+        $grossSumMinor = 0;
+        $offsetSumMinor = 0;
+        $netSumMinor = 0;
+        $contributedSumMinor = 0;
+        $shortfalls = [];
+        foreach ($payout['members'] as $i => $row) {
+            $uid = (string) $row['uid'];
+            $grossMinor = (int) $row['payoutMinor'];
+            if (!empty($row['isResigned'])) {
+                $entry = $resignedOffsets[$uid] ?? null;
+                $offsetMinor = $entry !== null ? $entry['offsetMinor'] : 0;
+            } else {
+                // null when the member owes nothing (shown as "no loan").
+                $entry = isset($clearing[$uid]) && $clearing[$uid]['balanceMinor'] > 0 ? $clearing[$uid] : null;
+                $offsetMinor = $entry !== null ? $entry['balanceMinor'] : 0;
+                if ($offsetMinor > $grossMinor) {
+                    $shortfalls[] = [
+                        'uid' => $uid,
+                        'fullName' => $row['fullName'],
+                        'owesMinor' => $offsetMinor,
+                        'payoutMinor' => $grossMinor,
+                        'shortByMinor' => $offsetMinor - $grossMinor,
+                    ];
+                }
+            }
+
+            $payout['members'][$i]['loanEntry'] = $entry;
+            $payout['members'][$i]['loanBalanceMinor'] = $entry !== null ? $entry['balanceMinor'] : null;
+            $payout['members'][$i]['loanOffsetMinor'] = $offsetMinor;
+            $payout['members'][$i]['netMinor'] = $grossMinor - $offsetMinor;
+            $payout['members'][$i]['loanRepaymentPending'] = $entry !== null && $entry['pendingRepayment'];
+
+            $grossSumMinor += $grossMinor;
+            $offsetSumMinor += $offsetMinor;
+            $netSumMinor += $grossMinor - $offsetMinor;
+            $contributedSumMinor += (int) $row['contributedMinor'];
+        }
+
+        // Gross = net handed over + loans cleared, to the tambala.
+        if ($grossSumMinor !== $payout['payoutSumMinor'] || $netSumMinor + $offsetSumMinor !== $grossSumMinor) {
+            throw new RuntimeException('Cycle payout failed reconciliation; net and loans cleared do not make up the gross.');
+        }
+
+        $heldNowMinor = cycle_shareout_cash_held($pdo, $groupId);
+
+        $payout['loanOffsetSumMinor'] = $offsetSumMinor;
+        $payout['netSumMinor'] = $netSumMinor;
+        $payout['shortfalls'] = $shortfalls;
+        $payout['penaltiesNotSharedMinor'] = $payout['penaltyPoolMinor'] - $payout['distributedPenaltyMinor'];
+        $payout['capitalNotReturnedMinor'] = $contributedSumMinor - $payout['capitalReturnedMinor'];
+        $payout['heldNowMinor'] = $heldNowMinor;
+        $payout['leftAfterMinor'] = $heldNowMinor - $netSumMinor;
+        $payout['cashSufficient'] = $heldNowMinor - $netSumMinor >= 0;
+
+        return $payout;
+    }
+}
+
 if (!function_exists('cycle_equity')) {
     /**
      * GET action=cycle.equity — the borrowing-equity view.
@@ -970,30 +1278,25 @@ if (!function_exists('cycle_payout_preview')) {
 
         $pdo = getDbConnection();
 
-        // Throws (and is masked as a 500 by the front controller) if it does not
-        // balance. An unbalanced share-out is never shown to anyone.
-        $computed = cycle_compute_payout($pdo, $groupId);
-
-        // D3: a resigned member's loan balance is deducted from their payout at
-        // settle. The same figures, computed the same way, are shown here.
-        $grossByUid = [];
-        foreach ($computed['members'] as $row) {
-            if (!empty($row['isResigned'])) {
-                $grossByUid[(string) $row['uid']] = (int) $row['payoutMinor'];
-            }
-        }
+        // The share-out settle will write (SHAREOUT_PLAN D3/C1-C9): every
+        // non-resigned member's loan cleared from their payout. A pool that
+        // does not reconcile throws and is masked as a 500 by the front
+        // controller; an unbalanced share-out is never shown to anyone. A loan
+        // the penalty/rollover engine cannot price is a 501, as before.
         try {
-            $offsets = cycle_resigned_loan_offsets($pdo, $groupId, $grossByUid);
+            $computed = cycle_shareout_compute($pdo, $groupId);
         } catch (RuntimeException $e) {
+            if (strpos($e->getMessage(), 'Cycle payout failed reconciliation') === 0) {
+                throw $e;
+            }
             json_error($e->getMessage(), 501);
         }
+        $pending = cycle_shareout_pending_counts($pdo, $groupId);
 
         $members = [];
-        $loanOffsetSumMinor = 0;
         foreach ($computed['members'] as $row) {
-            $offset = $offsets[(string) $row['uid']] ?? null;
-            $offsetMinor = $offset !== null ? $offset['offsetMinor'] : 0;
-            $loanOffsetSumMinor += $offsetMinor;
+            $offset = $row['loanEntry'];
+            $offsetMinor = (int) $row['loanOffsetMinor'];
             $members[] = [
                 'uid' => $row['uid'],
                 'fullName' => $row['fullName'],
@@ -1019,15 +1322,24 @@ if (!function_exists('cycle_payout_preview')) {
                 'isResigned' => !empty($row['isResigned']),
                 'exitPayoutPolicy' => $row['exitPayoutPolicy'],
                 'payoutWithheld' => money_from_minor($row['policyWithheldMinor']),
-                // D3, resigned members: payoutAmount stays GROSS; their loan
-                // balance (principal + interest + penalty, as of today) is
-                // deducted from it and netPayout is the cash handed over.
-                // loanBalance is null for members whose loans are not offset.
+                // D3: payoutAmount stays GROSS; the loan balance (principal +
+                // interest + penalty, as of today) is deducted from it and
+                // netPayout is the cash handed over. Non-resigned members'
+                // loans are cleared in full (a gross below the balance is a
+                // shortfall, listed in summary.shortfalls, and netPayout is
+                // then negative); a resigned member's offset is capped at
+                // their payout. loanBalance is null when there is nothing to
+                // clear (a resigned member always has an entry).
                 'loanBalance' => $offset !== null ? money_from_minor($offset['balanceMinor']) : null,
                 'loanOffset' => money_from_minor($offsetMinor),
-                'netPayout' => money_from_minor((int) $row['payoutMinor'] - $offsetMinor),
+                'netPayout' => money_from_minor((int) $row['netMinor']),
                 // Settle refuses while a repayment on that loan awaits approval.
-                'loanRepaymentPending' => $offset !== null && $offset['pendingRepayment'],
+                'loanRepaymentPending' => (bool) $row['loanRepaymentPending'],
+                // Where this member's pool figures came from (C4/C5).
+                'interestPaidInCycle' => money_from_minor((int) $row['interestPaidInCycleMinor']),
+                'interestClearedAtShareOut' => money_from_minor((int) $row['clearedInterestMinor']),
+                'penaltyClearedAtShareOut' => money_from_minor((int) $row['clearedPenaltyMinor']),
+                'contributionPenaltiesPaid' => money_from_minor((int) $row['contributionPenaltiesPaidMinor']),
             ];
         }
 
@@ -1053,11 +1365,44 @@ if (!function_exists('cycle_payout_preview')) {
                 'totalPayout' => money_from_minor($computed['payoutSumMinor']),
                 'exitPayoutPolicy' => $computed['exitPayoutPolicy'],
                 'totalWithheld' => money_from_minor($computed['policyWithheldMinor']),
-                // Loan repayments taken out of resigned members' payouts (D3),
-                // and the cash actually handed over (totalPayout - totalLoanOffset).
-                'totalLoanOffset' => money_from_minor($loanOffsetSumMinor),
-                'totalNetPayout' => money_from_minor($computed['payoutSumMinor'] - $loanOffsetSumMinor),
+                // Loans cleared out of payouts (D3), and the cash actually
+                // handed over (totalPayout - totalLoanOffset).
+                'totalLoanOffset' => money_from_minor($computed['loanOffsetSumMinor']),
+                'totalNetPayout' => money_from_minor($computed['netSumMinor']),
                 'balances' => $computed['payoutSumMinor'] + $computed['policyWithheldMinor'] === $expectedMinor,
+                // What the pools are made of (C4/C5).
+                'interestPaidInCycle' => money_from_minor($computed['interestPaidInCycleMinor']),
+                'interestClearedAtShareOut' => money_from_minor($computed['clearedInterestMinor']),
+                'penaltiesClearedAtShareOut' => money_from_minor($computed['clearedPenaltyMinor']),
+                'contributionPenaltiesPaid' => money_from_minor($computed['contributionPenaltiesMinor']),
+                // C1(b) cash: held now (all time), to pay out (net), kept by
+                // the group, and left after the share-out (held - net).
+                'heldNow' => money_from_minor($computed['heldNowMinor']),
+                'toPayOut' => money_from_minor($computed['netSumMinor']),
+                'keptByGroup' => [
+                    'serviceFees' => money_from_minor($computed['serviceFeesKeptMinor']),
+                    'penaltiesNotShared' => money_from_minor($computed['penaltiesNotSharedMinor']),
+                    'capitalNotReturned' => money_from_minor($computed['capitalNotReturnedMinor']),
+                    'withheld' => money_from_minor($computed['policyWithheldMinor']),
+                ],
+                'leftAfter' => money_from_minor($computed['leftAfterMinor']),
+                'cashSufficient' => $computed['cashSufficient'],
+                // D3: members whose payout does not cover their loan; settle
+                // is refused until the member or guarantor pays the rest.
+                'shortfalls' => array_map(static function (array $s): array {
+                    return [
+                        'uid' => $s['uid'],
+                        'fullName' => $s['fullName'],
+                        'owes' => money_from_minor($s['owesMinor']),
+                        'payout' => money_from_minor($s['payoutMinor']),
+                        'shortBy' => money_from_minor($s['shortByMinor']),
+                    ];
+                }, $computed['shortfalls']),
+                // C8: settle is refused while any of these await approval.
+                'pendingPayments' => $pending['payments'],
+                'pendingLoanRepayments' => $pending['loanRepayments'],
+                'canSettle' => $computed['shortfalls'] === [] && $computed['cashSufficient']
+                    && $pending['payments'] === 0 && $pending['loanRepayments'] === 0,
             ],
         ]);
     }
@@ -1174,16 +1519,60 @@ if (!function_exists('cycle_settle')) {
                 $fail('This cycle has already been settled.', 409);
             }
 
+            // C8: nothing awaiting approval. A pending top-up hides savings
+            // already verified on its row, and a pending loan repayment was
+            // split against today's schedule (clearing too would charge twice).
+            $pending = cycle_shareout_pending_counts($pdo, $groupId);
+            if ($pending['payments'] > 0 || $pending['loanRepayments'] > 0) {
+                $fail(
+                    'Payments are awaiting approval (' . $pending['payments'] . ' contribution(s), '
+                    . $pending['loanRepayments'] . ' loan repayment(s)). Approve or reject them before settling.',
+                    409
+                );
+            }
+
+            // C6: lock the group's open loans and their schedules before any
+            // balance is read, so nothing moves between the read and the write.
+            foreach ([
+                'SELECT loanId FROM loans WHERE groupId = :groupId '
+                    . "AND status IN ('approved', 'disbursed') FOR UPDATE",
+                'SELECT s.scheduleId FROM loan_repayment_schedule s JOIN loans l ON l.loanId = s.loanId '
+                    . "WHERE l.groupId = :groupId AND l.status IN ('approved', 'disbursed') FOR UPDATE",
+            ] as $lockSql) {
+                $lockOpen = $pdo->prepare($lockSql);
+                $lockOpen->execute([':groupId' => $groupId]);
+                $lockOpen->fetchAll();
+            }
+
             // Every figure is re-derived server-side. Nothing the client sent about
             // money is read, and the preview's numbers are not trusted either.
             try {
-                $computed = cycle_compute_payout($pdo, $groupId);
+                $computed = cycle_shareout_compute($pdo, $groupId, true);
             } catch (RuntimeException $e) {
-                $fail('The share-out does not balance; the cycle cannot be settled.', 500);
+                if (strpos($e->getMessage(), 'Cycle payout failed reconciliation') === 0) {
+                    $fail('The share-out does not balance; the cycle cannot be settled.', 500);
+                }
+                $fail($e->getMessage(), 501);
             }
 
             if ($computed['members'] === []) {
                 $fail('This group has no active members to settle.', 409);
+            }
+
+            // D3: every non-resigned member's loan is cleared from their
+            // payout. Where the payout does not cover it, nothing is settled.
+            if ($computed['shortfalls'] !== []) {
+                $parts = [];
+                foreach ($computed['shortfalls'] as $s) {
+                    $parts[] = $s['fullName'] . ' owes ' . money_from_minor($s['owesMinor'])
+                        . ', payout ' . money_from_minor($s['payoutMinor'])
+                        . ', short by ' . money_from_minor($s['shortByMinor']);
+                }
+                $fail(
+                    'Loans not cleared: ' . implode('; ', $parts)
+                    . '. The rest must be paid by the member or guarantor first.',
+                    409
+                );
             }
 
             // Belt and braces: refuse rather than write an unbalanced settlement. The
@@ -1241,6 +1630,17 @@ if (!function_exists('cycle_settle')) {
                     $reason = $overrides[$uid]['reason'] === '' ? null : $overrides[$uid]['reason'];
                 }
 
+                // D3: a non-resigned member's loan is cleared from what they
+                // are handed; an adjustment below that balance would leave a
+                // negative cash payout.
+                if (empty($row['isResigned']) && $paidMinor < (int) $row['loanOffsetMinor']) {
+                    $fail(
+                        'The adjusted amount for ' . $row['fullName'] . ' is less than the loan balance being '
+                        . 'cleared from it (' . money_from_minor((int) $row['loanOffsetMinor']) . ').',
+                        422
+                    );
+                }
+
                 $withheldMinor = $entitledMinor - $paidMinor;
 
                 $computed['members'][$i]['entitledMinor'] = $entitledMinor;
@@ -1266,26 +1666,37 @@ if (!function_exists('cycle_settle')) {
             $poolAmount = money_from_minor($computed['poolMinor']);
             $penaltyPoolAmount = money_from_minor($computed['penaltyPoolMinor']);
 
-            /* D3: A RESIGNED MEMBER'S LOAN IS DEDUCTED FROM THEIR EXIT PAYOUT.
-               Their outstanding balance (penalty + unpaid interest + principal,
+            /* D3: EVERY MEMBER'S LOAN IS DEDUCTED FROM THEIR PAYOUT.
+               The outstanding balance (penalty + unpaid interest + principal,
                as of today) is offset against the GROSS payout, recorded as an
                APPROVED loan repayment and applied through the same ledger
                helper as repayments.approve. payoutAmount stays gross: the
                oracle counts the offset as money in (loan repayment) and the
                gross payout as money out, so cash moves by the net handed over.
-               Any shortfall stays on the loan. The loan rows are locked here,
-               inside the settle transaction. */
-            $grossByUid = [];
+               Non-resigned members' loans are cleared in full (shortfalls were
+               refused above); a resigned member's offset is capped at their
+               payout and any rest stays on the loan (C9). The loan rows were
+               read FOR UPDATE inside this transaction. */
+            $loanOffsets = [];
+            $netPaidSumMinor = 0;
             foreach ($computed['members'] as $row) {
-                if (!empty($row['isResigned'])) {
-                    $grossByUid[(string) $row['uid']] = (int) $row['paidMinor'];
-                }
+                $loanOffsets[(string) $row['uid']] = [
+                    'offsetMinor' => (int) $row['loanOffsetMinor'],
+                    'loans' => $row['loanEntry']['loans'] ?? [],
+                    'pendingRepayment' => (bool) $row['loanRepaymentPending'],
+                ];
+                $netPaidSumMinor += (int) $row['paidMinor'] - (int) $row['loanOffsetMinor'];
             }
-            try {
-                $loanOffsets = cycle_resigned_loan_offsets($pdo, $groupId, $grossByUid, true);
-            } catch (RuntimeException $e) {
-                $fail($e->getMessage(), 501);
+
+            // C1(b): the group must hold the cash it is about to hand over.
+            if ($computed['heldNowMinor'] - $netPaidSumMinor < 0) {
+                $fail(
+                    'The group holds ' . money_from_minor($computed['heldNowMinor']) . ' but the share-out would pay out '
+                    . money_from_minor($netPaidSumMinor) . '; the cycle cannot be settled.',
+                    409
+                );
             }
+
             foreach ($computed['members'] as $row) {
                 if (!empty($loanOffsets[(string) $row['uid']]['pendingRepayment'])) {
                     $fail(
@@ -1302,7 +1713,10 @@ if (!function_exists('cycle_settle')) {
                 . 'approvedBy, approvedAt, paidAt, createdAt, paymentMethod, notes) '
                 . 'VALUES (:paymentId, :loanId, :groupId, :uid, :userName, :amount, :principalPortion, '
                 . ":interestPortion, :rolloverInterestPortion, :penaltyPortion, :scheduledAmount, :scheduledMonth, 'approved', "
-                . ':approvedBy, NOW(), NOW(), NOW(), NULL, :notes)'
+                // C2: paidAt inside the settled window (end-exclusive), so the
+                // interest cleared here can never be counted again by the
+                // next cycle's window.
+                . ':approvedBy, NOW(), LEAST(NOW(), CAST(:paidBefore AS DATETIME) - INTERVAL 1 SECOND), NOW(), NULL, :notes)'
             );
             $loanOffsetSumMinor = 0;
 
@@ -1381,8 +1795,11 @@ if (!function_exists('cycle_settle')) {
                         ':scheduledAmount' => (string) $loan['monthlyPayment'],
                         ':scheduledMonth' => $split['scheduledMonth'] ?? 0,
                         ':approvedBy' => $caller['uid'],
-                        ':notes' => 'Offset from exit payout at cycle settle (cycle_payouts #' . $payoutRowId
-                            . ', cycle from ' . $cycleStartDate . ')',
+                        ':paidBefore' => $cycleEndDate,
+                        ':notes' => (!empty($row['isResigned'])
+                                ? 'Offset from exit payout at cycle settle'
+                                : 'Cleared from share-out payout at cycle settle')
+                            . ' (cycle_payouts #' . $payoutRowId . ', cycle from ' . $cycleStartDate . ')',
                     ]);
                     repayment_apply_approved(
                         $pdo,

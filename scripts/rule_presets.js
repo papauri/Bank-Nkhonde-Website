@@ -59,7 +59,10 @@ export const PRESETS = deepFreeze({
       guarantorsMaxCount: 2,
       loanRulesRequireCollateral: true,
       minMembershipMonths: 6,
+      // D1 (owner 2026-12-07): own savings back + an equal share of interest and penalties.
       shareOutReturnsCapital: true,
+      shareOutInterestMethod: "split_equally",
+      shareOutPenalties: true,
       exitPayoutPolicy: "principal_only",
       overdueLoanPolicy: "rollover",
       loanMaxSavingsMultiple: "1.00",
@@ -98,6 +101,10 @@ export const PRESETS = deepFreeze({
       loanTermBandLowerMaxMonths: 3,
       loanTermBandUpperMaxMonths: 3,
       loanMaxSavingsMultiple: "3.00",
+      // D1 (owner 2026-12-07): own savings back + an equal share of interest and penalties.
+      shareOutReturnsCapital: true,
+      shareOutInterestMethod: "split_equally",
+      shareOutPenalties: true,
       exitPayoutPolicy: "principal_plus_share",
       overdueLoanPolicy: "keep_on_loan",
       minMembershipMonths: 3,
@@ -120,6 +127,10 @@ export const PRESETS = deepFreeze({
       loansEnabled: false,
       forcedLoansEnabled: false,
       loanPenaltyEnabled: false,
+      // D1 (owner 2026-12-07): own savings back + an equal share of interest and penalties.
+      shareOutReturnsCapital: true,
+      shareOutInterestMethod: "split_equally",
+      shareOutPenalties: true,
       exitPayoutPolicy: "principal_plus_share",
       minMembershipMonths: 0,
     },

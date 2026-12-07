@@ -111,10 +111,14 @@ if (!function_exists('rules_ensure_row')) {
      */
     function rules_ensure_row(PDO $pdo, string $groupId): void
     {
+        // D1 (owner 2026-12-07): a NEW group shares out the usual way - own
+        // savings back + an equal share of interest and penalties. Existing
+        // groups keep their stored settings (the no-op below never touches them).
         $stmt = $pdo->prepare(
             'INSERT INTO group_rules (groupId, cycleDurationStartDate, loanPenaltyType, contributionPenaltyType, '
-            . 'loanPenaltyEnabled, contributionPenaltyEnabled) '
-            . "VALUES (:groupId, NOW(), 'fixed', 'fixed', 0, 0) "
+            . 'loanPenaltyEnabled, contributionPenaltyEnabled, '
+            . 'shareOutReturnsCapital, shareOutInterestMethod, shareOutPenalties) '
+            . "VALUES (:groupId, NOW(), 'fixed', 'fixed', 0, 0, 1, 'split_equally', 1) "
             . 'ON DUPLICATE KEY UPDATE groupId = groupId'
         );
         $stmt->execute([':groupId' => $groupId]);
