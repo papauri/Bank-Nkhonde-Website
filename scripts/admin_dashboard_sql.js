@@ -338,16 +338,12 @@ function renderDashboardStats() {
   );
   setText("activeLoans", String(activeLoansCount));
   setText("pendingApprovals", String(pendingPayments + pendingLoans));
-  // Arrears = the GROUP-WIDE obligation arrears + penalties (from
-  // payments.groupArrears — counts unpaid obligations with no payment row too),
-  // falling back to the recorded-row summary only if that endpoint failed.
-  const arrearsValue =
-    groupData.groupArrears && groupData.groupArrears.totalArrears != null
-      ? groupData.groupArrears.totalArrears
-      : summary.totalArrears != null
-        ? summary.totalArrears
-        : "0.00";
-  setText("totalArrears", formatCurrency(arrearsValue));
+  // Overdue = the GROUP-WIDE overdue contributions, NO late fees (C1a: the same
+  // figure Payments and Sheet view show). Late fees are shown beside it, never
+  // added in. No fallback to payments.list's summary: that is a different
+  // figure (recorded rows + penalties), so a failed call reads "unavailable".
+  const ga0 = groupData.groupArrears;
+  setText("totalArrears", ga0 && ga0.arrears != null ? formatCurrency(ga0.arrears) : "Unavailable");
   // The info panels read groupData at OPEN time (see STAT_CARD_INFO), so there
   // is nothing to re-render here when the stats change.
 }
@@ -808,7 +804,8 @@ function loadPendingApprovals() {
       count: behind,
       tone: "late",
       title: `${plural(behind, "member", "members")} past due`,
-      sub: `${formatCurrency(ga.totalArrears != null ? ga.totalArrears : "0.00")} overdue in total`,
+      sub: `${formatCurrency(ga.arrears != null ? ga.arrears : "0.00")} overdue`
+        + (toMinor(ga.penaltyAccrued) > 0 ? ` · ${formatCurrency(ga.penaltyAccrued)} late fees` : ""),
       href: `manage_payments.html?${gq}tab=arrears`,
     });
   }
@@ -881,18 +878,19 @@ async function loadDuePayments() {
 
   const members = Array.isArray(breakdown && breakdown.members) ? breakdown.members : [];
 
-  // Only members who actually owe something (amount > 0).
+  // Only members who actually owe something (amount > 0). The card shows the
+  // OVERDUE money (C1a: no late fees); late fees sit beside it. Kept in the
+  // server's order (most overdue first) — no re-sort here.
   const due = members
     .filter((m) => toMinor(m.amount) > 0)
     .map((m) => ({
       memberId: String(m.uid),
       memberName: m.memberName || "Unknown Member",
       amountStr: String(m.amount),
+      overdueStr: m.overdue != null ? String(m.overdue) : String(m.amount),
+      lateFeesStr: m.lateFees != null ? String(m.lateFees) : "0.00",
       breakdown: Array.isArray(m.breakdown) ? m.breakdown : [],
     }));
-
-  // Sort: highest amount first so the biggest problems are at the top.
-  due.sort((a, b) => toMinor(b.amountStr) - toMinor(a.amountStr));
 
   if (!due.length) {
     const empty = buildEmptyState("", "Nobody owes anything right now");
@@ -948,20 +946,19 @@ function buildDuePaymentCard(payment, groupId) {
   // Row 2: amount — prominent, on its own line, full value visible
   const amount = document.createElement("div");
   amount.className = "due-payment-amount";
-  amount.textContent = formatCurrency(payment.amountStr != null ? payment.amountStr : "0.00");
+  amount.textContent = `${formatCurrency(payment.overdueStr != null ? payment.overdueStr : "0.00")} overdue`;
 
-  // Row 3: one compact summary line — "3 obligations · 2 penalties".
+  // Row 3: one compact summary line — "3 obligations · late fees MWK 25,000".
   const meta = document.createElement("div");
   meta.className = "due-payment-meta";
   if (Array.isArray(payment.breakdown) && payment.breakdown.length) {
-    const obligationCount = payment.breakdown.filter((b) => !String(b.label).includes("penalty")).length;
-    const penaltyCount = payment.breakdown.filter((b) => String(b.label).includes("penalty")).length;
+    const obligationCount = payment.breakdown.filter((b) => !b.penalty).length;
     const parts = [];
     if (obligationCount > 0) {
       parts.push(`${obligationCount} obligation${obligationCount === 1 ? "" : "s"}`);
     }
-    if (penaltyCount > 0) {
-      parts.push(`${penaltyCount} ${penaltyCount === 1 ? "penalty" : "penalties"}`);
+    if (toMinor(payment.lateFeesStr) > 0) {
+      parts.push(`late fees ${formatCurrency(payment.lateFeesStr)}`);
     }
     meta.textContent = parts.length ? parts.join(" · ") : "Due";
   } else {
@@ -1120,18 +1117,24 @@ function attachDuePaymentCardInfo(card, payment, groupId) {
         }
       }
 
-      // Total row
-      const totalRow = document.createElement("div");
-      totalRow.className = "bn-info-row";
-      totalRow.style.cssText = "margin-top:var(--bn-space-2);";
-      const totalLbl = document.createElement("span");
-      totalLbl.className = "bn-info-row-label";
-      totalLbl.textContent = "Total owed";
-      const totalVal = document.createElement("span");
-      totalVal.className = "bn-info-row-value";
-      totalVal.textContent = formatCurrency(payment.amountStr != null ? payment.amountStr : "0.00");
-      totalRow.append(totalLbl, totalVal);
-      host.appendChild(totalRow);
+      // Overdue, late fees and their total — three server figures, shown apart.
+      [
+        ["Overdue", payment.overdueStr],
+        ["Late fees", payment.lateFeesStr],
+        ["Total owed", payment.amountStr],
+      ].forEach(([lbl, val], i) => {
+        const totalRow = document.createElement("div");
+        totalRow.className = "bn-info-row";
+        if (i === 0) totalRow.style.cssText = "margin-top:var(--bn-space-2);";
+        const totalLbl = document.createElement("span");
+        totalLbl.className = "bn-info-row-label";
+        totalLbl.textContent = lbl;
+        const totalVal = document.createElement("span");
+        totalVal.className = "bn-info-row-value";
+        totalVal.textContent = formatCurrency(val != null ? val : "0.00");
+        totalRow.append(totalLbl, totalVal);
+        host.appendChild(totalRow);
+      });
 
       // Bottom action — view full payment history
       const viewBtn = document.createElement("button");
@@ -1250,10 +1253,14 @@ async function loadMemberBreakdown(figure, body) {
   }
 
   const members = Array.isArray(data && data.members) ? data.members : [];
+  // Arrears: the figure is OVERDUE money; late fees are a caption beside it (C1a).
+  const isArrears = figure === "arrears";
   const items = members.map((m) => ({
     id: m.uid,
     name: m.memberName,
-    amountStr: m.amount,
+    amountStr: isArrears && m.overdue != null ? m.overdue : m.amount,
+    amountCaption: isArrears && toMinor(m.lateFees) > 0
+      ? `+ ${formatCurrency(m.lateFees)} late fees` : "",
     breakdown: Array.isArray(m.breakdown)
       ? m.breakdown.map((b) => ({
         type: b.label,
@@ -1279,8 +1286,10 @@ async function loadMemberBreakdown(figure, body) {
     summary.style.cssText =
       "text-align:left; font-weight:600; margin:0 0 var(--bn-space-3);";
     const count = members.length;
-    summary.textContent =
-      `${formatCurrency(data.total)} across ${count} member${count === 1 ? "" : "s"}`;
+    const across = ` across ${count} member${count === 1 ? "" : "s"}`;
+    summary.textContent = isArrears && data.overdue != null
+      ? `${formatCurrency(data.overdue)} overdue · ${formatCurrency(data.lateFees)} late fees${across}`
+      : `${formatCurrency(data.total)}${across}`;
     body.insertBefore(summary, body.firstChild);
   }
 }
@@ -2674,7 +2683,7 @@ const STAT_CARD_INFO = {
   arrears: {
     title: "Contributions overdue",
     description:
-      "Overdue contributions plus any penalties on them, as of today. Amounts that are not yet due are not included; the full position, including what is not yet due, is under Group health. This also counts obligations nobody has recorded a payment against, not just late payment rows.",
+      "Contributions, seed money and service fees past their due date and not yet paid, as of today. Late fees are NOT in this figure; they are shown on their own line below. Amounts that are not yet due are not included. This also counts obligations nobody has recorded a payment against, not just late payment rows. Payments and Sheet view show the same overdue figure.",
     modal: "arrears",
     actionLabel: "See who owes what →",
     rows: () => {
@@ -2683,14 +2692,14 @@ const STAT_CARD_INFO = {
         return [["Breakdown", "Unavailable right now"]];
       }
       return [
-        ["Overdue contributions", formatCurrency(ga.arrears ?? "0.00")],
-        ["Penalties accrued", formatCurrency(ga.penaltyAccrued ?? "0.00")],
         {
-          label: "Total owed",
-          value: formatCurrency(ga.totalArrears ?? "0.00"),
+          label: "Overdue",
+          value: formatCurrency(ga.arrears ?? "0.00"),
           detail: () => memberBreakdownDetail("arrears"),
-          detailLabel: "Show what each member owes",
+          detailLabel: "Show what each member has overdue",
         },
+        ["Late fees", formatCurrency(ga.penaltyAccrued ?? "0.00")],
+        ["Overdue + late fees", formatCurrency(ga.totalArrears ?? "0.00")],
         // membersInArrears, NOT memberCount — the latter is every active member
         // the server considered, so labelling it "behind" told an admin the whole
         // group was in arrears. This matches the row count in the breakdown modal.
@@ -2735,9 +2744,13 @@ async function memberBreakdownDetail(figure) {
     // The payload key is `members` (alongside figure/total/memberCount) — NOT
     // `rows`. Verified against a live response.
     const rows = Array.isArray(data && data.members) ? data.members : [];
+    // Arrears: overdue first, late fees beside it (C1a) — both server strings.
     return rows.map((r) => [
       r.memberName || "Unknown member",
-      formatCurrency(r.amount != null ? r.amount : "0.00"),
+      figure === "arrears" && r.overdue != null
+        ? formatCurrency(r.overdue)
+          + (toMinor(r.lateFees) > 0 ? ` + ${formatCurrency(r.lateFees)} late fees` : "")
+        : formatCurrency(r.amount != null ? r.amount : "0.00"),
     ]);
   })();
   memberBreakdownDetailCache.set(key, promise);
@@ -3222,8 +3235,11 @@ function renderStatCardDetails() {
   }
 
   // ── Contributions Owed: who, and since when ───────────────────────────────
-  const behind = Array.isArray(lastCompliance && lastCompliance.behind)
-    ? lastCompliance.behind : [];
+  // Members with OVERDUE money only (isOverdue) — the same count as the card's
+  // figure, the attention row and Payments; owing-but-not-yet-due is not late.
+  const behind = (Array.isArray(lastCompliance && lastCompliance.behind)
+    ? lastCompliance.behind : []).filter((b) => b.isOverdue);
+  const lateFeesStr = groupData.groupArrears ? groupData.groupArrears.penaltyAccrued : null;
   if (behind.length) {
     const oldest = behind
       .map((b) => b.oldestDueDate)
@@ -3232,7 +3248,8 @@ function renderStatCardDetails() {
     const when = oldest ? formatServerDate(oldest) : "";
     setDetail("totalArrears",
       `${behind.length} ${behind.length === 1 ? "member" : "members"}`
-      + (when ? ` · oldest due ${when}` : ""));
+      + (when ? ` · oldest due ${when}` : "")
+      + (toMinor(lateFeesStr) > 0 ? ` · late fees ${formatCurrency(lateFeesStr)}` : ""));
   } else if (lastCompliance) {
     setDetail("totalArrears", "Everyone is up to date");
   }

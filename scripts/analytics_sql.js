@@ -86,12 +86,11 @@ let loansSummary = null;
 let cycleEquity = null;
 /** payments.compliance toDate block (cycle-to-date expected vs collected), or null. */
 let complianceToDate = null;
-/** Sum of live arrears across all members, current year — no client math beyond +=. */
-let liveArrearsTotal = 0;
-/** uid -> that member's own OVERDUE arrears, captured in the same pass as the total. */
-let liveArrearsByMember = new Map();
-/** Sum of what is owed but NOT YET DUE — the distinct figure from arrears above. */
-let liveUpcomingTotal = 0;
+/** payments.compliance behind[] (server order, most owed first), or []. C1a: the
+ *  follow-up list and its totals come from here — the same server pass that
+ *  Payments and the Dashboard read — instead of a browser sum of per-member
+ *  obligations. */
+let complianceBehind = [];
 
 const groupSelector = () => document.getElementById("groupSelector");
 const totalIncomeEl = () => document.getElementById("totalIncome");
@@ -210,7 +209,7 @@ async function loadAnalytics() {
   showSpinner(true);
   try {
     await loadMembers();
-    await Promise.all([loadPayments(), loadLoans(), loadCycleEquity(), loadLiveArrears(), loadCompliance()]);
+    await Promise.all([loadPayments(), loadLoans(), loadCycleEquity(), loadCompliance()]);
 
     renderMonthlyTrendChart();
     renderMemberParticipation();
@@ -271,8 +270,10 @@ async function loadCompliance() {
   try {
     const data = await apiGet("payments.compliance", {groupId: currentGroupId});
     complianceToDate = data && data.toDate ? data.toDate : null;
+    complianceBehind = Array.isArray(data && data.behind) ? data.behind : [];
   } catch (error) {
     complianceToDate = null;
+    complianceBehind = [];
     console.error("Failed to load collection figures", error);
   }
 }
@@ -284,90 +285,6 @@ async function loadCycleEquity() {
   } catch (error) {
     cycleEquity = null;
     handleApiError(error, "Failed to load cycle equity data");
-  }
-}
-
-/**
- * Live arrears snapshot, summed across members — same source as
- * contributions_overview_sql.js.
- *
- * OVERDUE vs UPCOMING, and why the old sum was wrong by a wide margin:
- * payments.obligations returns all 12 months of the year for each member (so
- * the member can see their whole schedule), each carrying `arrears` = the
- * full unpaid amount regardless of whether that month has even started yet.
- * `counts` says whether the cycle has reached that month at all; `overdue`
- * says whether its due date has also passed. Summing `arrears` without
- * checking `counts` treated every future month's full contribution as
- * current arrears — verified on live data: QA Member Four read 80,000.00
- * this way against a true overdue figure of 40,000.00, exactly double,
- * because four months that had not begun were counted in full.
- *
- * Seed money and the service fee are excluded from "upcoming" on purpose:
- * both are once-per-cycle entry obligations with no future due date — the
- * same rule group_live_contribution_penalty_minor() and
- * overdueObligationItems() already apply — so once configured they are
- * either paid or overdue immediately, never "not yet due".
- */
-async function loadLiveArrears() {
-  liveArrearsTotal = 0;
-  liveUpcomingTotal = 0;
-  if (members.length === 0) return;
-
-  try {
-    const results = await Promise.all(
-      members.map((m) =>
-        apiGet("payments.obligations", {groupId: currentGroupId, uid: m.uid})
-          .catch((error) => {
-            console.error(`Failed to load obligations for ${m.uid}`, error);
-            return null;
-          }),
-      ),
-    );
-
-    /* KEEP THE PER-MEMBER TOTALS, not just the sum.
-       This loop already had every member's obligations in hand and discarded
-       the detail, so the follow-up list below had nothing real to rank by and
-       fell back on cycle.equity's shortfallVsTarget — a BORROWING-target
-       figure, not contribution arrears. Storing them here means the list and
-       the arrears total on this same page come from one pass and cannot
-       disagree. */
-    liveArrearsByMember = new Map();
-    results.forEach((obligations, i) => {
-      if (!obligations) return;
-      let overdueTotal = 0;
-      let upcomingTotal = 0;
-
-      // Seed money and the service fee are late only once their due date has
-      // passed (server flag `overdue`, payment_one_off_is_late); before that
-      // they are owed but upcoming, as the Arrears card counts them.
-      for (const one of [obligations.seedMoney, obligations.serviceFee]) {
-        if (!one) continue;
-        if (one.overdue === false) upcomingTotal += numberOf(one.arrears);
-        else overdueTotal += numberOf(one.arrears);
-      }
-
-      const months = obligations.monthlyContributions?.months;
-      if (Array.isArray(months)) {
-        months.forEach((m) => {
-          // A month that has not begun is not an obligation yet — its
-          // `arrears` is the full contribution amount by construction (0
-          // paid), which is not owed, let alone overdue.
-          if (!m.counts) return;
-          if (m.overdue) {
-            overdueTotal += numberOf(m.arrears);
-          } else {
-            upcomingTotal += numberOf(m.arrears);
-          }
-        });
-      }
-
-      liveArrearsTotal += overdueTotal;
-      liveUpcomingTotal += upcomingTotal;
-      const uid = members[i] && members[i].uid;
-      if (uid) liveArrearsByMember.set(String(uid), overdueTotal);
-    });
-  } catch (error) {
-    console.error("Failed to load live arrears total", error);
   }
 }
 
@@ -1040,7 +957,7 @@ function createParticipationRow(row) {
   // not yet collected. An accountant reads this as "interest receivable".
   const interestOwed = numberOf(row.interestOwed);
   const interestOwedCell = el("td", "cell-right" + (interestOwed > 0 ? " cell-danger" : ""));
-  interestOwedCell.dataset.label = "Interest owed";
+  interestOwedCell.dataset.label = "Interest still to be paid";
   interestOwedCell.textContent = formatCurrency(row.interestOwed);
   tr.appendChild(interestOwedCell);
 
@@ -1134,53 +1051,47 @@ function renderGroupHealth(summary) {
   if (penaltyEl) penaltyEl.className = penaltyRecovery >= 70 ? "health-card-value pos" : penaltyRecovery >= 40 ? "health-card-value warn" : "health-card-value neg";
 }
 
-// ── Members to Follow Up — ranked by urgency (highest arrears + interest owed) ──
+// ── Members to Follow Up — members with OVERDUE money (C1a) ──
 function renderFollowUpList() {
   const container = document.getElementById("followupList");
   const countEl = document.getElementById("followupCount");
   if (!container) return;
 
-  /* THE DISTINCTION, made visible. liveArrearsTotal and liveUpcomingTotal
-     (loadLiveArrears(), above) are already correctly SEPARATED — this just
-     shows both instead of only ever showing one and folding the other in
-     silently. Runs whenever obligations have loaded, independent of whether
-     cycle.equity (a different endpoint) has anything to flag below, so the
-     two figures are visible even when nobody currently needs following up. */
+  /* Overdue and not-yet-due, both straight from payments.compliance's toDate
+     block — the server figures Payments and the Dashboard show. Nothing is
+     added up in the browser. */
   const summaryEl = document.getElementById("followupSummary");
   if (summaryEl) {
-    const hasData = liveArrearsByMember.size > 0 || liveArrearsTotal > 0 || liveUpcomingTotal > 0;
+    const hasData = !!complianceToDate;
     summaryEl.hidden = !hasData;
     if (hasData) {
-      setText(document.getElementById("followupOverdueTotal"), formatCurrency(liveArrearsTotal));
-      setText(document.getElementById("followupUpcomingTotal"), formatCurrency(liveUpcomingTotal));
+      setText(document.getElementById("followupOverdueTotal"), formatCurrency(complianceToDate.overdue ?? "0.00"));
+      setText(document.getElementById("followupUpcomingTotal"), formatCurrency(complianceToDate.notYetDue ?? "0.00"));
     }
   }
 
-  if (!cycleEquity?.members?.length) {
+  if (!complianceToDate) {
     container.textContent = "";
     container.appendChild(emptyState("", "No member data available"));
     if (countEl) countEl.textContent = "0";
     return;
   }
 
-  // Pick members with anything outstanding: arrears from obligations + interest owed on loans
-  const flagged = [];
-  for (const row of cycleEquity.members) {
-    const arrears = liveArrearsForMember(row.uid);
-    const interestOwed = numberOf(row.interestOwed || "0");
-    const totalOwed = arrears + interestOwed;
-    if (totalOwed > 0) {
-      flagged.push({
-        name: row.fullName || "Unknown",
-        uid: row.uid,
-        arrears,
-        interestOwed,
-        totalOwed,
-      });
-    }
-  }
+  /* Who to follow up = members with money PAST its due date (compliance
+     behind[].isOverdue), in the server's order. Loan interest still to be paid
+     is NOT a reason to follow up: it is not date-bound (a member repaying
+     ahead of schedule still has it), and it was flagging members who owe
+     nothing yet. Late fees are on Payments. */
+  const flagged = complianceBehind
+    .filter((b) => b.isOverdue)
+    .map((b) => ({
+      name: b.name || "Unknown",
+      uid: b.uid,
+      overdueStr: String(b.overdue ?? "0.00"),
+      notYetDueStr: String(b.notYetDue ?? "0.00"),
+      missing: Array.isArray(b.overdueMissing) ? b.overdueMissing : [],
+    }));
 
-  flagged.sort((a, b) => b.totalOwed - a.totalOwed);
 
   container.textContent = "";
   if (countEl) countEl.textContent = String(flagged.length);
@@ -1210,20 +1121,14 @@ function renderFollowUpList() {
     const name = el("div", "followup-name");
     name.textContent = f.name;
     const detail = el("div", "followup-detail");
-    /* SPLIT the total only when there IS a split. With interest at zero this
-       printed "MWK 90,000.00 arrears" beside an amount of "MWK 90,000.00" —
-       the same figure twice on one row, which is noise, not a breakdown. When
-       there is only one component, name what it is instead of restating it. */
-    const parts = [];
-    if (f.arrears > 0) parts.push(`${formatCurrency(f.arrears)} arrears`);
-    if (f.interestOwed > 0) parts.push(`${formatCurrency(f.interestOwed)} interest owed`);
-    detail.textContent = parts.length > 1
-      ? parts.join(" · ")
-      : (f.interestOwed > 0 ? "Interest owed on loans" : "Unpaid contributions");
+    // What is overdue (server labels), plus anything owed but not due yet.
+    const parts = [f.missing.length ? `Overdue: ${f.missing.join(", ")}` : "Overdue contributions"];
+    if (f.notYetDueStr !== "0.00") parts.push(`${formatCurrency(f.notYetDueStr)} not yet due`);
+    detail.textContent = parts.join(" · ");
     info.append(name, detail);
 
     const amount = el("span", "followup-amount");
-    amount.textContent = formatCurrency(f.totalOwed);
+    amount.textContent = formatCurrency(f.overdueStr);
 
     const cue = el("span", "followup-cue");
     cue.setAttribute("aria-hidden", "true");
@@ -1232,7 +1137,7 @@ function renderFollowUpList() {
     item.append(avatar, info, amount, cue);
     item.setAttribute(
       "aria-label",
-      `${f.name}, owes ${formatCurrency(f.totalOwed)} — record a payment`,
+      `${f.name}, ${formatCurrency(f.overdueStr)} overdue — record a payment`,
     );
     item.addEventListener("click", () => {
       if (!currentGroupId) return;
@@ -1256,21 +1161,6 @@ function renderFollowUpList() {
   }
 }
 
-/** Sum live arrears for a single member from the pre-loaded liveArrears data. */
-function liveArrearsForMember(uid) {
-  /* THIS RETURNED THE WRONG NUMBER ENTIRELY.
-     It read cycle.equity's `shortfallVsTarget`, which is how far a member is
-     behind the per-cycle BORROWING target — nothing to do with unpaid
-     contributions. On a group where everyone had borrowed enough, every
-     member scored 0 and "Members to Follow Up" showed "all up to date" while
-     5 members genuinely owed MWK 129,900.
-     It also added `interestOwed`, which the CALLER adds again — so any member
-     it did flag was ranked on double-counted interest.
-     Now reads the per-member arrears captured in loadLiveArrears(), the same
-     obligations pass that produces this page's arrears total. */
-  return liveArrearsByMember.get(String(uid)) || 0;
-}
-
 // ── Card-info popovers ──────────────────────────────────────────────────────
 // Page-local adaptation of admin_dashboard_sql.js's setupStatCardPopovers
 // (not imported — that mechanism is hard-scoped to admin_dashboard's
@@ -1292,7 +1182,7 @@ const STATIC_TILE_INFO = [
   ["netProfit", "Cash position",
     "Money the group is holding right now: contributions, less loans disbursed, plus loan repayments and penalties collected. Most of it is members' capital and is owed back to them — it is NOT profit."],
   ["loanInterest", "Interest received",
-    "Interest paid into the group's interest pool from loan repayments this cycle. This — with any penalties collected — is what the group has actually earned."],
+    "Interest members have actually paid: the interest part of every approved loan repayment, all time. This — with any penalties collected — is what the group has actually earned."],
 ];
 
 /**
@@ -1355,7 +1245,7 @@ const MEMBER_COLUMN_HELP = {
   "Contributed": "What this member has paid into the group in the current cycle, from the cycle equity report.",
   "Borrowed": "Loan principal this member has taken in the current cycle.",
   "Interest paid": "Loan interest this member has already paid.",
-  "Interest owed": "Loan interest this member has agreed to pay but not yet paid.",
+  "Interest still to be paid": "Loan interest still to be paid on this member's loans (charged minus paid). Not overdue: it falls due with the loan's repayments.",
   "Status": "On target, or needs a forced loan when the member has borrowed less than the group's per-cycle borrowing target.",
 };
 

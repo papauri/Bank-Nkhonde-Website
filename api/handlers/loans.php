@@ -698,7 +698,11 @@ if (!function_exists('list_loans')) {
             );
             $totalPrincipalMinor += $principalMinor;
             $totalOutstandingMinor += money_to_minor(trim((string) $row['remainingBalance']));
-            $totalInterestMinor += money_to_minor(trim((string) $row['totalInterest']));
+            // C1c: interest CHARGED on loans actually issued — the same status
+            // set as issuedPrincipal below; a pending/rejected loan charges nothing.
+            if (in_array((string) $row['status'], ['approved', 'disbursed', 'completed', 'defaulted'], true)) {
+                $totalInterestMinor += money_to_minor(trim((string) $row['totalInterest']));
+            }
             if (in_array((string) $row['status'], ['approved', 'disbursed'], true)) {
                 $activePrincipalMinor += $principalMinor;
                 $activeBalanceMinor += money_to_minor(trim((string) $row['remainingBalance']));

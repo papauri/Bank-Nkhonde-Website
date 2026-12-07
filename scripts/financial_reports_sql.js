@@ -404,7 +404,7 @@ function renderAccountingSummary() {
     {label: "Total Contributed", key: "totalContributed"},
     {label: "Total Disbursed", key: "totalDisbursed"},
     {label: "Outstanding Loan Principal", key: "outstandingLoanPrincipal"},
-    {label: "Interest Earned", key: "interestEarned"},
+    {label: "Interest received", key: "interestEarned"},
     {label: "Loan Repayments Received", key: "loanRepaymentsReceived"},
     {label: "Penalties Charged", key: "penaltiesCharged", group: true},
     {label: "Penalties Collected", key: "penaltiesCollected", group: true},

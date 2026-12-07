@@ -38,8 +38,9 @@
  *                        per member with Promise.all (N+1 acceptable here,
  *                        never sequential awaits).
  *   loans.list           -> GET, {groupId} -> {loans:[...]}. Filtered here to
- *                        disbursed/completed loans with totalInterest > 0 for
- *                        the "Collected Interest" list.
+ *                        issued loans (approved/disbursed/completed/defaulted)
+ *                        with totalInterest > 0; payments.accountingSummary ->
+ *                        interestEarned for "Interest received (all time)".
  *
  * DEFERRED (toast + reported, never invented): CSV/PDF export of either list
  * (no export endpoint); a percentage-based penalty "rate" — the API only
@@ -389,20 +390,33 @@ function createPenaltyRow(row) {
   return tr;
 }
 
-/** Interest already booked into loans.list rows for disbursed/completed loans. */
+/**
+ * Interest on issued loans (loans.list) + the interest actually RECEIVED
+ * (payments.accountingSummary.interestEarned). C1c: the headline was the
+ * browser's sum of each loan's scheduled interest — interest CHARGED — for
+ * disbursed/completed loans only, labelled "collected". It dropped every loan
+ * still being repaid (status `approved`) and counted interest not yet paid.
+ */
 async function loadCollectedInterest() {
   const container = collectedInterestList();
   if (!container) return;
 
   try {
-    const data = await apiGet("loans.list", {groupId: currentGroupId});
+    const [data, accounting] = await Promise.all([
+      apiGet("loans.list", {groupId: currentGroupId}),
+      // A failed summary shows "—", never a browser sum.
+      apiGet("payments.accountingSummary", {groupId: currentGroupId}).catch(() => null),
+    ]);
     const loans = Array.isArray(data && data.loans) ? data.loans : [];
 
+    // Every ISSUED loan that carries interest — the same status set as
+    // loans.list's summary.totalInterest ("Interest charged on loans").
     const interestLoans = loans.filter(
-      (loan) => ["disbursed", "completed"].includes(loan.status) && numberOf(loan.totalInterest) > 0,
+      (loan) => ["approved", "disbursed", "completed", "defaulted"].includes(loan.status)
+        && numberOf(loan.totalInterest) > 0,
     );
 
-    renderCollectedInterest(interestLoans);
+    renderCollectedInterest(interestLoans, accounting);
   } catch (error) {
     container.textContent = "";
     container.appendChild(emptyState("", "Error loading interest data"));
@@ -410,41 +424,34 @@ async function loadCollectedInterest() {
   }
 }
 
-function renderCollectedInterest(loans) {
+function renderCollectedInterest(loans, accounting) {
   const container = collectedInterestList();
   if (!container) return;
   container.textContent = "";
 
-  if (loans.length === 0) {
-    container.appendChild(emptyState("", "No interest collected yet"));
-    return;
-  }
-
-  // Sum already-server-computed totalInterest figures — no new arithmetic.
-  // NOT substituted with loans.list's `summary.totalInterest`: that field sums
-  // totalInterest across ALL rows including 'approved' loans (which already have
-  // a nonzero totalInterest set at approval time, before disbursement), while
-  // this list is filtered to ['disbursed', 'completed'] only — 'approved' loans
-  // are deliberately excluded here. The scopes do not match.
-  const totalInterest = loans.reduce((sum, loan) => sum + numberOf(loan.totalInterest), 0);
-
+  // The server's own figure: the interest part of every approved repayment.
+  const received = accounting && accounting.interestEarned != null ? accounting.interestEarned : null;
   const summary = el("div", "interest-summary");
   const summaryCard = el("div", "summary-card");
   const label = el("div", "summary-label");
-  label.textContent = "Total Interest Collected";
+  label.textContent = "Interest received (all time)";
   const value = el("div", "summary-value");
-  value.textContent = formatCurrency(totalInterest);
+  value.textContent = received != null ? formatCurrency(received) : "—";
   summaryCard.append(label, value);
   summary.appendChild(summaryCard);
   container.appendChild(summary);
 
+  if (loans.length === 0) {
+    container.appendChild(emptyState("", "No loans with interest yet"));
+    return;
+  }
+
   const table = el("table", "table table-responsive");
   const thead = el("thead");
   const headRow = el("tr");
-  // createInterestRow() right-aligns Loan Amount and Interest (cell-right);
-  // these headers did not, so both money columns sat unlabelled at a glance.
-  const MONEY_HEADERS = new Set(["Loan Amount", "Interest"]);
-  ["Borrower", "Loan Amount", "Interest", "Disbursed", "Status"].forEach((label2) => {
+  // createInterestRow() right-aligns the two money columns (cell-right).
+  const MONEY_HEADERS = new Set(["Loan amount", "Interest charged"]);
+  ["Borrower", "Loan amount", "Interest charged", "Given out", "Status"].forEach((label2) => {
     const th = el("th");
     if (MONEY_HEADERS.has(label2)) th.className = "cell-right";
     th.textContent = label2;
@@ -459,9 +466,10 @@ function renderCollectedInterest(loans) {
 
   container.appendChild(table);
   attachColumnHelp(table, {
-    "Loan Amount": "The principal paid out on this loan.",
-    "Interest": "Interest set on this loan when it was priced, repaid or not.",
-    "Disbursed": "The date the money was paid out to the borrower.",
+    "Loan amount": "The principal paid out on this loan.",
+    "Interest charged": "Interest set on this loan when it was priced, paid yet or not. "
+      + "What members have actually paid is the \"Interest received\" figure above.",
+    "Given out": "The date the money was paid out (the approval date when no pay-out date is recorded).",
   });
 }
 
@@ -481,18 +489,18 @@ function createInterestRow(loan) {
   tr.appendChild(borrowerCell);
 
   const loanAmountCell = el("td", "cell-right");
-  loanAmountCell.dataset.label = "Loan Amount";
+  loanAmountCell.dataset.label = "Loan amount";
   loanAmountCell.textContent = formatCurrency(loan.principalAmount ?? loan.approvedAmount);
   tr.appendChild(loanAmountCell);
 
   const interestCell = el("td", "cell-right");
-  interestCell.dataset.label = "Interest";
+  interestCell.dataset.label = "Interest charged";
   interestCell.textContent = formatCurrency(loan.totalInterest);
   tr.appendChild(interestCell);
 
   const disbursedCell = el("td");
-  disbursedCell.dataset.label = "Disbursed";
-  disbursedCell.textContent = formatDate(loan.disbursedAt);
+  disbursedCell.dataset.label = "Given out";
+  disbursedCell.textContent = formatDate(loan.disbursedAt || loan.approvedAt);
   tr.appendChild(disbursedCell);
 
   const statusCell = el("td");

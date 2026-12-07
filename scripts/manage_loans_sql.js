@@ -55,7 +55,7 @@ import {
 } from "./api.js";
 import { formatCurrency } from "./utils_financial.js";
 import { attachCardInfo, infoContent, pageStatInfo } from "./card_info.js";
-import { renderQuickAmounts, renderUpcomingInstalments } from "./ui.js";
+import { renderQuickAmounts, renderUpcomingInstalments } from "./ui.js?v=20261209";
 import { getParam, setParam, bindCardLinks, setTabCount, markTabSelected, makeRowClickable } from "./bn_list_ui.js";
 import { enhanceTable } from "./bn_table_grid.js?v=20261209";
 
@@ -1094,7 +1094,7 @@ function renderAccountantSummary() {
          totalInterest, repaid or not. The dashboard's "Interest received" is
          the interest part of approved repayments only; the gap between the
          two is interest still to be repaid. */
-      acctTotalTile("Interest charged · all time", formatCurrency(loansSummaryData?.totalInterest ?? "0.00"), "pos", {
+      acctTotalTile("Interest charged on loans · all time", formatCurrency(loansSummaryData?.totalInterest ?? "0.00"), "pos", {
         onClick: jump("active"),
         info: "Interest set on every loan this group has issued, all time, whether or not it has been "
           + "repaid yet. Interest members have actually paid is shown on the dashboard as Interest received. "
@@ -1105,7 +1105,7 @@ function renderAccountantSummary() {
           return [
             ["Principal lent out (all time)", formatCurrency(s.issuedPrincipal ?? s.totalPrincipal ?? "0.00")],
             ["Still owed on active loans", formatCurrency(s.activeBalance ?? "0.00")],
-            ["Interest charged", formatCurrency(s.totalInterest ?? "0.00")],
+            ["Interest charged on loans", formatCurrency(s.totalInterest ?? "0.00")],
           ];
         },
       }),

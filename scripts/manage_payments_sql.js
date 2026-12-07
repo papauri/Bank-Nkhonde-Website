@@ -80,7 +80,7 @@ import { formatCurrency, formatCurrencyFromMinor } from "./utils_financial.js";
 import { isOutOfCycleMonth } from "./obligation_months.js";
 import { attachCardInfo, infoContent, pageStatInfo } from "./card_info.js";
 import { setTabCount, markTabSelected, setParam } from "./bn_list_ui.js";
-import { emptyState, skeletonRows, renderQuickAmounts } from "./ui.js";
+import { emptyState, skeletonRows, renderQuickAmounts } from "./ui.js?v=20261209";
 import { enhanceTable, revealRow } from "./bn_table_grid.js?v=20261209";
 
 // ── Global state ────────────────────────────────────────────────────────────
@@ -777,7 +777,7 @@ function renderCompliance() {
     );
   }
   const monthRow = complianceRow(
-    `${d.month} ${d.year} — this month`,
+    `${d.month} contributions paid`,
     formatCurrency(d.collectedThisMonth),
     formatCurrency(d.expectedThisMonth),
     monthPct,
@@ -786,14 +786,15 @@ function renderCompliance() {
   monthRow.classList.add("has-info");
   monthRow.querySelector(".compliance-title")?.setAttribute("data-info-label", "");
   attachCardInfo(monthRow, {
-    label: "About this month",
+    label: `About ${d.month} contributions paid`,
     content: infoContent({
-      title: "This month",
+      title: `${d.month} contributions paid`,
       description:
-        "What members have paid toward this calendar month, against what the group's rules ask for this month. "
-        + "From the group's collection report; it does not include earlier months or penalties.",
+        `Monthly contributions paid FOR ${d.month} ${d.year}, against what the group's rules ask for that month. `
+        + "It does not include seed money, service fees, late fees or money paid this month for earlier months; "
+        + "the \"Money received\" card above counts everything paid this month, whatever month it was for.",
       rows: [
-        ["Collected this month", formatCurrency(d.collectedThisMonth)],
+        [`${d.month} contributions paid`, formatCurrency(d.collectedThisMonth)],
         ["Expected this month", formatCurrency(d.expectedThisMonth)],
         ["Still expected", formatCurrency(d.shortfallThisMonth)],
       ],
@@ -1170,16 +1171,17 @@ function renderAccountantSummary() {
 
   const period = document.getElementById("acctPeriodFilter")?.value || "all";
 
-  // Period totals — scoped to the selected reporting period by the real date.
-  let collected = 0;
+  // Period counts — scoped to the selected reporting period by the real date.
+  // Money received is NOT added up here (C1b): it is the server's
+  // compliance.receivedInPeriod[period], by pay date on the server clock.
   let recorded = 0;
   let pending = 0;
   allPayments.forEach((p) => {
     if (!inAcctPeriod(p.paidAt || p.createdAt, period)) return;
     recorded += 1;
-    if (SETTLED_STATUSES.includes(p.approvalStatus)) collected += numberOf(p.amountPaid);
     if (p.approvalStatus === "pending") pending += 1;
   });
+  const receivedStr = complianceData?.receivedInPeriod?.[period] ?? null;
 
   /* WHO OWES WHAT — the SERVER's own list, not a re-summation here.
      This used to bucket the persisted `payments.arrears` column by member in
@@ -1243,7 +1245,7 @@ function renderAccountantSummary() {
         parts.push(`${formatCurrency(notYetDueStr)} not yet due`);
       }
       if (penaltyStr && numberOf(penaltyStr) > 0) {
-        parts.push(`${formatCurrency(penaltyStr)} penalties accrued`);
+        parts.push(`${formatCurrency(penaltyStr)} late fees`);
       }
       b.textContent = parts.join(" · ");
     } else {
@@ -1276,10 +1278,18 @@ function renderAccountantSummary() {
     const periodName = acctPeriodLabel(period);
 
     totals.append(
-      acctTotalTile(`Collected · ${periodName}`, formatCurrency(collected), "pos", {
+      acctTotalTile(
+        period === "month" && complianceData?.month
+          ? `Money received in ${complianceData.month} (any month owed)`
+          : `Money received · ${periodName} (any month owed)`,
+        receivedStr != null ? formatCurrency(receivedStr) : "—",
+        "pos", {
         onClick: jump("recent"),
-        info: `Money actually received ${periodName.toLowerCase()} — payments approved or completed. `
-          + "Pending payments are not counted until an admin approves them.",
+        info: `Money actually received ${periodName.toLowerCase()}, by the date it was paid — seed money, `
+          + "contributions and service fees approved or completed, whatever month they were owed for. "
+          + "Pending payments are not counted until an admin approves them. Late fees and loan repayments "
+          + "are not included. The bar below answers a different question: how much of this month's "
+          + "contribution has been paid.",
         // Split by what the money was FOR. Each figure is that payment row's own
         // server amount, bucketed — the tile total is not re-derived from these.
         rows: () => collectedByTypeRows(),
@@ -1300,7 +1310,7 @@ function renderAccountantSummary() {
       acctTotalTile("Still owed · today", formatCurrency(outstandingStr), numberOf(outstandingStr) > 0 ? "neg" : "", {
         onClick: jump("arrears"),
         info: "What members still owe for the cycle so far — overdue money plus money that is due "
-          + "but not late yet. Today's position, NOT the period selected above. Penalties are "
+          + "but not late yet. Today's position, NOT the period selected above. Late fees are "
           + "charged on top and are shown separately.",
         rows: () => {
           const rows = [
@@ -1309,10 +1319,10 @@ function renderAccountantSummary() {
             ["Still owed in total", formatCurrency(outstandingStr)],
           ];
           if (penaltyStr != null) {
-            rows.push(["Penalties accrued (on top)", formatCurrency(penaltyStr)]);
+            rows.push(["Late fees (on top)", formatCurrency(penaltyStr)]);
             if (groupArrearsData && groupArrearsData.totalArrears != null) {
               rows.push([
-                "Overdue + penalties",
+                "Overdue + late fees",
                 formatCurrency(groupArrearsData.totalArrears),
               ]);
             }
@@ -1376,7 +1386,7 @@ function renderAccountantSummary() {
         pen.style.cssText =
           "display:flex; justify-content:space-between; padding:0 var(--bn-space-5) var(--bn-space-3); font-size:var(--bn-text-sm); color:var(--bn-gray);";
         const pl = document.createElement("span");
-        pl.textContent = "Late penalties accrued, charged on top";
+        pl.textContent = "Late fees, charged on top";
         const pv = document.createElement("span");
         pv.style.cssText = "font-weight:700; font-variant-numeric:tabular-nums;";
         pv.textContent = formatCurrency(penaltyStr);

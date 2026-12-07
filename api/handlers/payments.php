@@ -1694,7 +1694,18 @@ if (!function_exists('group_member_breakdown')) {
                 return;
             }
             if (!isset($byMember[$uid])) {
-                $byMember[$uid] = ['uid' => $uid, 'memberName' => $name, 'minor' => 0, 'breakdown' => []];
+                $byMember[$uid] = [
+                    'uid' => $uid, 'memberName' => $name, 'minor' => 0,
+                    'overdueMinor' => 0, 'lateFeeMinor' => 0, 'breakdown' => [],
+                ];
+            }
+            // C1a: a line carrying the penalty read-out is a LATE FEE; every
+            // other arrears line is overdue money. Split here so "Overdue" and
+            // "Late fees" are two server figures, never one sum under one word.
+            if ($penalty !== null) {
+                $byMember[$uid]['lateFeeMinor'] += $minor;
+            } else {
+                $byMember[$uid]['overdueMinor'] += $minor;
             }
             $item = ['label' => $label, 'amount' => money_from_minor($minor)];
             /* WHEN it fell due, and how late that makes it.
@@ -1838,23 +1849,49 @@ if (!function_exists('group_member_breakdown')) {
         }
 
         // Biggest position first — the member an admin most needs to act on.
-        usort($byMember, static fn ($a, $b) => $b['minor'] <=> $a['minor']);
+        // Arrears: by OVERDUE money first (C1a), late fees only break a tie.
+        if ($figure === 'arrears') {
+            usort($byMember, static fn ($a, $b) => [$b['overdueMinor'], $b['lateFeeMinor']]
+                <=> [$a['overdueMinor'], $a['lateFeeMinor']]);
+        } else {
+            usort($byMember, static fn ($a, $b) => $b['minor'] <=> $a['minor']);
+        }
 
-        $members = array_map(static fn ($m) => [
-            'uid' => $m['uid'],
-            'memberName' => $m['memberName'],
-            'amount' => money_from_minor($m['minor']),
-            'breakdown' => $m['breakdown'],
-        ], array_values($byMember));
+        $overdueTotalMinor = 0;
+        $lateFeeTotalMinor = 0;
+        $members = [];
+        foreach (array_values($byMember) as $m) {
+            $row = [
+                'uid' => $m['uid'],
+                'memberName' => $m['memberName'],
+                // Overdue + late fees for arrears (unchanged meaning).
+                'amount' => money_from_minor($m['minor']),
+                'breakdown' => $m['breakdown'],
+            ];
+            if ($figure === 'arrears') {
+                $row['overdue'] = money_from_minor($m['overdueMinor']);
+                $row['lateFees'] = money_from_minor($m['lateFeeMinor']);
+                $overdueTotalMinor += $m['overdueMinor'];
+                $lateFeeTotalMinor += $m['lateFeeMinor'];
+            }
+            $members[] = $row;
+        }
 
-        json_response([
+        $payload = [
             'figure' => $figure,
             // The sum of exactly the rows above, computed in the same pass — the
             // modal renders this instead of re-adding the rows it was handed.
             'total' => money_from_minor($totalMinor),
             'memberCount' => count($members),
             'members' => $members,
-        ]);
+        ];
+        if ($figure === 'arrears') {
+            // overdue = payments.groupArrears `arrears`; lateFees = its
+            // `penaltyAccrued`; overdue + lateFees = total.
+            $payload['overdue'] = money_from_minor($overdueTotalMinor);
+            $payload['lateFees'] = money_from_minor($lateFeeTotalMinor);
+        }
+        json_response($payload);
     }
 }
 
@@ -2381,6 +2418,8 @@ if (!function_exists('group_compliance_summary')) {
         $expectedMonthMinor = $monthlyDueMinor === null ? 0 : $monthlyDueMinor * $memberCount;
         $shortfallMinor = max(0, $expectedMonthMinor - $monthCollectedMinor);
 
+        $received = payment_received_by_period_minor($pdo, $groupId);
+
         json_response([
             'month' => $month,
             'year' => $year,
@@ -2428,7 +2467,65 @@ if (!function_exists('group_compliance_summary')) {
             'membersOwing' => count($behind),
             'membersOnTrack' => $memberCount - count($behind),
             'behind' => $behind,
+
+            // ── Scope 3 (C1b): money RECEIVED, by the date it was paid ───────
+            // Different question from collectedThisMonth (which is "paid toward
+            // this month's contribution"). Keyed by the Payments period picker.
+            'receivedInPeriod' => array_map('money_from_minor', $received),
         ]);
+    }
+}
+
+if (!function_exists('payment_received_by_period_minor')) {
+    /**
+     * C1b: money received (approved/completed payments rows: seed money,
+     * contributions, service fee, whatever month they were owed for), bucketed
+     * by the date it was paid — COALESCE(paidAt, createdAt) — against TODAY on
+     * the server clock. Late fees (penalty_settlements) and loan repayments
+     * (loan_payments) are not payments rows and are not included.
+     *
+     * Keys match the Payments period picker: all, month, quarter, year, q1-q4
+     * (quarters of the current year).
+     *
+     * @return array<string,int> period key => minor units
+     */
+    function payment_received_by_period_minor(PDO $pdo, string $groupId): array
+    {
+        $out = ['all' => 0, 'month' => 0, 'quarter' => 0, 'year' => 0, 'q1' => 0, 'q2' => 0, 'q3' => 0, 'q4' => 0];
+
+        $stmt = $pdo->prepare(
+            'SELECT amountPaid, COALESCE(paidAt, createdAt) AS receivedAt FROM payments '
+            . "WHERE groupId = :groupId AND approvalStatus IN ('approved', 'completed')"
+        );
+        $stmt->execute([':groupId' => $groupId]);
+
+        $nowYear = (int) date('Y');
+        $nowMonth = (int) date('n');
+        $nowQuarter = intdiv($nowMonth - 1, 3) + 1;
+
+        foreach ($stmt->fetchAll() as $row) {
+            $minor = money_to_minor(trim((string) $row['amountPaid']));
+            $out['all'] += $minor;
+            $at = (string) ($row['receivedAt'] ?? '');
+            if (!preg_match('/^(\d{4})-(\d{2})/', $at, $mm)) {
+                continue;
+            }
+            if ((int) $mm[1] !== $nowYear) {
+                continue;
+            }
+            $m = (int) $mm[2];
+            $q = intdiv($m - 1, 3) + 1;
+            $out['year'] += $minor;
+            $out['q' . $q] += $minor;
+            if ($q === $nowQuarter) {
+                $out['quarter'] += $minor;
+            }
+            if ($m === $nowMonth) {
+                $out['month'] += $minor;
+            }
+        }
+
+        return $out;
     }
 }
 
