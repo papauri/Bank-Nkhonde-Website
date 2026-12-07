@@ -26,35 +26,24 @@
       gap: var(--bn-space-3);
     }
 
-    /* Member Card - Light & Clean */
+    /* Contact row: one compact line per member (avatar, name + role, actions). */
     .member-card {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: var(--bn-space-2) var(--bn-space-3);
       background: var(--bn-white);
       border: 1px solid var(--bn-gray-lighter);
-      border-radius: var(--bn-radius-lg);
-      padding: var(--bn-space-4);
-      transition: all var(--bn-transition-base);
-      box-shadow: var(--bn-shadow-xs);
+      border-radius: var(--bn-radius-md);
+      padding: var(--bn-space-2) var(--bn-space-3);
+      cursor: pointer;
     }
-
-    .member-card:hover {
-      box-shadow: var(--bn-shadow-md);
-      border-color: var(--bn-accent);
-      transform: translateY(-2px);
-    }
-
-    .member-card-header {
-      display: flex;
-      align-items: flex-start;
-      gap: var(--bn-space-3);
-      margin-bottom: var(--bn-space-3);
-    }
-
+    .member-card:hover { border-color: var(--bn-accent); }
     .member-avatar {
-      width: 56px;
-      height: 56px;
+      width: 36px;
+      height: 36px;
       border-radius: var(--bn-radius-full);
       flex-shrink: 0;
-      border: 2px solid var(--bn-gray-lighter);
       overflow: hidden;
       background: var(--bn-gray-100);
       display: flex;
@@ -62,238 +51,52 @@
       justify-content: center;
       color: var(--bn-gray-700);
       font-weight: 600;
-      font-size: var(--bn-text-base);
+      font-size: var(--bn-text-xs);
     }
-
-    .member-avatar img {
-      width: 100%;
-      height: 100%;
-      object-fit: cover;
-    }
-
-    .member-info {
-      flex: 1;
-      min-width: 0;
-    }
-
-    .member-name-row {
-      display: flex;
-      align-items: center;
-      gap: var(--bn-space-2);
-      margin-bottom: var(--bn-space-1);
-      flex-wrap: wrap;
-    }
-
+    .member-avatar img { width: 100%; height: 100%; object-fit: cover; }
+    .member-info { flex: 1 1 160px; min-width: 0; }
     .member-name {
-      font-size: var(--bn-text-base);
+      font-size: var(--bn-text-sm);
       font-weight: 600;
       color: var(--bn-gray-900);
-      flex: 1;
-      min-width: 0;
-      overflow-wrap: break-word;
-      word-break: break-word;
-    }
-
-    .member-badge {
-      font-size: 10px;
-      padding: 3px 8px;
-      border-radius: var(--bn-radius-full);
-      font-weight: 600;
+      overflow: hidden;
+      text-overflow: ellipsis;
       white-space: nowrap;
-      flex-shrink: 0;
     }
-
     .member-role {
       font-size: var(--bn-text-xs);
-      color: var(--bn-gray-400);
-      margin-bottom: var(--bn-space-2);
-    }
-
-    .member-career {
-      font-size: var(--bn-text-xs);
       color: var(--bn-gray-700);
-      font-weight: 500;
-      margin-bottom: 2px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
-
-    .member-workplace {
-      font-size: var(--bn-text-xs);
-      color: var(--bn-gray-400);
-    }
-
-    /* Contact Info */
-    .member-contacts {
-      display: flex;
-      flex-direction: column;
-      gap: var(--bn-space-2);
-      margin-top: var(--bn-space-3);
-      padding-top: var(--bn-space-3);
-      border-top: 1px solid var(--bn-gray-lighter);
-    }
-
-    .contact-item {
-      display: flex;
-      align-items: center;
-      gap: var(--bn-space-2);
-      font-size: var(--bn-text-xs);
-      color: var(--bn-gray-700);
-    }
-
-    .contact-item a {
-      color: var(--bn-gray-800);
-      text-decoration: none;
-      transition: color var(--bn-transition-fast);
-    }
-
-    .contact-item a:hover {
-      color: var(--bn-primary);
-      text-decoration: underline;
-    }
-
-    .contact-icon {
-      width: 24px;
-      height: 24px;
-      border-radius: var(--bn-radius-sm);
-      background: var(--bn-gray-100);
-      color: var(--bn-gray);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      flex-shrink: 0;
-      font-size: 12px;
-    }
-
-    /* Action Buttons - Small & Subtle */
-    .member-actions {
-      display: flex;
-      gap: var(--bn-space-2);
-      margin-top: var(--bn-space-3);
-      flex-wrap: wrap;
-    }
-
+    .member-actions { display: flex; gap: var(--bn-space-2); flex-wrap: wrap; }
     .member-action-btn {
-      padding: 6px 12px;
-      min-height: 44px;
+      padding: 0 var(--bn-space-3);
+      min-height: 32px;
       border-radius: var(--bn-radius-md);
       border: 1px solid var(--bn-gray-lighter);
-      background: var(--bn-gray-100);
+      background: var(--bn-white);
       color: var(--bn-gray-700);
-      font-size: 11px;
+      font-size: var(--bn-text-xs);
       font-weight: 500;
       cursor: pointer;
-      transition: all var(--bn-transition-fast);
       text-decoration: none;
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      gap: 4px;
     }
-
-    .member-action-btn:hover {
-      background: var(--bn-gray-lighter);
-      color: var(--bn-gray-900);
-      border-color: var(--bn-gray-light);
-    }
-
+    .member-action-btn:hover { background: var(--bn-gray-100); color: var(--bn-gray-900); }
     .member-action-btn:focus-visible,
-    .contact-item a:focus-visible,
     .modal-close:focus-visible,
     .member-card:focus-visible {
       outline: 2px solid var(--bn-accent);
       outline-offset: 2px;
     }
-
-    .member-action-btn.primary {
-      background: var(--bn-accent-subtle);
-      color: var(--bn-primary);
-      border-color: var(--bn-accent-light);
-    }
-
-    .member-action-btn.primary:hover {
-      background: rgba(14, 94, 111, 0.15);
-    }
-
-    /* Guarantor Info */
-    .guarantor-info {
-      margin-top: var(--bn-space-3);
-      padding: var(--bn-space-3);
-      background: var(--bn-gray-100);
-      border-radius: var(--bn-radius-md);
-      border-left: 2px solid var(--bn-accent-light);
-    }
-
-    .guarantor-label {
-      font-size: 10px;
-      color: var(--bn-gray-400);
-      font-weight: 600;
-      margin-bottom: 4px;
-    }
-
-    .guarantor-name {
-      font-size: var(--bn-text-xs);
-      font-weight: 500;
-      color: var(--bn-gray-800);
-    }
-
-    /* Mobile Responsive */
-    @media (max-width: 768px) {
-      .content-section-body {
-        padding: var(--bn-space-3);
-        gap: var(--bn-space-3);
-      }
-
-      .member-card {
-        padding: var(--bn-space-3);
-      }
-
-      .member-card-header {
-        gap: var(--bn-space-3);
-      }
-
-      .member-avatar {
-        width: 48px;
-        height: 48px;
-        font-size: var(--bn-text-sm);
-      }
-
-      .member-name {
-        font-size: var(--bn-text-sm);
-      }
-
-      .member-contacts {
-        gap: var(--bn-space-2);
-        margin-top: var(--bn-space-3);
-        padding-top: var(--bn-space-3);
-      }
-
-      .member-actions {
-        gap: var(--bn-space-1);
-      }
-    }
-
+    .member-action-btn.primary { background: var(--bn-accent-subtle); color: var(--bn-primary); border-color: var(--bn-accent-light); }
     @media (max-width: 480px) {
-      .member-card-header {
-        flex-direction: column;
-        align-items: center;
-        text-align: center;
-      }
-
-      .member-info {
-        width: 100%;
-      }
-
-      .member-name-row {
-        justify-content: center;
-      }
-    }
-
-    /* Grid Layout for Larger Screens */
-    @media (min-width: 769px) {
-      .content-section-body {
-        display: grid;
-        grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
-        gap: var(--bn-space-3);
-      }
+      .member-actions { flex: 1 1 100%; }
+      .member-action-btn { flex: 1 1 auto; }
     }
 
     /* Message Modal Styles */
@@ -397,16 +200,7 @@
       justify-content: flex-end;
     }
 
-    .page-intro {
-      margin-bottom: var(--bn-space-6);
-    }
-
-    .page-intro .page-subtitle {
-      color: var(--bn-gray);
-      font-weight: 500;
-      margin-top: 0;
-    }
-      .quick-action-icon svg,
+    .quick-action-icon svg,
     .empty-state-icon svg { display: block; margin: 0 auto; }
     .quick-action-icon { color: var(--bn-gray); filter: none; }
   </style>
@@ -415,11 +209,9 @@
   <!-- Page Content -->
   <main class="main-content" id="mainContent">
    <div class="dashboard-content">
-    <!-- Page intro: relocated group selector (was in the removed .page-header) -->
-    <div class="page-intro">
-      <p class="page-subtitle">Group member contacts</p>
-      <div class="page-group-selector">
-        <select id="groupSelector">
+    <div class="bn-actionbar">
+      <div class="bn-actionbar-left">
+        <select id="groupSelector" class="form-select" aria-label="Group">
           <option value="">Select a group...</option>
         </select>
       </div>
@@ -476,6 +268,6 @@
   </div>
 
   <script type="module" src="../scripts/page-bootstrap.js?v=20261204"></script>
-  <script type="module" src="../scripts/contacts_sql.js?v=20261204"></script>
+  <script type="module" src="../scripts/contacts_sql.js?v=20261209"></script>
 </body>
 </html>

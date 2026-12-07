@@ -23,7 +23,7 @@
     .quick-action-icon { color: var(--bn-gray); filter: none; }
   </style>
 </head>
-<body data-nav-variant="admin" data-nav-active-page="broadcast" data-nav-page-title="Broadcast Notifications">
+<body data-nav-variant="admin" data-nav-active-page="broadcast" data-nav-page-title="Broadcast">
   <!-- Sidebar, topbar, and mobile nav injected by nav_sql.js -->
   <main class="main-content" id="mainContent">
     <div class="dashboard-content">
@@ -35,65 +35,30 @@
         </div>
       </div>
 
-      <button class="page-back-btn" aria-label="Go back">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-          <path d="M19 12H5M12 19l-7-7 7-7"/>
-        </svg>
-      </button>
-
-      <div class="page-group-selector">
-        <select id="groupSelector">
-          <option value="">Select a group...</option>
-        </select>
+      <div class="bn-actionbar">
+        <div class="bn-actionbar-left">
+          <select id="groupSelector" class="form-select" aria-label="Group">
+            <option value="">Select a group...</option>
+          </select>
+        </div>
       </div>
 
-    <!-- Compose Message -->
+    <!-- Message everyone -->
     <section class="content-section">
       <div class="content-section-header">
-        <h2 class="content-section-title">Compose Message</h2>
+        <h2 class="content-section-title">Message everyone</h2>
       </div>
       <div class="content-section-body">
         <form id="broadcastForm">
           <div class="form-group">
             <label class="form-label">Message Type</label>
             <select id="messageType" class="form-select" required>
-              <option value="">Select type...</option>
-              <option value="announcement">Announcement</option>
+              <option value="announcement" selected>Announcement</option>
               <option value="reminder">Payment Reminder</option>
               <option value="meeting">Meeting Notice</option>
               <option value="urgent">Urgent Notice</option>
               <option value="payment">Payment Notice</option>
             </select>
-          </div>
-
-          <!-- Payment Type Selection (shown when message type is "payment") -->
-          <div class="form-group hidden" id="paymentTypeGroup">
-            <label class="form-label">Payment Type</label>
-            <select id="paymentType" class="form-select">
-              <option value="">Select payment type...</option>
-              <option value="seed">Seed Money</option>
-              <option value="monthly">Monthly Contribution</option>
-            </select>
-          </div>
-
-          <!-- Template Selection -->
-          <div class="form-group hidden" id="templateGroup">
-            <label class="form-label">Message Template</label>
-            <select id="messageTemplate" class="form-select">
-              <option value="">Select a template...</option>
-              <option value="due_reminder">Payment Due Reminder</option>
-              <option value="overdue_warning">Overdue Payment Warning</option>
-              <option value="payment_confirmation">Payment Confirmation</option>
-              <option value="grace_period">Grace Period Notice</option>
-              <option value="custom">Custom Message</option>
-            </select>
-          </div>
-
-          <!-- Due Date Selection (for payment reminders) -->
-          <div class="form-group hidden" id="dueDateGroup">
-            <label class="form-label">Due Date</label>
-            <input type="date" id="dueDate" class="form-input">
-            <small class="form-hint">Select the payment due date to auto-populate the message</small>
           </div>
 
           <div class="form-group">
@@ -104,29 +69,13 @@
             <label class="form-label">Message</label>
             <textarea id="messageBody" class="form-textarea" rows="5" placeholder="Type your message here..." required></textarea>
           </div>
-          <div class="form-group">
-            <label class="form-label">Recipients</label>
-            <div class="recipients-row">
-              <label class="radio-option">
-                <input type="radio" name="recipients" value="all" checked>
-                <span>All Members</span>
-              </label>
-              <label class="radio-option">
-                <input type="radio" name="recipients" value="admins">
-                <span>Admins Only</span>
-              </label>
-              <label class="radio-option">
-                <input type="radio" name="recipients" value="members">
-                <span>Members Only</span>
-              </label>
-            </div>
-          </div>
+          <p class="form-hint">Goes to every member of the group.</p>
           <button type="submit" class="btn btn-accent btn-block btn-lg">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <line x1="22" y1="2" x2="11" y2="13"/>
               <polygon points="22 2 15 22 11 13 2 9 22 2"/>
             </svg>
-            Send Broadcast
+            Send
           </button>
         </form>
       </div>
@@ -135,7 +84,7 @@
     <!-- Recent Broadcasts -->
     <section class="content-section">
       <div class="content-section-header">
-        <h2 class="content-section-title">Recent Broadcasts</h2>
+        <h2 class="content-section-title">Recent messages</h2>
       </div>
       <div class="content-section-body" id="recentBroadcasts">
         <div class="empty-state">
@@ -150,6 +99,6 @@
 
 
   <script type="module" src="../scripts/page-bootstrap.js?v=20261204"></script>
-  <script type="module" src="../scripts/broadcast_notifications_sql.js?v=20261204"></script>
+  <script type="module" src="../scripts/broadcast_notifications_sql.js?v=20261209"></script>
 </body>
 </html>

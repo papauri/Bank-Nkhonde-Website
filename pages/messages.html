@@ -54,28 +54,16 @@
     .action-tabs-mb {
       margin-bottom: var(--bn-space-4);
     }
-
-    .page-intro {
-      margin-bottom: var(--bn-space-6);
-    }
-
-    .page-intro .page-subtitle {
-      color: var(--bn-gray);
-      font-weight: 500;
-      margin-top: 0;
-    }
   </style>
 </head>
 <body class="user-page" data-nav-variant="user-sidebar" data-nav-active-page="messages" data-nav-page-title="Messages">
   <!-- Page Content -->
   <main class="main-content" id="mainContent">
    <div class="dashboard-content">
-    <!-- Page intro: relocated group selector (was in the removed .page-header) -->
-    <div class="page-intro">
-      <p class="page-subtitle">Your notifications and broadcasts</p>
-      <div class="page-group-selector">
-        <select id="groupSelector">
-          <option value="">All Groups</option>
+    <div class="bn-actionbar" id="messagesActionbar">
+      <div class="bn-actionbar-left">
+        <select id="groupSelector" class="form-select" aria-label="Group">
+          <option value="">All groups</option>
         </select>
       </div>
     </div>
@@ -88,24 +76,16 @@
     </div>
     <section class="content-section">
       <div class="content-section-header content-section-header-flex">
-        <h2 class="content-section-title">Your Messages</h2>
+        <h2 class="content-section-title">Your messages</h2>
         <div class="message-header-actions">
-          <button class="btn btn-ghost btn-sm" id="showReadBtn" style="display: none;">Show Read</button>
-          <button class="btn btn-ghost btn-sm" id="markAllReadBtn" style="display: none;">Mark All as Read</button>
+          <button class="btn btn-ghost btn-sm" id="showReadBtn" style="display: none;">Show read</button>
+          <button class="btn btn-ghost btn-sm" id="markAllReadBtn" style="display: none;">Mark all as read</button>
         </div>
       </div>
 
-      <!-- Message Type Filters -->
-      <div class="action-tabs action-tabs-mb">
-        <button class="action-tab active" data-filter="all">All</button>
-        <button class="action-tab" data-filter="unread">Unread</button>
-        <button class="action-tab" data-filter="read">Read</button>
-        <button class="action-tab" data-filter="loan">Loans</button>
-        <button class="action-tab" data-filter="payment">Payments</button>
-        <button class="action-tab" data-filter="seed_money">Seed Money</button>
-        <button class="action-tab" data-filter="monthly">Monthly</button>
-        <button class="action-tab" data-filter="loan_booking">Loan Booking</button>
-        <button class="action-tab" data-filter="other">Other</button>
+      <div class="bn-tabs action-tabs-mb" id="messageTabs" role="tablist">
+        <button type="button" role="tab" aria-selected="true" class="bn-tab is-selected" data-filter="all"><span>All</span></button>
+        <button type="button" role="tab" aria-selected="false" class="bn-tab" data-filter="unread"><span>Unread</span></button>
       </div>
       <div class="content-section-body">
         <div class="messages-list" id="messagesList">
@@ -133,6 +113,6 @@
   </div>
 
   <script type="module" src="../scripts/page-bootstrap.js?v=20261204"></script>
-  <script type="module" src="../scripts/messages_sql.js?v=20261204"></script>
+  <script type="module" src="../scripts/messages_sql.js?v=20261209"></script>
 </body>
 </html>

@@ -43,9 +43,9 @@ import {
   downloadExport,
 } from "./api.js";
 import { getParam, setParam, bindCardLinks, setTabCount, markTabSelected } from "./bn_list_ui.js";
-import { pageStatInfo } from "./card_info.js";
 import { attachColumnHelp } from "./column_help.js";
 import { enhanceTable } from "./bn_table_grid.js?v=20261209";
+import { hideIfSingleGroup, formatDate, actionBarRight } from "./ui.js?v=20261209";
 // The exit panels show money, and a bare "100000.00" is not a figure anyone
 // should be asked to authorise a payout against.
 import { formatCurrency } from "./utils_financial.js";
@@ -120,15 +120,24 @@ function setupEventListeners() {
     });
   }
 
-  document.getElementById("exportCsvBtn")?.addEventListener("click", () => {
-    if (!selectedGroupId) {
-      showToast("Select a group first", "info");
-      return;
-    }
-    downloadExport("exports.members", {groupId: selectedGroupId});
-  });
+  // One primary action and a More menu (shared action bar).
+  const bar = document.getElementById("membersActionbar");
+  if (bar && !bar.querySelector(".bn-actionbar-right")) {
+    bar.appendChild(actionBarRight({
+      primary: { label: "Add new member", onClick: openAddMemberModal },
+      more: [{
+        label: "Export to Excel",
+        onClick: () => {
+          if (!selectedGroupId) {
+            showToast("Select a group first", "info");
+            return;
+          }
+          downloadExport("exports.members", {groupId: selectedGroupId});
+        },
+      }],
+    }));
+  }
 
-  document.getElementById("addMemberBtn")?.addEventListener("click", openAddMemberModal);
   document.getElementById("addMemberForm")?.addEventListener("submit", handleAddMember);
   document.getElementById("editMemberForm")?.addEventListener("submit", handleEditMember);
 
@@ -188,7 +197,7 @@ async function loadAdminGroups() {
     sessionStorage.setItem("selectedGroupId", selectedGroupId);
 
     const groupSelect = document.getElementById("groupSelect");
-    if (groupSelect) groupSelect.value = selectedGroupId;
+    if (groupSelect) { groupSelect.value = selectedGroupId; hideIfSingleGroup(groupSelect); }
 
     await loadMembers();
   } catch (error) {
@@ -223,7 +232,7 @@ async function loadMembers() {
   try {
     const data = await apiGet("members.list", {groupId: selectedGroupId});
     allMembers = Array.isArray(data && data.members) ? data.members : [];
-    updateStats(allMembers);
+    updateStats();
     filterMembers();
   } catch (error) {
     handleApiError(error, "Failed to load members");
@@ -277,27 +286,10 @@ function filterMembers() {
 }
 
 // ── Stats ───────────────────────────────────────────────────────────────────
-function updateStats(members) {
-  const total = members.length;
-  const active = members.filter((m) => m.status === "active").length;
-  const admins = members.filter((m) => m.role === "admin" || m.role === "senior_admin" || m.role === "treasurer").length;
-  const pending = members.filter((m) => m.status === "pending").length;
-
-  setText("totalMembers", total);
-  setText("activeMembers", active);
-  setText("adminCount", admins);
-  setText("pendingMembers", pending);
-  [
-    ["totalMembers", "Total members", "Everyone on this group's member list, whatever their status."],
-    ["activeMembers", "Active members", "Members whose status is active."],
-    ["adminCount", "Admins", "Members whose role is admin, senior admin or treasurer."],
-    ["pendingMembers", "Pending members", "Members whose status is pending, waiting to be activated."],
-  ].forEach(([id, title, description]) => {
-    const card = document.getElementById(id)?.closest(".page-stat, .bn-stat-link");
-    if (card) pageStatInfo(card, { title, description });
-  });
+function updateStats() {
   attachColumnHelp(".table-container .table", {
-    "Role": "The member's role in this group: member, admin, senior admin or treasurer.",
+    "Role": "The member's role in this group: member, admin, chair or treasurer.",
+    "Contact": "The email and phone number the member gave. Shown as email, then phone when there is one.",
     "Status": "Active, pending, or no longer in the group (terminated or deceased).",
   });
 }
@@ -342,11 +334,11 @@ function createMemberRow(member) {
     : "??";
 
   const roleClass = (member.role === "member") ? "member" : "admin";
-  const roleName = member.role === "senior_admin" ? "Senior Admin"
+  const roleName = member.role === "senior_admin" ? "Chair"
     : member.role === "treasurer" ? "Treasurer"
       : member.role === "admin" ? "Admin" : "Member";
 
-  const joinedDate = member.joinedAt ? new Date(member.joinedAt).toLocaleDateString() : "N/A";
+  const joinedDate = member.joinedAt ? (formatDate(member.joinedAt) || "N/A") : "N/A";
   const isCurrentUser = member.uid === currentUser?.uid;
 
   const row = el("tr");
@@ -384,17 +376,11 @@ function createMemberRow(member) {
   roleCell.appendChild(roleBadge);
   row.appendChild(roleCell);
 
-  // Phone
-  const phoneCell = el("td");
-  phoneCell.dataset.label = "Phone";
-  phoneCell.textContent = member.phone || "N/A";
-  row.appendChild(phoneCell);
-
-  // Email
-  const emailCell = el("td");
-  emailCell.dataset.label = "Email";
-  emailCell.textContent = member.email || "N/A";
-  row.appendChild(emailCell);
+  // Contact: email, then phone when there is one (one single-line cell)
+  const contactCell = el("td");
+  contactCell.dataset.label = "Contact";
+  contactCell.textContent = [member.email, member.phone].filter(Boolean).join(" · ") || "N/A";
+  row.appendChild(contactCell);
 
   // Joined
   const joinedCell = el("td");
@@ -455,12 +441,12 @@ function createMemberRow(member) {
     if (selectedGroupRole() === "senior_admin") {
       if (member.status === "deceased" && !member.exitSettledAt) {
         const settleBtn = el("button", "btn btn-accent btn-sm");
-        settleBtn.textContent = "Settle estate";
+        settleBtn.textContent = "Pay out for a deceased member";
         settleBtn.addEventListener("click", () => openSettleEstateModal(member));
         actions.appendChild(settleBtn);
       } else if (!exited) {
         const exitBtn = el("button", "btn btn-ghost btn-sm");
-        exitBtn.textContent = "Record exit";
+        exitBtn.textContent = "Member leaves";
         exitBtn.addEventListener("click", () => openMemberExitModal(member));
         actions.appendChild(exitBtn);
       }
@@ -475,7 +461,7 @@ function createMemberRow(member) {
 function emptyTableRow(text) {
   const row = el("tr");
   const cell = el("td");
-  cell.colSpan = 7;
+  cell.colSpan = 6;
   cell.dataset.label = "";
   cell.style.cssText = "text-align: center; padding: var(--bn-space-4); color: var(--bn-gray);";
   cell.textContent = text;
@@ -655,7 +641,7 @@ function buildEditFields(member, isSenior) {
   const roleSelect = document.createElement("select");
   roleSelect.className = "form-select";
   roleSelect.id = "editMemberRole";
-  [["member", "Member"], ["admin", "Admin"], ["treasurer", "Treasurer"], ["senior_admin", "Senior Admin"]]
+  [["member", "Member"], ["admin", "Admin"], ["treasurer", "Treasurer"], ["senior_admin", "Chair"]]
     .forEach(([val, text]) => {
       const opt = document.createElement("option");
       opt.value = val;
@@ -1157,7 +1143,7 @@ async function submitMemberExit() {
   } catch (e) {
     showToast(e instanceof ApiError ? e.message : "Could not record the exit.", "error");
   } finally {
-    if (btn) { btn.disabled = false; btn.textContent = "Record Exit"; }
+    if (btn) { btn.disabled = false; btn.textContent = "Member leaves"; }
   }
 }
 

@@ -57,6 +57,7 @@ import { formatCurrency } from "./utils_financial.js";
 import { attachCardInfo, infoContent } from "./card_info.js";
 import { attachColumnHelp } from "./column_help.js";
 import { enhanceTable } from "./bn_table_grid.js?v=20261209";
+import { hideIfSingleGroup } from "./ui.js?v=20261209";
 
 const ANALYTICS_ADMIN_ROLES = ["admin", "senior_admin", "treasurer"];
 const MONTH_NAMES = [
@@ -192,7 +193,7 @@ async function loadAdminGroups() {
     const match = adminGroups.find((g) => (g.groupId || g.id) === stored);
     const chosen = match || adminGroups[0];
     currentGroupId = chosen.groupId || chosen.id;
-    if (selector) selector.value = currentGroupId;
+    if (selector) { selector.value = currentGroupId; hideIfSingleGroup(selector); }
     sessionStorage.setItem("selectedGroupId", currentGroupId);
 
     await loadAnalytics();
@@ -584,26 +585,15 @@ function getAccountingFigureDescription(field) {
 }
 
 // ── Group accounting position (H5, admin-gated server-side) — pure display of
-// ten already-server-computed money STRINGS, no client arithmetic. ───────────
+// already-server-computed money STRINGS, no client arithmetic. ───────────
+// Five figures: the rest (seed/monthly/fee split, interest, penalties) are rows of the Reports money summary
+// and the Interest & Penalties page.
 const ACCOUNTING_FIGURES = [
-  // Contributions — blended total first, then broken down by source
   ["totalContributed", "Total contributed", "All settled contributions combined — seed money, monthly dues and service fees."],
-  ["seedMoneyContributed", "Seed money contributed", "One-off joining contributions paid by members when they enter the group."],
-  ["monthlyContributionContributed", "Monthly contributions", "Recurring monthly dues collected from members."],
-  ["serviceFeeContributed", "Service fees contributed", "Service fees collected from members."],
-  // Loans
-  ["totalDisbursed", "Total disbursed", "Total loan principal paid out to members."],
-  ["outstandingLoanPrincipal", "Outstanding loan principal", "Loan principal still owed and not yet repaid."],
-  // Interest & repayments
-  ["interestEarned", "Interest received", "Interest received from approved loan repayments."],
   ["loanRepaymentsReceived", "Loan repayments received", "Total loan repayments received — principal, interest and penalties combined."],
-  // Penalties
-  ["penaltiesCharged", "Penalties charged", "Total penalties levied on late contributions and loans."],
-  ["penaltiesCollected", "Penalties collected", "Penalty amounts members have actually paid."],
-  ["penaltiesWaived", "Penalties waived", "Penalty amounts an admin has cancelled."],
-  ["penaltiesOutstanding", "Penalties outstanding", "Live outstanding penalties across contributions and loans — accrued and not yet collected or waived."],
-  // Position
-  ["cashPosition", "Cash position", "Total contributed and repaid minus loans disbursed and money paid out to members (share-outs, estates) — the group's net cash on hand."],
+  ["totalDisbursed", "Loans given out", "Total loan principal paid out to members."],
+  ["outstandingLoanPrincipal", "Loans still to be paid back", "Loan principal still owed and not yet repaid."],
+  ["cashPosition", "Cash the group holds", "Total contributed and repaid minus loans disbursed and money paid out to members (share-outs, estates) — the group's net cash on hand."],
 ];
 
 /** Where each figure that is not a period drill-down lists its rows. */
@@ -964,7 +954,7 @@ function createParticipationRow(row) {
   const statusCell = el("td");
   statusCell.dataset.label = "Status";
   const badge = el("span", `status-badge ${row.needsForcedLoan ? "danger" : "success"}`);
-  badge.textContent = row.needsForcedLoan ? "Needs forced loan" : "On target";
+  badge.textContent = row.needsForcedLoan ? "Borrowing target: below" : "Borrowing target: met";
   statusCell.appendChild(badge);
   if (row.needsForcedLoan) {
     const shortfallNote = el("div", "cell-danger");
@@ -993,11 +983,6 @@ function emptyTableRow(text, colspan) {
 function renderGroupHealth(summary) {
   if (!summary) return;
 
-  const contributed = numberOf(summary.totalContributed);
-  const disbursed = numberOf(summary.totalDisbursed);
-  const interest = numberOf(summary.interestEarned);
-  const penaltiesCharged = numberOf(summary.penaltiesCharged);
-  const penaltiesCollected = numberOf(summary.penaltiesCollected);
   const memberCount = members.filter((m) => String(m.status) !== "inactive").length;
 
   /* Collection rate: the server's payments.compliance toDate.percentCollected —
@@ -1016,26 +1001,8 @@ function renderGroupHealth(summary) {
     .forEach((p) => payingUids.add(p.uid));
   const membersPaying = payingUids.size;
 
-  // AVG contribution per member
-  const avgContribution = memberCount > 0 ? contributed / memberCount : 0;
-
-  // Loan utilisation: what % of collected funds have been disbursed
-  const loanUtilisation = contributed > 0 ? Math.round((disbursed / contributed) * 100) : 0;
-
-  // Interest yield: interest earned as % of total loan principal
-  const interestYield = disbursed > 0 ? Math.round((interest / disbursed) * 100) : 0;
-
-  // Penalty recovery rate
-  const penaltyRecovery = penaltiesCharged > 0
-    ? Math.round((penaltiesCollected / penaltiesCharged) * 100)
-    : 0;
-
   setText(document.getElementById("healthCollectionRate"), collectionRate === null ? "—" : `${collectionRate}%`);
   setText(document.getElementById("healthMembersPaying"), `${membersPaying}/${memberCount}`);
-  setText(document.getElementById("healthAvgContribution"), formatCurrency(avgContribution));
-  setText(document.getElementById("healthLoanUtilisation"), `${loanUtilisation}%`);
-  setText(document.getElementById("healthInterestYield"), `${interestYield}%`);
-  setText(document.getElementById("healthPenaltyRate"), `${penaltyRecovery}%`);
 
   // Color-code: green for healthy, red for concerning
   const rateEl = document.getElementById("healthCollectionRate");
@@ -1043,12 +1010,6 @@ function renderGroupHealth(summary) {
     rateEl.className = collectionRate === null ? "health-card-value"
       : collectionRate >= 80 ? "health-card-value pos" : collectionRate >= 50 ? "health-card-value warn" : "health-card-value neg";
   }
-
-  const loanEl = document.getElementById("healthLoanUtilisation");
-  if (loanEl) loanEl.className = loanUtilisation <= 100 ? "health-card-value pos" : "health-card-value neg";
-
-  const penaltyEl = document.getElementById("healthPenaltyRate");
-  if (penaltyEl) penaltyEl.className = penaltyRecovery >= 70 ? "health-card-value pos" : penaltyRecovery >= 40 ? "health-card-value warn" : "health-card-value neg";
 }
 
 // ── Members to Follow Up — members with OVERDUE money (C1a) ──
@@ -1229,10 +1190,6 @@ function attachCardPopover(cardEl, infoText, ariaLabel, cardTitle, rowsProvider)
 const HEALTH_HELP = [
   ["healthCollectionRate", "Collection rate", "Money members have paid (approved only) as a share of what the group's rules asked of them so far this cycle: seed money, the service fee if required, and the monthly contribution for every cycle month that has begun, for every member. Worked out by the server, this year's cycle to date."],
   ["healthMembersPaying", "Members paying", "Members with at least one approved or completed payment, out of all members in the group."],
-  ["healthAvgContribution", "Average contribution", "Total contributed divided by the number of members. All time."],
-  ["healthLoanUtilisation", "Loan utilisation", "Loans paid out as a percentage of contributions collected. All time."],
-  ["healthInterestYield", "Interest yield", "Interest earned as a percentage of loan principal paid out. All time."],
-  ["healthPenaltyRate", "Penalty recovery", "Penalties collected as a percentage of penalties charged. All time."],
 ];
 function initHealthHelp() {
   HEALTH_HELP.forEach(([id, title, description]) => {
@@ -1246,7 +1203,7 @@ const MEMBER_COLUMN_HELP = {
   "Borrowed": "Loan principal this member has taken in the current cycle.",
   "Interest paid": "Loan interest this member has already paid.",
   "Interest still to be paid": "Loan interest still to be paid on this member's loans (charged minus paid). Not overdue: it falls due with the loan's repayments.",
-  "Status": "On target, or needs a forced loan when the member has borrowed less than the group's per-cycle borrowing target.",
+  "Status": "Borrowing target: met, or below when the member has borrowed less than the group's per-cycle borrowing target (a forced loan is due). Worked out by the server from this cycle's loans.",
 };
 
 function initStaticStatPopovers() {

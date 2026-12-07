@@ -49,6 +49,7 @@
  */
 
 import {apiGet, apiPost, requireSession, listMyGroups, ApiError, redirectToLogin} from "./api.js";
+import { hideIfSingleGroup } from "./ui.js?v=20261209";
 
 const BROADCAST_ADMIN_ROLES = ["admin", "senior_admin", "treasurer"];
 
@@ -117,7 +118,6 @@ function setupEventListeners() {
   const dueDateGroup = document.getElementById("dueDateGroup");
   if (messageType) {
     [paymentTypeGroup, templateGroup, dueDateGroup].forEach((group) => group?.classList.add("hidden"));
-    showToast("Message templates and recipient targeting are not available yet — every broadcast goes to the whole group.", "info");
   }
 }
 
@@ -152,7 +152,7 @@ async function loadAdminGroups() {
     const match = adminGroups.find((g) => (g.groupId || g.id) === stored);
     const chosen = match || adminGroups[0];
     currentGroupId = chosen.groupId || chosen.id;
-    if (selector) selector.value = currentGroupId;
+    if (selector) { selector.value = currentGroupId; hideIfSingleGroup(selector); }
     sessionStorage.setItem("selectedGroupId", currentGroupId);
 
     await loadRecentBroadcasts();
@@ -182,7 +182,7 @@ async function sendBroadcast() {
     const data = await apiPost("broadcasts.create", {groupId, title, message});
     const count = data && typeof data.recipientsCount === "number" ?
         ` to ${data.recipientsCount} member(s)` : "";
-    showToast(`Broadcast sent successfully${count}!`, "success");
+    showToast(`Message sent${count}.`, "success");
 
     const form = broadcastFormEl();
     if (form) {

@@ -492,7 +492,7 @@ function createInvitationRow(invitation) {
   row.appendChild(invitedCell);
 
   const respondedCell = el("td");
-  respondedCell.dataset.label = invitation.respondedAt ? "Responded" : "";
+  respondedCell.dataset.label = invitation.respondedAt ? "Answered" : "";
   respondedCell.textContent = invitation.respondedAt ? new Date(invitation.respondedAt).toLocaleString() : "";
   row.appendChild(respondedCell);
 

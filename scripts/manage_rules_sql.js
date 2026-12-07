@@ -145,7 +145,7 @@ async function loadGroup() {
     // name display is the shared topbar title (.topbar-title), set here via
     // nav_sql.js's updateActiveNav rather than a page-local id that never
     // existed in the markup.
-    updateActiveNav("rules", group.groupName || "Group Rules");
+    updateActiveNav("rules", "Rules");
     renderTextRules();
     renderPdf();
     renderGovernanceSettings();
@@ -466,9 +466,9 @@ async function saveGovernanceSettings() {
     const resp = await apiGet("groups.get", {groupId: selectedGroupId});
     group = (resp && (resp.group || resp)) || {};
 
-    showToast("Governance settings saved", "success");
+    showToast("Group settings saved", "success");
   } catch (error) {
-    handleApiError(error, "Failed to save governance settings");
+    handleApiError(error, "Failed to save group settings");
   } finally {
     showSpinner(false);
   }

@@ -54,6 +54,7 @@ import {
   redirectToLogin,
   logout,
 } from "./api.js";
+import { setTabCount, markTabSelected } from "./bn_list_ui.js";
 
 // ── Global state ────────────────────────────────────────────────────────────
 let currentUser = null;
@@ -97,10 +98,10 @@ if (!window.__bnSpa) {
 function setupEventListeners() {
   groupSelector()?.addEventListener("change", () => filterMessages());
 
-  document.querySelectorAll(".action-tab").forEach((tab) => {
+  const tabEls = Array.from(document.querySelectorAll("#messageTabs .bn-tab"));
+  tabEls.forEach((tab) => {
     tab.addEventListener("click", () => {
-      document.querySelectorAll(".action-tab").forEach((t) => t.classList.remove("active"));
-      tab.classList.add("active");
+      markTabSelected(tabEls, tab);
       currentFilter = tab.dataset.filter || "all";
       filterMessages();
       document.getElementById("messagesList")?.scrollIntoView({ behavior: "smooth", block: "start" });
@@ -171,7 +172,7 @@ async function loadUserGroups() {
       selector.textContent = "";
       const allOption = document.createElement("option");
       allOption.value = "";
-      allOption.textContent = "All Groups";
+      allOption.textContent = "All groups";
       selector.appendChild(allOption);
 
       const sessionGroupId = sessionStorage.getItem("selectedGroupId");
@@ -183,6 +184,9 @@ async function loadUserGroups() {
         if (sessionGroupId === groupId) option.selected = true;
         selector.appendChild(option);
       });
+      // One group: nothing to choose, so no picker.
+      const bar = document.querySelector("#messagesActionbar .bn-actionbar-left");
+      if (bar) bar.hidden = userGroups.length <= 1;
     }
   } catch (error) {
     handleApiError(error, "Failed to load your groups");
@@ -301,6 +305,11 @@ function filterMessages() {
   }
 
   const unreadCount = allMessages.filter((m) => !m.read).length;
+  const tabAll = document.querySelector('#messageTabs .bn-tab[data-filter="all"]');
+  const tabUnread = document.querySelector('#messageTabs .bn-tab[data-filter="unread"]');
+  const inGroup = selectedGroupId ? allMessages.filter((m) => m.groupId === selectedGroupId) : allMessages;
+  setTabCount(tabAll, inGroup.length);
+  setTabCount(tabUnread, inGroup.filter((m) => !m.read).length);
   const markAllBtn = markAllReadBtn();
   if (markAllBtn) markAllBtn.style.display = unreadCount > 0 && currentFilter !== "read" ? "block" : "none";
 
@@ -536,7 +545,7 @@ function buildModalActions(message, actions) {
   if (isLoanRelated) {
     const btn = document.createElement("button");
     btn.className = "btn btn-secondary";
-    btn.textContent = "Go to Manage Loans";
+    btn.textContent = "Go to Loans";
     btn.addEventListener("click", () => {
       window.location.href = "../pages/manage_loans.html";
     });
@@ -544,7 +553,7 @@ function buildModalActions(message, actions) {
   } else if (isPaymentRelated) {
     const btn = document.createElement("button");
     btn.className = "btn btn-secondary";
-    btn.textContent = "Go to Manage Payments";
+    btn.textContent = "Go to Payments";
     btn.addEventListener("click", () => {
       window.location.href = "../pages/manage_payments.html";
     });

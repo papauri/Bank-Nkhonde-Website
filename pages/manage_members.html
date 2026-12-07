@@ -141,10 +141,7 @@
       font-size: var(--bn-text-xs);
     }
 
-    .mm-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--bn-space-3); margin-bottom: var(--bn-space-5); }
-    .mm-head .group-select { flex: 0 1 260px; }
-    .mm-head .mm-actions { display: flex; flex-wrap: wrap; gap: var(--bn-space-2); margin-left: auto; }
-    @media (max-width: 640px) { .mm-head .group-select { flex-basis: 100%; } .mm-head .mm-actions { margin-left: 0; width: 100%; } .mm-head .mm-actions .btn { flex: 1 1 auto; } }
+    .member-role { white-space: nowrap; }
 
     /* Filter tabs use the shared .filter-tabs / .filter-tab look (pages.css). */
 
@@ -510,33 +507,12 @@
         </div>
       </div>
 
-      <div class="mm-head">
-        <select id="groupSelect" class="form-select group-select" aria-label="Group">
-          <option value="">Select a group...</option>
-        </select>
-        <div class="mm-actions">
-          <button class="btn btn-primary btn-sm add-member-btn" id="addMemberBtn" type="button">Add new member</button>
-          <button type="button" class="btn btn-secondary btn-sm" id="exportCsvBtn">Export to Excel</button>
+      <div class="bn-actionbar" id="membersActionbar">
+        <div class="bn-actionbar-left">
+          <select id="groupSelect" class="form-select group-select" aria-label="Group">
+            <option value="">Select a group...</option>
+          </select>
         </div>
-      </div>
-
-      <div class="bn-stat-grid">
-        <a class="bn-stat-link" href="?tab=all#membersTable" data-member-tab="all">
-          <span class="bn-stat-label" data-info-label>Total</span>
-          <span class="bn-stat-value" id="totalMembers">0</span>
-        </a>
-        <a class="bn-stat-link" href="?tab=active#membersTable" data-member-tab="active">
-          <span class="bn-stat-label" data-info-label>Active</span>
-          <span class="bn-stat-value is-success" id="activeMembers">0</span>
-        </a>
-        <a class="bn-stat-link" href="?tab=admin#membersTable" data-member-tab="admin">
-          <span class="bn-stat-label" data-info-label>Admins</span>
-          <span class="bn-stat-value" id="adminCount">0</span>
-        </a>
-        <a class="bn-stat-link" href="?tab=pending#membersTable" data-member-tab="pending">
-          <span class="bn-stat-label" data-info-label>Pending</span>
-          <span class="bn-stat-value is-warning" id="pendingMembers">0</span>
-        </a>
       </div>
 
     <!-- Search and Filter -->
@@ -559,8 +535,7 @@
           <tr>
             <th>Member</th>
             <th>Role</th>
-            <th>Phone</th>
-            <th>Email</th>
+            <th>Contact</th>
             <th>Joined</th>
             <th>Status</th>
             <th>Actions</th>
@@ -568,7 +543,7 @@
         </thead>
         <tbody id="membersList">
           <tr>
-            <td colspan="7" style="text-align: center;">Select a group to view members</td>
+            <td colspan="6" style="text-align: center;">Select a group to view members</td>
           </tr>
         </tbody>
       </table>
@@ -733,7 +708,7 @@
                 <select class="form-select" id="memberRole">
                   <option value="member">Member</option>
                   <option value="admin">Admin</option>
-                  <option value="senior_admin">Senior admin</option>
+                  <option value="senior_admin">Chair</option>
                 </select>
               </div>
               <div class="form-group">
@@ -825,7 +800,7 @@
   <div class="modal-overlay" id="memberExitModal">
     <div class="modal-content" style="max-width: 560px;">
       <div class="modal-header">
-        <h2 class="modal-title">Record member exit</h2>
+        <h2 class="modal-title">Member leaves</h2>
         <button class="modal-close" id="closeMemberExitModal" aria-label="Close">&times;</button>
       </div>
       <div class="modal-body">
@@ -864,7 +839,7 @@
       </div>
       <div class="modal-footer">
         <button type="button" class="btn btn-ghost" id="cancelMemberExit">Cancel</button>
-        <button type="button" class="btn btn-danger" id="confirmMemberExit">Record exit</button>
+        <button type="button" class="btn btn-danger" id="confirmMemberExit">Member leaves</button>
       </div>
     </div>
   </div>
@@ -873,7 +848,7 @@
   <div class="modal-overlay" id="settleEstateModal">
     <div class="modal-content" style="max-width: 520px;">
       <div class="modal-header">
-        <h2 class="modal-title">Settle estate</h2>
+        <h2 class="modal-title">Pay out for a deceased member</h2>
         <button class="modal-close" id="closeSettleEstateModal" aria-label="Close">&times;</button>
       </div>
       <div class="modal-body">
@@ -899,6 +874,6 @@
   <script src="../scripts/dob-validation.js"></script>
   <script src="../scripts/modal-utils.js"></script>
   <script type="module" src="../scripts/page-bootstrap.js?v=20261204"></script>
-  <script type="module" src="../scripts/manage_members_new_sql.js?v=20261208"></script>
+  <script type="module" src="../scripts/manage_members_new_sql.js?v=20261209"></script>
 </body>
 </html>

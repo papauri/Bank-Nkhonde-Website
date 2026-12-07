@@ -361,34 +361,28 @@ export function mountAccountingDownload(container, options) {
     });
     preview.appendChild(el("p", "", parts.join(", ") + " will be included."));
 
-    const note = el("p", "acct-help-text", "");
+    // ONE "?" for the whole line: it explains every sheet counted above.
+    const note = el("div", "acct-help-text");
     note.hidden = true;
-    let openFor = null;
     const row = el("div", "acct-count-help");
-    for (const sheet of sheets) {
-      const name = String(sheet.name || "");
-      const item = el("span", "acct-count-item");
-      item.appendChild(el("span", "", name));
-      const button = el("button", "acct-help", "?");
-      button.type = "button";
-      button.setAttribute("aria-label", `What does the ${name} count show?`);
-      button.setAttribute("aria-expanded", "false");
-      button.addEventListener("click", () => {
-        const same = openFor === button && !note.hidden;
-        row.querySelectorAll(".acct-help").forEach((b) => b.setAttribute("aria-expanded", "false"));
-        if (same) {
-          note.hidden = true;
-          openFor = null;
-          return;
+    const button = el("button", "acct-help", "?");
+    button.type = "button";
+    button.setAttribute("aria-label", "What do these counts show?");
+    button.setAttribute("aria-expanded", "false");
+    button.addEventListener("click", () => {
+      const opening = note.hidden;
+      note.hidden = !opening;
+      button.setAttribute("aria-expanded", opening ? "true" : "false");
+      if (opening && !note.firstChild) {
+        for (const sheet of sheets) {
+          const name = String(sheet.name || "");
+          const line = el("p", "", SHEET_HELP[name] || `Rows on the ${name} sheet, for the filters above.`);
+          line.style.margin = "0 0 6px";
+          note.appendChild(line);
         }
-        note.textContent = SHEET_HELP[name] || `Rows on the ${name} sheet, for the filters above.`;
-        note.hidden = false;
-        button.setAttribute("aria-expanded", "true");
-        openFor = button;
-      });
-      item.appendChild(button);
-      row.appendChild(item);
-    }
+      }
+    });
+    row.appendChild(button);
     previewHelp.append(row, note);
   }
 

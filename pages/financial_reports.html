@@ -17,13 +17,8 @@
     /* Shared classes (design-system.css) carry the header, figure cards and sections. */
     .bn-section { overflow: hidden; margin-bottom: var(--bn-space-4); scroll-margin-top: 80px; }
     .bn-section:target { border-color: var(--bn-accent); }
-    .bn-stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    @media (min-width: 1500px) { .bn-stat-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
-    @media (max-width: 560px) { .bn-stat-grid { grid-template-columns: minmax(0, 1fr); } }
-    .bn-stat-value { white-space: nowrap; }
-    .page-group-select { min-width: 220px; }
     .stmt-member { min-width: 220px; }
-    @media (max-width: 480px) { .page-group-select, .stmt-member { width: 100%; min-width: 0; } }
+    @media (max-width: 480px) { .stmt-member { width: 100%; min-width: 0; } }
     .empty-state-icon svg { display: block; margin: 0 auto; }
   </style>
 </head>
@@ -39,46 +34,18 @@
         </div>
       </div>
 
-      <header class="bn-page-head">
-        <div class="bn-page-head-text">
-          <h1 class="bn-page-title">Financial reports</h1>
-          <p class="bn-page-context">Group summary, accounting and member statements.</p>
-        </div>
-        <div class="bn-page-actions">
-          <select id="groupSelector" class="form-select page-group-select" aria-label="Group">
+      <div class="bn-actionbar">
+        <div class="bn-actionbar-left">
+          <select id="groupSelector" class="form-select" aria-label="Group">
             <option value="">Select a group...</option>
           </select>
         </div>
-      </header>
-
-      <!-- Headline figures: each opens the rows behind it (group id is added by the script). -->
-      <div class="bn-stat-grid">
-        <a class="bn-stat-link" href="contributions_overview.html" data-group-link>
-          <span class="bn-stat-label" data-info-label>Total income</span>
-          <span class="bn-stat-value" id="totalIncome">MWK 0</span>
-          <span class="bn-stat-sub">Settled contributions</span>
-        </a>
-        <a class="bn-stat-link" href="manage_loans.html?tab=all" data-group-link>
-          <span class="bn-stat-label" data-info-label>Total disbursements</span>
-          <span class="bn-stat-value" id="totalDisbursements">MWK 0</span>
-          <span class="bn-stat-sub">Loans &amp; payouts</span>
-        </a>
-        <a class="bn-stat-link" href="#accountingSummary">
-          <span class="bn-stat-label" data-info-label>Net position</span>
-          <span class="bn-stat-value" id="netPosition">MWK 0</span>
-          <span class="bn-stat-sub">Cash position</span>
-        </a>
-        <a class="bn-stat-link" href="manage_loans.html?tab=active" data-group-link>
-          <span class="bn-stat-label" data-info-label>Outstanding loans</span>
-          <span class="bn-stat-value" id="outstandingLoans">MWK 0</span>
-          <span class="bn-stat-sub">Pending recovery</span>
-        </a>
       </div>
 
     <!-- Group Accounting (server-accurate, no client-side money math) -->
     <section class="bn-section" id="accountingSummary">
       <div class="bn-section-head">
-        <h2 class="bn-section-title" data-info-label>Group accounting</h2>
+        <h2 class="bn-section-title" data-info-label>Group money summary</h2>
       </div>
       <div class="bn-section-body is-flush">
         <div class="table-container">
@@ -130,7 +97,7 @@
     <!-- Accounting download (scripts/accounting_download.js) -->
     <section class="bn-section" id="accountingDownload">
       <div class="bn-section-head">
-        <h2 class="bn-section-title" data-info-label>Accounting download</h2>
+        <h2 class="bn-section-title" data-info-label>Download records</h2>
       </div>
       <div class="bn-section-body" id="accountingDownloadBody">
         <div class="empty-state">

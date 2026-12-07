@@ -16,8 +16,6 @@
   <style>
     /* Shared classes (design-system.css) carry the header, figure cards and sections. */
     .bn-section { overflow: hidden; margin-bottom: var(--bn-space-4); }
-    .page-group-select { min-width: 220px; }
-    @media (max-width: 480px) { .page-group-select { width: 100%; min-width: 0; } }
 
     /* Accounting position: one figure card per number; a heading spans the grid. */
     #accountingFiguresBlock {
@@ -219,23 +217,19 @@
       </div>
     </div>
 
-    <header class="bn-page-head">
-      <div class="bn-page-head-text">
-        <h1 class="bn-page-title">Analytics</h1>
-        <p class="bn-page-context">Group accounting, collection and lending figures.</p>
-      </div>
-      <div class="bn-page-actions">
-        <select id="groupSelector" class="form-select page-group-select" aria-label="Group">
+    <div class="bn-actionbar">
+      <div class="bn-actionbar-left">
+        <select id="groupSelector" class="form-select" aria-label="Group">
           <option value="">Select a group...</option>
         </select>
       </div>
-    </header>
+    </div>
 
     <!-- Group accounting position: one card per figure. Flow figures open the payments behind them
          in a period panel; the others link to the page that lists the rows. Built by analytics_sql.js. -->
     <section class="bn-section">
       <div class="bn-section-head">
-        <h2 class="bn-section-title" data-info-label>Accounting position</h2>
+        <h2 class="bn-section-title" data-info-label>Money summary</h2>
       </div>
       <div class="bn-section-body">
         <div id="accountingFiguresBlock"></div>
@@ -268,26 +262,6 @@
             <span class="bn-stat-label health-card-label" data-info-label>Members paying</span>
             <span class="health-card-value" id="healthMembersPaying">-</span>
             <span class="bn-stat-sub health-card-sub">At least one contribution</span>
-          </a>
-          <a class="bn-stat-link health-card" href="contributions_overview.html" data-group-link>
-            <span class="bn-stat-label health-card-label" data-info-label>Average contribution</span>
-            <span class="health-card-value" id="healthAvgContribution">-</span>
-            <span class="bn-stat-sub health-card-sub">Per member</span>
-          </a>
-          <a class="bn-stat-link health-card" href="manage_loans.html?tab=all" data-group-link>
-            <span class="bn-stat-label health-card-label" data-info-label>Loan utilisation</span>
-            <span class="health-card-value" id="healthLoanUtilisation">-</span>
-            <span class="bn-stat-sub health-card-sub">Disbursed vs collected</span>
-          </a>
-          <a class="bn-stat-link health-card" href="interest_penalties.html" data-group-link>
-            <span class="bn-stat-label health-card-label" data-info-label>Interest yield</span>
-            <span class="health-card-value" id="healthInterestYield">-</span>
-            <span class="bn-stat-sub health-card-sub">Interest vs loans disbursed</span>
-          </a>
-          <a class="bn-stat-link health-card" href="interest_penalties.html" data-group-link>
-            <span class="bn-stat-label health-card-label" data-info-label>Penalty recovery</span>
-            <span class="health-card-value" id="healthPenaltyRate">-</span>
-            <span class="bn-stat-sub health-card-sub">Collected vs charged</span>
           </a>
         </div>
       </div>

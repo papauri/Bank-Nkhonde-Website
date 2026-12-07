@@ -54,6 +54,7 @@ import {
   redirectToLogin,
   logout,
 } from "./api.js";
+import { hideIfSingleGroup, formatDate } from "./ui.js?v=20261209";
 
 // ── Global state ────────────────────────────────────────────────────────────
 let currentUser = null;
@@ -181,6 +182,7 @@ async function loadUserGroups() {
       if (chosen) {
         currentGroupId = chosen.groupId || chosen.id;
         selector.value = currentGroupId;
+        hideIfSingleGroup(selector);
         sessionStorage.setItem("selectedGroupId", currentGroupId);
         await loadMembers(currentGroupId);
       } else {
@@ -262,7 +264,7 @@ function emptyState(icon, text) {
   return wrap;
 }
 
-// ── Member card ──────────────────────────────────────────────────────────────
+// ── Member row ───────────────────────────────────────────────────────────────
 function createMemberCard(member) {
   const card = el("div", "member-card");
   card.setAttribute("tabindex", "0");
@@ -287,8 +289,7 @@ function createMemberCard(member) {
     ? member.fullName.split(" ").map((n) => n[0]).join("").toUpperCase().substring(0, 2)
     : "??";
 
-  // Header
-  const header = el("div", "member-card-header");
+  // One compact row: avatar, name with role and phone under it, then the actions.
   const avatar = el("div", "member-avatar");
   if (member.profileImageUrl) {
     const img = document.createElement("img");
@@ -302,59 +303,12 @@ function createMemberCard(member) {
   }
 
   const info = el("div", "member-info");
-  const nameRow = el("div", "member-name-row");
   const nameEl = el("div", "member-name");
   nameEl.textContent = member.fullName || "Unknown";
-  const badge = el("span", "member-badge");
-  badge.style.cssText = isAdminRole
-    ? "background: var(--bn-accent-tint); color: var(--bn-accent-hover);"
-    : "background: var(--bn-success-light); color: var(--bn-success-dark);";
-  badge.textContent = isAdminRole ? "Admin" : "Member";
-  nameRow.append(nameEl, badge);
-
   const roleEl = el("div", "member-role");
-  roleEl.textContent = isAdminRole ? "Administrator" : "Group Member";
-
-  info.append(nameRow, roleEl);
-  header.append(avatar, info);
-  card.appendChild(header);
-
-  // Contact details
-  if (member.phone || member.email || member.whatsappNumber) {
-    const contacts = el("div", "member-contacts");
-
-    if (member.phone) {
-      contacts.appendChild(contactRow("phone", () => {
-        const a = document.createElement("a");
-        a.href = `tel:${member.phone}`;
-        a.textContent = member.phone;
-        a.addEventListener("click", (e) => e.stopPropagation());
-        return a;
-      }));
-    }
-    if (member.email) {
-      contacts.appendChild(contactRow("mail", () => {
-        const a = document.createElement("a");
-        a.href = `mailto:${member.email}`;
-        a.textContent = member.email;
-        a.addEventListener("click", (e) => e.stopPropagation());
-        return a;
-      }));
-    }
-    if (member.whatsappNumber) {
-      contacts.appendChild(contactRow("chat", () => {
-        const digits = member.whatsappNumber.replace(/\D/g, "");
-        const a = document.createElement("a");
-        a.href = `https://wa.me/${digits}`;
-        a.target = "_blank";
-        a.rel = "noopener noreferrer";
-        a.textContent = member.whatsappNumber;
-        a.addEventListener("click", (e) => e.stopPropagation());
-        return a;
-      }));
-    }
-    card.appendChild(contacts);
-  }
+  roleEl.textContent = [roleLabel(member.role), member.phone].filter(Boolean).join(" · ");
+  info.append(nameEl, roleEl);
+  card.append(avatar, info);
 
   // Actions
   const actions = el("div", "member-actions");
@@ -415,36 +369,12 @@ function createMemberCard(member) {
   return card;
 }
 
-const CONTACT_ICON_PATHS = {
-  phone: "M22 16.92v3a2 2 0 0 1-2.18 2 19.8 19.8 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.12 4.18 2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z",
-  mail: "M4 4h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2zM22 6l-10 7L2 6",
-  chat: "M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z",
-};
-
-function contactIcon(name) {
-  const ns = "http://www.w3.org/2000/svg";
-  const svg = document.createElementNS(ns, "svg");
-  svg.setAttribute("viewBox", "0 0 24 24");
-  svg.setAttribute("width", "16");
-  svg.setAttribute("height", "16");
-  svg.setAttribute("fill", "none");
-  svg.setAttribute("stroke", "currentColor");
-  svg.setAttribute("stroke-width", "2");
-  svg.setAttribute("stroke-linecap", "round");
-  svg.setAttribute("stroke-linejoin", "round");
-  svg.setAttribute("aria-hidden", "true");
-  const path = document.createElementNS(ns, "path");
-  path.setAttribute("d", CONTACT_ICON_PATHS[name] || CONTACT_ICON_PATHS.chat);
-  svg.appendChild(path);
-  return svg;
-}
-
-function contactRow(icon, buildLink) {
-  const row = el("div", "contact-item");
-  const iconEl = el("div", "contact-icon");
-  iconEl.appendChild(contactIcon(icon));
-  row.append(iconEl, buildLink());
-  return row;
+/** Plain role word for a member row. */
+function roleLabel(role) {
+  if (role === "senior_admin") return "Chair";
+  if (role === "treasurer") return "Treasurer";
+  if (role === "admin") return "Admin";
+  return "Member";
 }
 
 // ── Member details (only the columns members.list actually returns) ────────
@@ -454,9 +384,9 @@ function showMemberDetails(member) {
     ["Email", member.email || "N/A"],
     ["Phone", member.phone || "N/A"],
     ["WhatsApp", member.whatsappNumber || "N/A"],
-    ["Role", member.role || "Member"],
+    ["Role", roleLabel(member.role)],
     ["Status", member.status || "Active"],
-    ["Joined", member.joinedAt ? new Date(member.joinedAt).toLocaleDateString() : "N/A"],
+    ["Joined", member.joinedAt ? (formatDate(member.joinedAt) || "N/A") : "N/A"],
   ];
   const summary = lines.map(([label, value]) => `${label}: ${value}`).join(" | ");
   showToast(

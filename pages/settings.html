@@ -425,37 +425,22 @@
 
     <!-- Personal Information Panel -->
     <div class="settings-panel active" id="personalPanel">
-      <!-- Display preferences. Stored locally per device — this is a viewing
-           preference, not account data, so it needs no server round-trip. -->
-      <section class="content-section">
-        <div class="content-section-body">
-          <h4 class="form-section-title">Display</h4>
-          <label class="pref-row" for="prefShowCardInfo">
-            <span class="pref-text">
-              <span class="pref-title">Show help buttons (?) on figures and columns</span>
-              <span class="pref-desc">The small ? next to a figure or column heading explains what it counts. Turn off for a cleaner screen.</span>
-            </span>
-            <input type="checkbox" id="prefShowCardInfo" class="pref-switch" checked>
-          </label>
-        </div>
-      </section>
-
       <section class="content-section">
         <div class="content-section-body">
           <form id="personalForm">
             <div class="form-section">
-              <h4 class="form-section-title">Basic Information</h4>
+              <h4 class="form-section-title">Basic information</h4>
               <div class="form-group">
-                <label class="form-label">Full Name *</label>
+                <label class="form-label">Full name *</label>
                 <input type="text" id="fullName" class="form-input" required placeholder="Your full name">
               </div>
               <div class="form-row">
                 <div class="form-group">
-                  <label class="form-label">Email Address</label>
+                  <label class="form-label">Email address</label>
                   <input type="email" id="email" class="form-input" disabled>
                 </div>
                 <div class="form-group">
-                  <label class="form-label">Phone Number *</label>
+                  <label class="form-label">Phone number *</label>
                   <input type="tel" id="phone" class="form-input" required placeholder="+265 991 234 567">
                 </div>
               </div>
@@ -489,20 +474,20 @@
             </div>
 
             <div class="form-section">
-              <h4 class="form-section-title">Emergency Contact</h4>
+              <h4 class="form-section-title">Emergency contact</h4>
               <div class="form-row">
                 <div class="form-group">
-                  <label class="form-label">Contact Name</label>
+                  <label class="form-label">Contact name</label>
                   <input type="text" id="emergencyContact" class="form-input" placeholder="Emergency contact name">
                 </div>
                 <div class="form-group">
-                  <label class="form-label">Contact Phone</label>
+                  <label class="form-label">Contact phone</label>
                   <input type="tel" id="emergencyContactPhone" class="form-input" placeholder="Emergency phone">
                 </div>
               </div>
             </div>
 
-            <button type="submit" class="btn btn-accent btn-block">Save Personal Info</button>
+            <button type="submit" class="btn btn-accent btn-block">Save personal details</button>
           </form>
         </div>
       </section>
@@ -514,14 +499,14 @@
         <div class="content-section-body">
           <form id="professionalForm">
             <div class="form-section">
-              <h4 class="form-section-title">Work Information</h4>
+              <h4 class="form-section-title">Work information</h4>
               <div class="form-row">
                 <div class="form-group">
                   <label class="form-label">Career/Profession</label>
                   <input type="text" id="career" class="form-input" placeholder="e.g., Teacher, Engineer">
                 </div>
                 <div class="form-group">
-                  <label class="form-label">Job Title</label>
+                  <label class="form-label">Job title</label>
                   <input type="text" id="jobTitle" class="form-input" placeholder="e.g., Senior Teacher">
                 </div>
               </div>
@@ -531,21 +516,21 @@
                   <input type="text" id="workplace" class="form-input" placeholder="Company/Organization">
                 </div>
                 <div class="form-group">
-                  <label class="form-label">Work Address</label>
+                  <label class="form-label">Work address</label>
                   <input type="text" id="workAddress" class="form-input" placeholder="Work location">
                 </div>
               </div>
             </div>
 
             <div class="form-section">
-              <h4 class="form-section-title">Guarantor Information</h4>
+              <h4 class="form-section-title">Guarantor information</h4>
               <div class="form-row">
                 <div class="form-group">
-                  <label class="form-label">Guarantor Name</label>
+                  <label class="form-label">Guarantor name</label>
                   <input type="text" id="guarantorName" class="form-input" placeholder="Guarantor's full name">
                 </div>
                 <div class="form-group">
-                  <label class="form-label">Guarantor Phone</label>
+                  <label class="form-label">Guarantor phone</label>
                   <input type="tel" id="guarantorPhone" class="form-input" placeholder="Guarantor's phone">
                 </div>
               </div>
@@ -563,13 +548,13 @@
                   </select>
                 </div>
                 <div class="form-group">
-                  <label class="form-label">Guarantor Address</label>
+                  <label class="form-label">Guarantor address</label>
                   <input type="text" id="guarantorAddress" class="form-input" placeholder="Guarantor's address">
                 </div>
               </div>
             </div>
 
-            <button type="submit" class="btn btn-accent btn-block">Save Professional Info</button>
+            <button type="submit" class="btn btn-accent btn-block">Save work details</button>
           </form>
         </div>
       </section>
@@ -599,32 +584,32 @@
               </div>
             </div>
 
-            <button type="submit" class="btn btn-accent btn-block">Save Security Info</button>
+            <button type="submit" class="btn btn-accent btn-block">Save ID details</button>
           </form>
         </div>
       </section>
 
       <section class="content-section content-section-spaced">
         <div class="content-section-header">
-          <h2 class="content-section-title">Change Password</h2>
+          <h2 class="content-section-title">Change password</h2>
         </div>
         <div class="content-section-body">
           <form id="passwordForm">
             <div class="form-group">
-              <label class="form-label">Current Password *</label>
+              <label class="form-label">Current password *</label>
               <input type="password" id="currentPassword" class="form-input" required placeholder="Enter current password">
             </div>
             <div class="form-row">
               <div class="form-group">
-                <label class="form-label">New Password *</label>
+                <label class="form-label">New password *</label>
                 <input type="password" id="newPassword" class="form-input" required minlength="6" placeholder="At least 6 characters">
               </div>
               <div class="form-group">
-                <label class="form-label">Confirm Password *</label>
+                <label class="form-label">Confirm password *</label>
                 <input type="password" id="confirmPassword" class="form-input" required placeholder="Confirm new password">
               </div>
             </div>
-            <button type="submit" class="btn btn-primary btn-block">Change Password</button>
+            <button type="submit" class="btn btn-primary btn-block">Change password</button>
           </form>
         </div>
       </section>
@@ -635,52 +620,52 @@
       <!-- Bank Account Details Section -->
       <section class="content-section">
         <div class="content-section-header">
-          <h2 class="content-section-title">Bank Account Details</h2>
+          <h2 class="content-section-title">Bank account details</h2>
         </div>
         <div class="content-section-body">
           <form id="bankAccountForm">
             <div class="form-section">
-              <h4 class="form-section-title">Banking Information</h4>
+              <h4 class="form-section-title">Banking information</h4>
               <p class="help-text-base">
                 Provide your bank account details for payment processing. Admins can view this information for disbursements.
               </p>
               <div class="form-row">
                 <div class="form-group">
-                  <label class="form-label">Bank Name *</label>
+                  <label class="form-label">Bank name *</label>
                   <input type="text" id="bankName" class="form-input" placeholder="e.g., National Bank, Standard Bank">
                 </div>
                 <div class="form-group">
-                  <label class="form-label">Branch Name</label>
+                  <label class="form-label">Branch name</label>
                   <input type="text" id="branchName" class="form-input" placeholder="Branch location">
                 </div>
               </div>
               <div class="form-row">
                 <div class="form-group">
-                  <label class="form-label">Account Number *</label>
+                  <label class="form-label">Account number *</label>
                   <input type="text" id="accountNumber" class="form-input" placeholder="Your account number">
                 </div>
                 <div class="form-group">
-                  <label class="form-label">Account Holder Name *</label>
+                  <label class="form-label">Account holder name *</label>
                   <input type="text" id="accountHolderName" class="form-input" placeholder="Name on account">
                 </div>
               </div>
               <div class="form-row">
                 <div class="form-group">
-                  <label class="form-label">Account Type</label>
+                  <label class="form-label">Account type</label>
                   <select id="accountType" class="form-select">
                     <option value="">Select...</option>
-                    <option value="savings">Savings Account</option>
-                    <option value="current">Current Account</option>
-                    <option value="checking">Checking Account</option>
+                    <option value="savings">Savings account</option>
+                    <option value="current">Current account</option>
+                    <option value="checking">Checking account</option>
                   </select>
                 </div>
                 <div class="form-group">
-                  <label class="form-label">Swift Code / Routing Number</label>
+                  <label class="form-label">Swift code / routing number</label>
                   <input type="text" id="swiftCode" class="form-input" placeholder="Optional">
                 </div>
               </div>
             </div>
-            <button type="submit" class="btn btn-accent btn-block">Save Bank Account Details</button>
+            <button type="submit" class="btn btn-accent btn-block">Save bank details</button>
           </form>
         </div>
       </section>
@@ -691,7 +676,15 @@
         </div>
         <div class="content-section-body">
           <div class="form-section">
-            <h4 class="form-section-title">Display Settings</h4>
+            <h4 class="form-section-title">Display</h4>
+            <!-- Stored locally per device: a viewing preference, not account data. -->
+            <label class="pref-row" for="prefShowCardInfo">
+              <span class="pref-text">
+                <span class="pref-title">Show help buttons (?) on figures and columns</span>
+                <span class="pref-desc">The small ? next to a figure or column heading explains what it counts. Turn off for a cleaner screen.</span>
+              </span>
+              <input type="checkbox" id="prefShowCardInfo" class="pref-switch" checked>
+            </label>
             <div class="form-group">
               <label class="form-label">Currency</label>
               <select class="form-select section-select-full" id="currencySelector">
@@ -707,13 +700,13 @@
           </div>
 
           <div class="form-section">
-            <h4 class="form-section-title">Notification Settings</h4>
+            <h4 class="form-section-title">Notifications</h4>
             
             <!-- Push Notifications Toggle -->
             <div class="form-group">
               <label class="notification-toggle-row">
                 <div>
-                  <div class="form-label form-label-tight">Push Notifications</div>
+                  <div class="form-label form-label-tight">Push notifications</div>
                   <p class="help-text" style="margin-top: 0;">
                     Receive notifications even when the app is closed
                   </p>
@@ -729,7 +722,7 @@
             <div class="form-group">
               <label class="notification-toggle-row">
                 <div>
-                  <div class="form-label form-label-tight">Sound Notifications</div>
+                  <div class="form-label form-label-tight">Sound notifications</div>
                   <p class="help-text" style="margin-top: 0;">
                     Play a sound when you receive notifications
                   </p>
@@ -743,20 +736,20 @@
 
             <!-- Sound Type Selection -->
             <div class="form-group" id="soundTypeGroup">
-              <label class="form-label">Sound Type</label>
+              <label class="form-label">Sound type</label>
               <select class="form-select section-select-full" id="soundTypeSelector">
                 <option value="chime">Chime</option>
                 <option value="bell">Bell</option>
                 <option value="notification">Notification</option>
               </select>
               <button class="btn btn-ghost btn-sm btn-block" id="testSoundBtn" style="margin-top: var(--bn-space-2);">
-                Test Sound
+                Test sound
               </button>
             </div>
 
             <!-- Sound Volume -->
             <div class="form-group" id="soundVolumeGroup">
-              <label class="form-label">Sound Volume: <span id="volumeValue">70</span>%</label>
+              <label class="form-label">Sound volume: <span id="volumeValue">70</span>%</label>
               <input type="range" id="soundVolumeSlider" min="0" max="100" value="70" class="form-range section-select-full">
               <p class="help-text">
                 Adjust the volume of notification sounds
@@ -769,7 +762,7 @@
       
       <section class="content-section content-section-spaced">
         <div class="content-section-header">
-          <h2 class="content-section-title">Account Actions</h2>
+          <h2 class="content-section-title">Account actions</h2>
         </div>
         <div class="content-section-body">
           <div class="account-actions-list">
@@ -778,7 +771,7 @@
                 <path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/>
                 <polyline points="22,6 12,13 2,6"/>
               </svg>
-              Resend Email Verification
+              Resend email verification
             </button>
             <button class="btn btn-danger btn-block" id="logoutBtn">
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -794,14 +787,14 @@
 
       <section class="content-section content-section-spaced">
         <div class="content-section-header">
-          <h2 class="content-section-title section-title-danger">Danger Zone</h2>
+          <h2 class="content-section-title section-title-danger">Close my account</h2>
         </div>
         <div class="content-section-body">
           <p class="help-text-base">
-            Once you delete your account, there is no going back. Please be certain.
+            Once your account is closed, there is no going back. Please be certain.
           </p>
           <button class="btn btn-ghost btn-block btn-danger-outline" id="deleteAccountBtn" disabled>
-            Delete Account (Contact Admin)
+            Close my account (contact your chair)
           </button>
         </div>
       </section>

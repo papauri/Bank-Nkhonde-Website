@@ -50,8 +50,8 @@ import {apiGet, requireSession, listMyGroups, ApiError, redirectToLogin, downloa
 import { formatCurrency } from "./utils_financial.js";
 import { owedMonths } from "./obligation_months.js";
 import { mountAccountingDownload } from "./accounting_download.js";
-import { attachCardInfo, infoContent } from "./card_info.js";
 import { enhanceTable } from "./bn_table_grid.js?v=20261209";
+import { hideIfSingleGroup } from "./ui.js?v=20261209";
 
 const REPORT_ADMIN_ROLES = ["admin", "senior_admin", "treasurer"];
 const SETTLED_STATUSES = ["approved", "completed"];
@@ -80,10 +80,6 @@ let obligationsByUid = new Map();
 let accountingSummary = null;
 
 const groupSelector = () => document.getElementById("groupSelector");
-const totalIncomeEl = () => document.getElementById("totalIncome");
-const totalDisbursementsEl = () => document.getElementById("totalDisbursements");
-const netPositionEl = () => document.getElementById("netPosition");
-const outstandingLoansEl = () => document.getElementById("outstandingLoans");
 const detailedReportEl = () => document.getElementById("detailedReport");
 const accountingSummaryBodyEl = () => document.getElementById("accountingSummaryBody");
 const exportBtn = () => document.getElementById("exportBtn");
@@ -214,7 +210,7 @@ async function loadAdminGroups() {
     const chosen = match || adminGroups[0];
     currentGroupId = chosen.groupId || chosen.id;
     currentGroupName = chosen.groupName || chosen.name || "";
-    if (selector) selector.value = currentGroupId;
+    if (selector) { selector.value = currentGroupId; hideIfSingleGroup(selector); }
     sessionStorage.setItem("selectedGroupId", currentGroupId);
 
     await loadReportData();
@@ -247,7 +243,6 @@ async function loadReportData() {
     await loadLiveObligations();
     await loadAccountingSummary();
 
-    renderSummaryTiles();
     renderAccountingSummary();
     renderDetailedReport();
     populateStatementMemberSelect();
@@ -347,42 +342,6 @@ function liveArrearsFor(uid) {
   return total;
 }
 
-// ── Summary tiles (each figure a single server field — no client math) ────
-// Plain-language helper for each summary card: what it counts, from where, for which period.
-const SUMMARY_CARD_HELP = [
-  ["totalIncome", "Total income", "totalContributed", "Every settled (approved or completed) contribution the group has received: seed money, monthly contributions and service fees. Added up by the server for the whole group, all time."],
-  ["totalDisbursements", "Total disbursements", "totalDisbursed", "The principal of every loan the group has paid out to members, as added up by the server. All time."],
-  ["netPosition", "Net position", "cashPosition", "Cash the group should hold: money received (contributions, loan repayments, interest, penalties collected) less loans paid out and share-out payments made. Worked out by the server, all time."],
-  ["outstandingLoans", "Outstanding loans", "outstandingLoanPrincipal", "Loan principal members still owe, as worked out by the server. Interest and penalties are not included. Today's position."],
-];
-function attachSummaryHelp() {
-  SUMMARY_CARD_HELP.forEach(([id, title, key, description]) => {
-    const card = document.getElementById(id)?.closest(".bn-stat-link, .bn-stat, .info-card");
-    if (!card) return;
-    attachCardInfo(card, {
-      label: `About ${title}`,
-      content: infoContent({
-        title,
-        description,
-        rows: accountingSummary ? [[title, formatCurrency(accountingSummary[key])]] : undefined,
-      }),
-    });
-  });
-}
-
-function renderSummaryTiles() {
-  attachSummaryHelp();
-  if (!accountingSummary) {
-    // Server figure unavailable — leave tiles showing their last-known/default
-    // value rather than inventing a client-computed number.
-    return;
-  }
-  setText(totalIncomeEl(), formatCurrency(accountingSummary.totalContributed));
-  setText(totalDisbursementsEl(), formatCurrency(accountingSummary.totalDisbursed));
-  setText(netPositionEl(), formatCurrency(accountingSummary.cashPosition));
-  setText(outstandingLoansEl(), formatCurrency(accountingSummary.outstandingLoanPrincipal));
-}
-
 // ── Group Accounting: full authoritative breakdown, one row per server
 // field — no client-side aggregation, no innerHTML. ───────────────────────
 function renderAccountingSummary() {
@@ -401,16 +360,16 @@ function renderAccountingSummary() {
   }
 
   const rows = [
-    {label: "Total Contributed", key: "totalContributed"},
-    {label: "Total Disbursed", key: "totalDisbursed"},
-    {label: "Outstanding Loan Principal", key: "outstandingLoanPrincipal"},
+    {label: "Total contributed", key: "totalContributed"},
+    {label: "Loans given out", key: "totalDisbursed"},
+    {label: "Loans still to be paid back", key: "outstandingLoanPrincipal"},
     {label: "Interest received", key: "interestEarned"},
-    {label: "Loan Repayments Received", key: "loanRepaymentsReceived"},
-    {label: "Penalties Charged", key: "penaltiesCharged", group: true},
-    {label: "Penalties Collected", key: "penaltiesCollected", group: true},
-    {label: "Penalties Waived", key: "penaltiesWaived", group: true},
-    {label: "Penalties Outstanding", key: "penaltiesOutstanding", group: true},
-    {label: "Cash Position", key: "cashPosition", emphasis: true},
+    {label: "Loan repayments received", key: "loanRepaymentsReceived"},
+    {label: "Penalties charged", key: "penaltiesCharged", group: true},
+    {label: "Penalties collected", key: "penaltiesCollected", group: true},
+    {label: "Penalties waived", key: "penaltiesWaived", group: true},
+    {label: "Penalties outstanding", key: "penaltiesOutstanding", group: true},
+    {label: "Cash the group holds", key: "cashPosition", emphasis: true},
   ];
 
   rows.forEach((row) => {
@@ -620,7 +579,7 @@ function populateStatementMemberSelect() {
   select.textContent = "";
   const placeholder = document.createElement("option");
   placeholder.value = "";
-  placeholder.textContent = "Select a member…";
+  placeholder.textContent = "Member…";
   select.appendChild(placeholder);
 
   members.forEach((member) => {
@@ -634,10 +593,11 @@ function populateStatementMemberSelect() {
 }
 
 function clearStatementSections() {
-  [statementContributionsEl(), statementLoanAccountEl(), statementPenaltiesEl()].forEach((container) => {
+  // The prompt is shown once (in the first section); the other two stay blank until a member is chosen.
+  [statementContributionsEl(), statementLoanAccountEl(), statementPenaltiesEl()].forEach((container, i) => {
     if (!container) return;
     container.textContent = "";
-    container.appendChild(emptyState("", "Select a member to view their statement"));
+    if (i === 0) container.appendChild(emptyState("", "Select a member to view their statement"));
   });
 }
 
