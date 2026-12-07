@@ -229,6 +229,20 @@ Plan detail and progress live in `.claude/LAUNCH_PLAN.md` (created by the planne
       then a narrow final-review re-check, then commit run (b) + fixes. LATER: estate settle takes no groups lock; an
       estate with no exitDate does not block settle; approve_payment/approve_repayment don't refuse a settled deceased.
       U1a (dashboard/payments/loans/sheet) and U1b (other admin pages) RUNNING.
+    - SHARE-OUT SERVER COMPLETE: run (b) + all final-review fixes COMMITTED 38cc998 (271/0/0; final-review PASS).
+      G3 open. NOW: share-out SCREEN (builder-critical: pages/cycle_shareout.html + cycle_shareout_sql.js + NEW
+      tests/browser/shareout_pass.mjs); spec-check S1 for record-and-approve + reverse entry (writes "S1 corrections"
+      into SIMPLIFY_PLAN). U1b BUILT (uncommitted: analytics, financial_reports, manage_members, manage_rules,
+      broadcast, messages, contacts, settings, approve_registrations, accounting_download.js) — needs one clean
+      full_pass + review (its run clashed with U1a's on port 8040). LATER: payments.record does not refuse a deceased
+      member (a contribution recorded after the estate is kept unreported).
+    - 2026-12-08 (3rd usage-limit stop, resumed): share-out SCREEN BUILT (uncommitted: pages/cycle_shareout.html,
+      scripts/cycle_shareout_sql.js, tests/browser/shareout_pass.mjs NEW, full_pass.mjs imports it; full_pass 80/1, the
+      1 fail is U1a's Payments step) -> reviewer-critical RUNNING. Spec-check S1 DONE: 14 binding corrections + owner
+      answer (one-admin groups: own payment counts at once, flagged selfApproved) appended to SIMPLIFY_PLAN.md.
+      db-builder applying the reverse-entry DDL on the TEST DB (money_reversals table; loan_payments + penalty_settlements
+      status 'reversed'; penalty_settlements.loanPaymentId). U1a resumed. U1b BUILT, awaiting full_pass + review.
+      NEXT: C2 record-and-approve (builder-critical, S1 corrections) -> rc + fr; then C2b reverse entry.
     - C1a-c root causes found (SIMPLIFY_PLAN "C1 root causes"); fixes BUILT, reviewer-critical RUNNING (builder-critical; payments.php,
       loans.php, dashboard/analytics/payments/interest pages, ContributionsTest).
     - Table fix BUILT (uncommitted: styles/design-system.css "TABLE v3" block at the end, scripts/bn_table_grid.js):

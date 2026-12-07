@@ -1,7 +1,7 @@
 -- Bank Nkhonde schema, generated 2026-12-07 from the test DB by tools/dump_schema.php.
 -- Load into an EMPTY database.
 -- Owner-approved launch snapshot (2026-12-03), the exception to CLAUDE.md's no-.sql-files rule.
--- Structure only: 26 tables, 0 views, no rows.
+-- Structure only: 27 tables, 0 views, no rows.
 -- The legacy plaintext password column is omitted (owner Q2, 2026-12-03).
 
 SET NAMES utf8mb4;
@@ -275,7 +275,7 @@ CREATE TABLE `loan_payments` (
   `penaltyPortion` decimal(15,2) NOT NULL DEFAULT '0.00',
   `scheduledMonth` int NOT NULL,
   `scheduledAmount` decimal(15,2) NOT NULL DEFAULT '0.00',
-  `status` enum('pending','approved','rejected') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'pending',
+  `status` enum('pending','approved','rejected','reversed') CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'pending',
   `approvedBy` varchar(128) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `approvedAt` datetime DEFAULT NULL,
   `rejectedBy` varchar(128) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
@@ -487,6 +487,29 @@ CREATE TABLE `migrations` (
   UNIQUE KEY `filename` (`filename`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+CREATE TABLE `money_reversals` (
+  `reversalId` varchar(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `groupId` varchar(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `kind` enum('payment','repayment') CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `paymentId` varchar(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `loanPaymentId` varchar(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `entryLogId` varchar(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `uid` varchar(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `amount` decimal(15,2) NOT NULL,
+  `penaltyAmount` decimal(15,2) NOT NULL DEFAULT '0.00',
+  `reason` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `reversedBy` varchar(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `reversedAt` datetime NOT NULL,
+  `batchLogId` varchar(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `beforeJson` json DEFAULT NULL,
+  PRIMARY KEY (`reversalId`),
+  UNIQUE KEY `uq_money_reversals_entry` (`entryLogId`),
+  KEY `idx_money_reversals_group_reversedAt` (`groupId`,`reversedAt`),
+  KEY `idx_money_reversals_reversedBy` (`reversedBy`),
+  CONSTRAINT `fk_money_reversals_groupId` FOREIGN KEY (`groupId`) REFERENCES `groups` (`groupId`) ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT `fk_money_reversals_reversedBy` FOREIGN KEY (`reversedBy`) REFERENCES `users` (`uid`) ON DELETE RESTRICT ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 CREATE TABLE `monthly_reports` (
   `reportId` varchar(128) COLLATE utf8mb4_unicode_ci NOT NULL,
   `groupId` varchar(128) COLLATE utf8mb4_unicode_ci NOT NULL,
@@ -608,17 +631,19 @@ CREATE TABLE `penalty_settlements` (
   `amountAccrued` decimal(15,2) NOT NULL COMMENT 'daysCharged * dailyAmount.',
   `amountPaid` decimal(15,2) NOT NULL DEFAULT '0.00',
   `amountWaived` decimal(15,2) NOT NULL DEFAULT '0.00',
-  `status` enum('paid','waived','partial') COLLATE utf8mb4_unicode_ci NOT NULL,
+  `status` enum('paid','waived','partial','reversed') CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
   `waivedReason` text COLLATE utf8mb4_unicode_ci,
   `settledBy` varchar(128) COLLATE utf8mb4_unicode_ci NOT NULL,
   `settledAt` datetime NOT NULL,
   `createdAt` datetime NOT NULL,
+  `loanPaymentId` varchar(128) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   PRIMARY KEY (`settlementId`),
   KEY `idx_penalty_settlements_group_uid` (`groupId`,`uid`),
   KEY `idx_penalty_settlements_loanId` (`loanId`),
   KEY `idx_penalty_settlements_paymentId` (`paymentId`),
   KEY `fk_penalty_settlements_uid` (`uid`),
   KEY `fk_penalty_settlements_settledBy` (`settledBy`),
+  KEY `idx_penalty_settlements_loanPaymentId` (`loanPaymentId`),
   CONSTRAINT `fk_penalty_settlements_groupId` FOREIGN KEY (`groupId`) REFERENCES `groups` (`groupId`) ON DELETE RESTRICT ON UPDATE CASCADE,
   CONSTRAINT `fk_penalty_settlements_loanId` FOREIGN KEY (`loanId`) REFERENCES `loans` (`loanId`) ON DELETE RESTRICT ON UPDATE CASCADE,
   CONSTRAINT `fk_penalty_settlements_paymentId` FOREIGN KEY (`paymentId`) REFERENCES `payments` (`paymentId`) ON DELETE RESTRICT ON UPDATE CASCADE,

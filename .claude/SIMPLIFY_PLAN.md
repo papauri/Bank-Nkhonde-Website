@@ -230,3 +230,64 @@ OPEN QUESTIONS FOR THE OWNER (answered above):
   Dashboard long en-US date (admin_dashboard_sql.js ~2817/~3006); messages_sql.js ~539/547 "Go to Manage Loans/Payments".
 - Share-out (b): cycle.payout.adjust amount > 13 digits -> 500 not 422; cycle.payouts.list lacks payoutComputed/adjustmentReason;
   in 2-3 member groups the open-loan totals on cycle.pool reveal another member's loan; early settle leaves payments with no window.
+
+## S1 corrections (spec-check 2026-12-08, BINDING for C2 + C2b; pasted by the main session — spec-check is read-only)
+1. approve_payment's in-tx body cannot be lifted as is: penalty re-pricing (payments.php 3519-3579) runs BEFORE beginTransaction
+   with unlocked reads and exiting helpers (payment_penalty_or_501 3550, json_error 3604) - fatal mid sheet batch. Build
+   payment_approve_core_in_tx(PDO, caller, paymentRow) = 3519-3645 moved inside the tx, throwing BnRefusal, using
+   payment_penalty_or_refuse, row via SELECT ... FOR UPDATE. approve_payment keeps lookup + require_role + 409 + tx, and locks
+   `groups` FOR UPDATE first, then the payment row (order as 3397; today no group lock -> races cycle_settle 1912).
+2. Top-up penalty pricing is wrong today (3537-3545: payment_settled_minor excludes the pending row -> penalty on full arrears).
+   Merged record+approve reuses record's priorPaidMinor (3119-3136): quoted penalty == settled penalty. Standalone approve uses
+   priorVerifiedAmount ?? settled.
+3. Q2 enforced nowhere today: 403 "Another admin must approve your own payment" in approve_payment (caller uid = payment.uid)
+   and approve_repayment (caller uid = loan.borrowerId). "Own" = $onBehalf === false (3066-3076) incl. targetUid = caller; in
+   the sheet the admin's own row stays pending. SINGLE-ADMIN GROUPS: see owner answer below.
+4. Instant approval removes the double-click guard: payments.record and repayments.record take an optional idempotencyKey
+   (UUID; replay via audit_logs logId + duplicate-key 1062 as sheet.php 418-470). Without a key, refuse 409 an identical
+   approved record (same recorder, member, obligation/loan, amount) within 120 s unless confirmRepeat=true.
+5. record_repayment has NO transaction (676 pending check, schedule read, 716 allocation unlocked). Admin-for-other path:
+   begin; groups FOR UPDATE; loans FOR UPDATE; re-read loan; pending check; schedule; allocate; INSERT approved
+   (approvedBy = recorder); repayment_apply_approved with the loan row read in-tx (876); commit.
+6. Every admin approval (standalone or merged) writes ONE audit_logs row: entityType payment|loan_payment, id, after =
+   {added, penaltySettled, recordedBy, approvedBy, paidAt}; payments added = amountPaid - (priorVerifiedAmount ?? 0) computed
+   before that column is cleared. This row is the "entry" a reversal targets, and keeps "who recorded it" across top-ups.
+7. Envelope: awaitingApproval = (status === 'pending'); sheet result rows gain status + paymentId and store the core's own
+   verifiedBefore (seed effect overwritten at 558-565); keep key newPendingTotal; fix comments sheet.php 617, payments.php 3368/3416.
+8. Tests that flip (record by chair then approve -> 409): ShareOutTest 80-87 (bn_so_pay), ContributionsTest 61/106-141/190-204,
+   ExitCycleTest 115/339/450/565, FiguresAgreeTest 57-63, SheetGridTest 27-40, SheetSaveTest 85-91/176/194/213/406,
+   RulesEngineTest 219, RecordCoreTest 168-191/216-268/279-280. Fixtures needing a PENDING row create it via the member's own
+   upload: ShareOutTest 350/981, SheetGridTest 281-296, SheetSaveTest 283. Suite count same or higher.
+C2b REVERSE ENTRY (own task row; payments.reverse / repayments.reverse are POST -> the 402 lapsed gate session.php 171 applies)
+9. REVERSE_ROLES = ['senior_admin','treasurer']; reason required 3-255 chars; nobody reverses their own payment or an entry
+   they recorded or approved themselves.
+10. payments: NO 'reversed' status, NO negative row (one row per obligation; record re-bases at 3119-3136). Reverse only the
+    latest approval entry (rule 6): amountPaid -= added; recompute arrears/status (0 -> 'unpaid' + paymentStatus 'Pending';
+    < total -> 'approved'; = total -> 'completed'); payment_recompute_member_flags. The 18 readers stay unchanged.
+11. loan_payments: status 'reversed' (every reader filters status='approved': cycle 320/825/1088; loans 131/133/404/632/634/967;
+    payments 2664/2685/2839/4063; statement 177; rollover 192). Only the LATEST approved repayment of a loan, only with nothing
+    pending on it, else 409 "reverse the later one first". Unwind newest-first across the schedule; amountRepaid -= interest -
+    rollover + principal; penaltiesCharged -= penaltyPortion; assert remainingBalance = SUM(schedule.balance); a completed loan
+    reopens (status = disbursedAt ? 'disbursed' : 'approved', completedAt NULL).
+12. penalty_settlements (7 readers, none filter status: penalty 361; payments 431/2853; cycle 826/981; exports 925; statement
+    273): write a counter-row amountPaid = -settled, status 'reversed', same paymentId/loanId, settledAt NOW(); exports label map
+    (940) gains 'reversed'. Add loanPaymentId link written from now on; refuse reversing an older repayment with penaltyPortion > 0
+    and no linked settlement.
+13. 409, nothing written, when: entry paidAt or linked settledAt < MAX(cycle_payouts.cycleEndDate WHERE status='settled');
+    an older payments row with no entry audit and createdAt < that end; members.exitSettledAt IS NOT NULL; row pending/rejected;
+    entry already reversed (conditional UPDATE + rowCount guard + UNIQUE on the target). Locks: groups, then the row. Sheet
+    batch reversal (by logId) all-or-nothing, refused if any of its rows changed after the batch.
+14. DDL via db-builder on the TEST DB first (tools/apply_launch_ddl.php); code never ships before it (strict mode):
+    CREATE TABLE IF NOT EXISTS money_reversals (reversalId PK, groupId FK, kind ENUM('payment','repayment'), paymentId NULL,
+    loanPaymentId NULL, entryLogId, uid, amount DECIMAL(15,2), penaltyAmount DECIMAL(15,2) DEFAULT 0, reason, reversedBy FK,
+    reversedAt, batchLogId NULL, beforeJson JSON, UNIQUE(entryLogId));
+    ALTER TABLE loan_payments MODIFY status ENUM('pending','approved','rejected','reversed') NOT NULL DEFAULT 'pending';
+    ALTER TABLE penalty_settlements MODIFY status ENUM('paid','waived','partial','reversed') NOT NULL;
+    ALTER TABLE penalty_settlements ADD COLUMN loanPaymentId VARCHAR(128) NULL.
+Spec-check risks: single-admin groups deadlock under Q2 (their own pending rows block share-out settle and estate settle);
+pre-existing: a top-up rewrites paidAt so money verified in an earlier settled cycle can be counted again (instant approval
+makes it worse) -> include a fix in C2 (keep the original verified paidAt for the verified part, or refuse top-ups across a
+settled window).
+OWNER ANSWER 2026-12-08 (AskUserQuestion, BINDING): ONE-ADMIN GROUPS -> "Allow, mark it": when no OTHER active admin,
+senior_admin or treasurer exists in the group, the admin's own payment/repayment counts at once and is flagged
+selfApproved (shown in history + audit row); as soon as a second admin exists the different-admin rule applies.

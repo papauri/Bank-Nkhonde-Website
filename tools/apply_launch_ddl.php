@@ -7,9 +7,19 @@
  *   php tools/apply_launch_ddl.php --blank-raw-passwords   also NULL users.rawPassword
  *
  * Every column is guarded by an INFORMATION_SCHEMA.COLUMNS lookup, so a second run
- * prints "already present" for each. No DROP, no MODIFY. Reverse: none (it would be
+ * prints "already present" for each. No DROP. Reverse: none (it would be
  * DROP COLUMN, which the rules forbid; the defaults preserve current behaviour).
  * The rawPassword blanking is irreversible by design (owner-approved 2026-12-03).
+ *
+ * SIMPLIFY_PLAN S1 item 14 (2026-12-08), reverse entries:
+ *   - CREATE TABLE money_reversals (guarded by INFORMATION_SCHEMA.TABLES).
+ *     Reverse: none (DROP TABLE is forbidden; an empty table changes nothing).
+ *   - loan_payments.status and penalty_settlements.status: ENUM widened by
+ *     appending 'reversed' (MODIFY, every other attribute kept). Each column is
+ *     checked BEFORE any write: the old definition -> MODIFY, the new one ->
+ *     "already present", anything else -> stop, exit 2, nothing written.
+ *     Reverse: MODIFY back to the old ENUM, safe only while no row holds 'reversed'.
+ *   - penalty_settlements.loanPaymentId VARCHAR(128) NULL + index.
  */
 
 if (PHP_SAPI !== 'cli') {
@@ -40,6 +50,46 @@ echo 'Schema: ', $current, ' | server: ', $pdo->query('SELECT VERSION()')->fetch
 
 // Fail fast rather than queue behind another session's metadata lock.
 $pdo->exec('SET SESSION lock_wait_timeout = 15');
+
+// S1 item 14 pre-check: every ENUM widening is checked before ANY write (DDL
+// auto-commits, so a stop halfway would leave the schema half-changed).
+$enumWidenings = [
+    // table, column, old COLUMN_TYPE, new COLUMN_TYPE, IS_NULLABLE, COLUMN_DEFAULT (null = none)
+    ['loan_payments', 'status',
+        "enum('pending','approved','rejected')",
+        "enum('pending','approved','rejected','reversed')", 'NO', 'pending'],
+    ['penalty_settlements', 'status',
+        "enum('paid','waived','partial')",
+        "enum('paid','waived','partial','reversed')", 'NO', null],
+];
+$enumState = [];
+$colDef = $pdo->prepare(
+    'SELECT COLUMN_TYPE, IS_NULLABLE, COLUMN_DEFAULT, COLLATION_NAME, COLUMN_COMMENT, EXTRA
+       FROM INFORMATION_SCHEMA.COLUMNS
+      WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?'
+);
+foreach ($enumWidenings as [$table, $col, $oldType, $newType, $nullable, $default]) {
+    $colDef->execute([$table, $col]);
+    $d = $colDef->fetch(PDO::FETCH_ASSOC);
+    $colDef->closeCursor();
+    $actualDefault = ($d && $d['COLUMN_DEFAULT'] !== null) ? trim((string) $d['COLUMN_DEFAULT'], "'") : null;
+    $rest = $d
+        && $d['IS_NULLABLE'] === $nullable
+        && $actualDefault === $default
+        && $d['COLLATION_NAME'] === 'utf8mb4_unicode_ci'
+        && $d['COLUMN_COMMENT'] === ''
+        && $d['EXTRA'] === '';
+    if ($rest && $d['COLUMN_TYPE'] === $oldType) {
+        $enumState["{$table}.{$col}"] = 'modify';
+    } elseif ($rest && $d['COLUMN_TYPE'] === $newType) {
+        $enumState["{$table}.{$col}"] = 'present';
+    } else {
+        fwrite(STDERR, "STOP: {$table}.{$col} is not the expected definition; nothing written.\n");
+        fwrite(STDERR, '  actual: ' . json_encode($d) . "\n");
+        exit(2);
+    }
+}
+echo "Pre-check: ", json_encode($enumState), "\n";
 
 $columns = [
     'groups' => [
@@ -115,11 +165,18 @@ $columns['invitations'] = [
 $columns['groups'] += [
     'logoUrl' => 'VARCHAR(512) NULL',
 ];
+// SIMPLIFY_PLAN S1 item 14 (2026-12-08): the loan repayment a penalty
+// settlement was paid through, so reversing that repayment reverses it too.
+// NULL = not tied to a repayment (every row before S1).
+$columns['penalty_settlements'] = [
+    'loanPaymentId' => 'VARCHAR(128) NULL DEFAULT NULL',
+];
 
 // Named non-unique token lookup indexes, guarded by INDEX_NAME (EMAIL_PLAN T0-5).
 $namedIndexes = [
     ['users', 'idx_users_emailVerifyTokenHash', 'emailVerifyTokenHash'],
     ['invitations', 'idx_invitations_tokenHash', 'tokenHash'],
+    ['penalty_settlements', 'idx_penalty_settlements_loanPaymentId', 'loanPaymentId'],
 ];
 
 $colExists = $pdo->prepare(
@@ -217,6 +274,65 @@ foreach ($namedIndexes as [$table, $name, $col]) {
     }
 }
 
+// S1 item 14: money_reversals (one row per reversed money entry).
+$tblExists = $pdo->prepare(
+    'SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?'
+);
+$tblExists->execute(['money_reversals']);
+$hasReversals = (int) $tblExists->fetchColumn() > 0;
+$tblExists->closeCursor();
+if ($hasReversals) {
+    echo "  money_reversals: already present\n";
+} else {
+    $sql = "CREATE TABLE IF NOT EXISTS `money_reversals` (
+  `reversalId` VARCHAR(128) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `groupId` VARCHAR(128) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `kind` ENUM('payment','repayment') COLLATE utf8mb4_unicode_ci NOT NULL,
+  `paymentId` VARCHAR(128) COLLATE utf8mb4_unicode_ci NULL DEFAULT NULL,
+  `loanPaymentId` VARCHAR(128) COLLATE utf8mb4_unicode_ci NULL DEFAULT NULL,
+  `entryLogId` VARCHAR(128) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `uid` VARCHAR(128) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `amount` DECIMAL(15,2) NOT NULL,
+  `penaltyAmount` DECIMAL(15,2) NOT NULL DEFAULT '0.00',
+  `reason` VARCHAR(255) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `reversedBy` VARCHAR(128) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `reversedAt` DATETIME NOT NULL,
+  `batchLogId` VARCHAR(128) COLLATE utf8mb4_unicode_ci NULL DEFAULT NULL,
+  `beforeJson` JSON NULL,
+  PRIMARY KEY (`reversalId`),
+  UNIQUE KEY `uq_money_reversals_entry` (`entryLogId`),
+  KEY `idx_money_reversals_group_reversedAt` (`groupId`,`reversedAt`),
+  KEY `idx_money_reversals_reversedBy` (`reversedBy`),
+  CONSTRAINT `fk_money_reversals_groupId` FOREIGN KEY (`groupId`) REFERENCES `groups` (`groupId`) ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT `fk_money_reversals_reversedBy` FOREIGN KEY (`reversedBy`) REFERENCES `users` (`uid`) ON DELETE RESTRICT ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci";
+    try {
+        $pdo->exec($sql);
+        echo "  money_reversals: CREATED  (", preg_replace('/\s+/', ' ', $sql), ")\n";
+    } catch (PDOException $e) {
+        $failed = true;
+        echo "  money_reversals: FAILED (", $e->getMessage(), ")\n";
+    }
+}
+
+// S1 item 14: append 'reversed' to the two status ENUMs (state from the pre-check).
+foreach ($enumWidenings as [$table, $col, $oldType, $newType, $nullable, $default]) {
+    if ($enumState["{$table}.{$col}"] === 'present') {
+        echo "  {$table}.{$col} 'reversed': already present\n";
+        continue;
+    }
+    $sql = "ALTER TABLE `{$table}` MODIFY `{$col}` " . strtoupper(substr($newType, 0, 4)) . substr($newType, 4)
+        . ' COLLATE utf8mb4_unicode_ci ' . ($nullable === 'NO' ? 'NOT NULL' : 'NULL')
+        . ($default !== null ? " DEFAULT '{$default}'" : '');
+    try {
+        $pdo->exec($sql);
+        echo "  {$table}.{$col} 'reversed': MODIFIED  ({$sql})\n";
+    } catch (PDOException $e) {
+        $failed = true;
+        echo "  {$table}.{$col} 'reversed': FAILED (", $e->getMessage(), ")\n";
+    }
+}
+
 if ($blankRaw) {
     $rawExists = $pdo->prepare(
         'SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
@@ -261,6 +377,46 @@ foreach ($namedIndexes as [$table, $name, $col]) {
         echo "  {$table} index {$name} MISSING\n";
         $failed = true;
     }
+}
+foreach ($enumWidenings as [$table, $col]) {
+    $st = $pdo->query("SHOW COLUMNS FROM `{$table}` LIKE " . $pdo->quote($col));
+    $r = $st->fetch();
+    $st->closeCursor();
+    echo "  {$table}.{$r['Field']} {$r['Type']} null={$r['Null']} default=", var_export($r['Default'], true), "\n";
+    $counts = [];
+    foreach ($pdo->query("SELECT `{$col}` s, COUNT(*) n FROM `{$table}` GROUP BY `{$col}` ORDER BY `{$col}`") as $c) {
+        $counts[] = "{$c['s']}={$c['n']}";
+    }
+    echo "    rows by {$col}: ", ($counts ? implode(' ', $counts) : 'none'), "\n";
+}
+$tblExists->execute(['money_reversals']);
+if ((int) $tblExists->fetchColumn() > 0) {
+    $tblExists->closeCursor();
+    $cols = [];
+    foreach ($pdo->query('SHOW COLUMNS FROM `money_reversals`') as $r) {
+        $cols[] = "{$r['Field']} {$r['Type']}" . ($r['Null'] === 'YES' ? ' null' : '')
+            . ($r['Default'] !== null ? " default={$r['Default']}" : '');
+    }
+    echo "  money_reversals columns: ", implode('; ', $cols), "\n";
+    $keys = [];
+    foreach ($pdo->query('SHOW INDEX FROM `money_reversals`') as $r) {
+        $keys[$r['Key_name']][] = $r['Column_name'] . ($r['Non_unique'] ? '' : '!');
+    }
+    foreach ($keys as $k => $c) {
+        echo "  money_reversals key {$k} (", implode(',', $c), ")\n";
+    }
+    foreach ($pdo->query(
+        "SELECT CONSTRAINT_NAME, COLUMN_NAME, REFERENCED_TABLE_NAME, REFERENCED_COLUMN_NAME
+           FROM INFORMATION_SCHEMA.KEY_COLUMN_USAGE
+          WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'money_reversals' AND REFERENCED_TABLE_NAME IS NOT NULL"
+    ) as $r) {
+        echo "  money_reversals fk {$r['CONSTRAINT_NAME']} {$r['COLUMN_NAME']} -> {$r['REFERENCED_TABLE_NAME']}.{$r['REFERENCED_COLUMN_NAME']}\n";
+    }
+    echo '  money_reversals rows: ', $pdo->query('SELECT COUNT(*) FROM money_reversals')->fetchColumn(), "\n";
+} else {
+    $tblExists->closeCursor();
+    echo "  money_reversals MISSING\n";
+    $failed = true;
 }
 echo '  users WHERE rawPassword IS NOT NULL: ',
     $pdo->query('SELECT COUNT(*) FROM users WHERE rawPassword IS NOT NULL')->fetchColumn(), "\n";
