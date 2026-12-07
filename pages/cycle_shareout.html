@@ -14,137 +14,121 @@
   <link rel="stylesheet" href="../styles/pages.css">
   <link rel="icon" type="image/png" href="../assets/favicon.png">
   <style>
-    .so-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--bn-space-3); margin-bottom: var(--bn-space-5); }
-    .so-head .group-select { flex: 0 1 260px; }
-    @media (max-width: 640px) { .so-head .group-select { flex-basis: 100%; } }
-    /* Keep the payout table inside the card: tighter cells, member names on one line where they fit. */
+    /* Share-out page only. Every figure is a server string; this is layout. */
     #payoutTable th, #payoutTable td { padding-left: var(--bn-space-2); padding-right: var(--bn-space-2); font-size: var(--bn-text-sm); }
     @media (min-width: 769px) { #payoutTable td:first-child { white-space: nowrap; } }
-    #poolSummaryGrid { margin-bottom: var(--bn-space-4); }
-    
+    .so-lines { margin: 0; padding: 0; list-style: none; max-width: 560px; }
+    .so-lines li { display: flex; align-items: baseline; justify-content: space-between; gap: var(--bn-space-3); padding: var(--bn-space-1) 0; border-bottom: 1px solid var(--bn-gray-lighter); font-size: var(--bn-text-sm); }
+    .so-lines li:last-child { border-bottom: none; }
+    .so-lines .so-label { display: inline-flex; align-items: center; gap: var(--bn-space-1); color: var(--bn-gray-700); }
+    .so-lines .so-value { font-variant-numeric: tabular-nums; font-weight: 600; color: var(--bn-dark); white-space: nowrap; }
+    .so-lines li.so-sub .so-label { padding-left: var(--bn-space-4); }
+    .so-lines li.so-sub .so-value { font-weight: 400; }
+    .so-lines li.so-total .so-label { font-weight: 600; color: var(--bn-dark); }
+    .so-neg { color: var(--bn-danger); }
+    .so-alert { margin-top: var(--bn-space-3); }
+    .so-blockers { margin: 0; padding-left: var(--bn-space-4); font-size: var(--bn-text-sm); }
+    .so-blockers li { margin-bottom: var(--bn-space-2); }
+    .so-blockers a { margin-left: var(--bn-space-1); color: var(--bn-accent); font-weight: 600; }
+    .so-mark { display: inline-block; margin-left: var(--bn-space-1); font-size: var(--bn-text-xs); font-weight: 600; color: var(--bn-gray-700); }
+    .so-owes { display: block; font-size: var(--bn-text-xs); font-weight: 400; }
+    .so-adjust { border: 1px solid var(--bn-gray-lighter); border-radius: var(--bn-radius-md); padding: var(--bn-space-3); margin-bottom: var(--bn-space-3); background: var(--bn-gray-100); }
+    .so-adjust-title { margin: 0 0 var(--bn-space-1); font-weight: 600; color: var(--bn-dark); }
+    .so-adjust-fields { display: flex; flex-wrap: wrap; gap: var(--bn-space-2); margin: var(--bn-space-2) 0; }
+    .so-adjust-fields label { display: flex; flex-direction: column; gap: 2px; font-size: var(--bn-text-sm); flex: 1 1 200px; min-width: 0; }
+    .so-adjust-actions { display: flex; justify-content: flex-end; gap: var(--bn-space-2); }
+    .so-error { color: var(--bn-danger); font-size: var(--bn-text-sm); margin: var(--bn-space-1) 0 0; }
+    .so-linkbtn { background: none; border: none; padding: 0; color: var(--bn-accent); font-weight: 600; cursor: pointer; font-size: var(--bn-text-sm); }
+    #settleSection .so-settle-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--bn-space-3); }
   </style>
 </head>
 <body data-nav-variant="admin" data-nav-active-page="shareout" data-nav-page-title="Cycle Share-Out">
   <!-- Sidebar, topbar, and mobile nav injected by nav_sql.js -->
   <main class="main-content" id="mainContent">
     <div class="dashboard-content">
-      <!-- Loading Overlay -->
       <div class="spinner-overlay hidden" id="spinner">
         <div class="spinner-content">
           <div class="spinner"></div>
-          <p class="loading-text">Loading cycle share-out...</p>
+          <p class="loading-text">Loading the share-out...</p>
         </div>
       </div>
 
-      <div class="so-head">
-        <select id="groupSelector" class="form-select group-select" aria-label="Group">
-          <option value="">Select a group...</option>
-        </select>
+      <div class="bn-actionbar" id="shareoutActionbar">
+        <div class="bn-actionbar-left">
+          <select id="groupSelector" class="form-select group-select" aria-label="Group">
+            <option value="">Select a group...</option>
+          </select>
+        </div>
       </div>
 
-      <!-- Static explanation of the payout rule — always visible, not tied
-           to load state, so no member misreads how a payout is worked out. -->
-      <section class="content-section">
-        <div class="content-section-header">
-          <h2 class="content-section-title">How a payout is worked out</h2>
-        </div>
-        <div class="content-section-body">
-          <p id="payoutRuleNote">
-            A member's payout is their <strong>interest refund</strong> plus their
-            <strong>penalty share</strong>. The interest refund is the interest that
-            member personally paid on their own loans. The penalty share is an equal
-            slice of the group's penalty pool, split evenly across members, and only
-            when this group's rules say penalties are shared out at cycle end.
-            Contributed capital is <strong>not</strong> part of the payout, and a
-            penalty is never refunded to the member who paid it.
-          </p>
-        </div>
-      </section>
-
-      <!-- Primary load-path message: no group selected / no admin groups /
-           request failed. Hidden once real content renders. -->
-      <section class="content-section" id="shareoutMessageSection">
-        <div class="content-section-body">
-          <div class="empty-state" id="shareoutMessage">
-            <div class="empty-state-icon" aria-hidden="true"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg></div>
-            <p class="empty-state-text" id="shareoutMessageText">Select a group to view the cycle share-out.</p>
-          </div>
-        </div>
-      </section>
+      <!-- Load-path message (no group, no admin groups, request failed). -->
+      <div id="shareoutMessage"></div>
 
       <div id="shareoutContent" hidden>
-        <!-- State banner: PREVIEW vs SETTLED (no card around it) -->
-        <div class="alert alert-warning" id="stateBanner" role="status" style="margin-bottom: var(--bn-space-5);"></div>
+        <p class="bn-page-context" id="stateLine" role="status"></p>
 
-        <!-- Per-member table -->
-        <section class="content-section">
-          <div class="content-section-header">
-            <h2 class="content-section-title">Per-Member Payouts</h2>
+        <section class="bn-section" id="summarySection">
+          <div class="bn-section-body">
+            <ul class="so-lines" id="summaryList"></ul>
+            <div id="summaryAlerts"></div>
           </div>
-          <div class="content-section-body">
+        </section>
+
+        <section class="bn-section" id="blockersSection" hidden>
+          <div class="bn-section-body">
+            <ul class="so-blockers" id="blockerList"></ul>
+          </div>
+        </section>
+
+        <section class="bn-section" id="payoutSection">
+          <div class="bn-section-body">
+            <!-- Chair only: set one member's payout (server recomputes everyone). -->
+            <div class="so-adjust" id="adjustPanel" hidden>
+              <p class="so-adjust-title" id="adjustTitle"></p>
+              <p class="cell-muted" style="margin:0;font-size:var(--bn-text-sm);">Payout before the loan is cleared. The difference is shared equally among the members you have not set; the group total stays the same.</p>
+              <div class="so-adjust-fields">
+                <label for="adjAmount">Payout (MWK)
+                  <input type="text" inputmode="decimal" id="adjAmount" class="form-input" autocomplete="off">
+                </label>
+                <label for="adjReason">Reason
+                  <input type="text" id="adjReason" class="form-input" maxlength="255" autocomplete="off">
+                </label>
+              </div>
+              <p class="so-error" id="adjError" role="alert" hidden></p>
+              <div class="so-adjust-actions">
+                <button type="button" class="btn btn-secondary" id="adjCancel">Cancel</button>
+                <button type="button" class="btn btn-primary" id="adjApply">Apply</button>
+              </div>
+            </div>
+
             <div class="table-container">
               <table class="table table-responsive" id="payoutTable">
                 <thead>
                   <tr>
-                    <!-- Every column but Member holds money, and its cells are
-                         built right-aligned by moneyTd(). The headers were left
-                         aligned, so each label floated away from the figures it
-                         names. -->
-                    <th rowspan="2">Member</th>
-                    <th rowspan="2" class="cell-right">Contributed</th>
-                    <th rowspan="2" class="cell-right">Borrowed</th>
-                    <th rowspan="2" class="cell-right">Interest paid</th>
-                    <th rowspan="2" class="cell-right">Penalties paid</th>
-                    <!-- colspan is set by renderInterestHeading(): the capital
-                         column only exists when the group returns capital. -->
-                    <!-- Spans the four payout columns, so it is centred over the
-                         group rather than aligned to any one of them. -->
-                    <th colspan="4" class="payout-group-header cell-center" id="payoutGroupHeader">Payout</th>
-                  </tr>
-                  <tr>
-                    <th class="cell-payout cell-right" id="capitalReturnHeading" hidden>Savings returned</th>
-                    <th class="cell-payout cell-right" id="interestShareHeading">Interest refund</th>
-                    <th class="cell-payout cell-right">Penalty share</th>
-                    <th class="cell-payout cell-right">Payout</th>
-                    <!-- Shown only when a resigned member's loan is deducted from
-                         their payout (renderInterestHeading). -->
-                    <th class="cell-payout cell-right" id="loanOffsetHeading" hidden>Loan offset <span class="col-help" tabindex="0" style="cursor: help; font-weight: 700; margin-left: 4px;" title="A resigned member's unpaid loan (principal, interest and penalty as of the settle date) taken out of their payout and recorded as a loan repayment. Blank when nothing is deducted." aria-label="A resigned member's unpaid loan taken out of their payout and recorded as a loan repayment.">?</span></th>
-                    <th class="cell-payout cell-right" id="netPayoutHeading" hidden>Hand over <span class="col-help" tabindex="0" style="cursor: help; font-weight: 700; margin-left: 4px;" title="The cash the treasurer hands this member this cycle: Payout minus Loan offset." aria-label="The cash handed to this member: Payout minus Loan offset.">?</span></th>
+                    <th>Member</th>
+                    <th class="cell-right">Savings back</th>
+                    <th class="cell-right">Profit share</th>
+                    <th class="cell-right">Gross</th>
+                    <th class="cell-right">Loan cleared</th>
+                    <th class="cell-right">Take home</th>
+                    <th class="cell-right" id="adjustHeading" aria-label="Change payout" hidden></th>
                   </tr>
                 </thead>
                 <tbody id="payoutTableBody"></tbody>
+                <tfoot id="payoutTableFoot"></tfoot>
               </table>
             </div>
           </div>
         </section>
 
-        <!-- Pool summary + explicit reconciliation line -->
-        <section class="content-section">
-          <div class="content-section-header">
-            <h2 class="content-section-title">Pool summary</h2>
-          </div>
-          <div class="content-section-body">
-            <div class="bn-stat-grid" id="poolSummaryGrid"></div>
-            <div class="alert alert-success" id="reconciliationBanner" role="status"></div>
-          </div>
-        </section>
-
-        <!-- Senior-admin-only settle control. Server-side require_role() is
-             the real gate; this section is UX only. -->
-        <section class="content-section" id="settleSection" hidden>
-          <div class="content-section-header">
-            <h2 class="content-section-title">Settle this cycle</h2>
-          </div>
-          <div class="content-section-body">
-            <p class="cell-muted">
-              Settling is final and cannot be undone in the app. Every member's
-              interest refund and penalty share become the permanent record for
-              this cycle.
-            </p>
-            <button type="button" class="btn btn-primary" id="settleBtn" aria-controls="confirmPanel" aria-expanded="false">
-              Settle this cycle
-            </button>
-
+        <!-- Senior admin only. require_role() in cycle.settle is the real gate. -->
+        <section class="bn-section" id="settleSection" hidden>
+          <div class="bn-section-body">
+            <div class="so-settle-row">
+              <button type="button" class="btn btn-primary" id="settleBtn" aria-controls="confirmPanel" aria-expanded="false">Settle this cycle</button>
+              <span class="cell-muted" id="settleHint" style="font-size:var(--bn-text-sm);"></span>
+            </div>
+            <p class="so-error" id="settleError" role="alert" hidden></p>
             <div class="confirm-panel" id="confirmPanel" hidden>
               <p id="confirmSummaryText"></p>
               <label class="confirm-checkbox-row" for="confirmCheckbox">
@@ -163,6 +147,6 @@
   </main>
 
   <script type="module" src="../scripts/page-bootstrap.js?v=20261204"></script>
-  <script type="module" src="../scripts/cycle_shareout_sql.js?v=20261208"></script>
+  <script type="module" src="../scripts/cycle_shareout_sql.js?v=20261209"></script>
 </body>
 </html>

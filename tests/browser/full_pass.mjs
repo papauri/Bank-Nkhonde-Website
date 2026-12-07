@@ -13,6 +13,7 @@ import { tmpdir } from 'node:os';
 import { join, dirname, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { runSheetFlows } from './sheet_pass.mjs';
+import { runShareoutFlows } from './shareout_pass.mjs';
 
 const PROJECT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const PROJECT_ABS = PROJECT.replace(/\\/g, '/');
@@ -507,6 +508,9 @@ try {
     setPhase: (p) => { phase = p; },
     chair: { email: CHAIR, pw: PW }, member: { email: MEMBER, pw: PW2 },
   });
+
+  // ---- share-out page (tests/browser/shareout_pass.mjs), LAST: it moves the test group's cycle start ----
+  await runShareoutFlows({ step, main, sleep, gid, setPhase: (p) => { phase = p; } });
 } catch (e) {
   if (!out.fatal) out.fatal = String(e.stack || e);
   console.log('FATAL: ' + String(e.message || e).split('\n')[0]);

@@ -1,50 +1,23 @@
 /**
- * cycle_shareout_sql.js — end-of-cycle share-out page: preview every
- * member's payout, show the pool summary and an explicit reconciliation
- * line, render an already-settled cycle as a record, and let a senior admin
- * settle behind a two-step in-page confirm gate.
+ * cycle_shareout_sql.js — end-of-cycle share-out page (SHAREOUT_PLAN D3/C1-C9/D8).
  *
- * HARD RULE: NO CLIENT-SIDE MONEY ARITHMETIC OF ANY KIND. Every money figure
- * on this page is a server-returned decimal string passed straight to
- * formatCurrency(). The reconciliation line is never computed here — it
- * renders `summary.balances`, which the server already decided.
+ * One row per sharer: Member | Savings back | Profit share | Gross | Loan cleared | Take home, totals in <tfoot>
+ * from the server's own totals. A short summary of the group's money above, the items that block settling (with
+ * the next action) before the Settle button, and (senior admin only) the D8 "Set payout" adjustment.
  *
- * ENDPOINT CONTRACT (per BUILD_PLAN.md dispatch brief; cycle.payouts.list is
- * being built in parallel by a backend brief and was NOT probed live):
- *   cycle.payout.preview  -> GET, {groupId} ->
- *       {groupId, members:[{uid, fullName, totalContributed, totalBorrowed,
- *         totalInterestPaid, totalPenaltiesPaid, capitalReturn,
- *         interestRefund, penaltyShare, payoutAmount}],
- *        summary:{memberCount, groupInterestPool, groupPenaltyPool,
- *         shareOutPenalties, shareOutInterestMethod, shareOutReturnsCapital,
- *         capitalReturned, distributedPenalties, totalPayout, balances}}
+ * HARD RULE: NO CLIENT-SIDE MONEY ARITHMETIC. Every figure is a server decimal string passed to formatCurrency().
+ * A negative take-home is detected from the string's leading "-" and shown in red brackets; nothing is added,
+ * subtracted or compared as a number. An adjustment amount is sent exactly as typed (trimmed); the server
+ * validates it, recomputes every member and the page re-renders the whole table from that answer.
  *
- *       payout = capitalReturn + interestRefund + penaltyShare. capitalReturn
- *       is the member's OWN savings handed back and is 0.00 unless the group's
- *       shareOutReturnsCapital is on — it is not something they earned, so the
- *       page shows it in its own column rather than folded into the dividend.
- *   cycle.payouts.list    -> GET, {groupId} ->
- *       {groupId, settled, cycleStartDate, cycleEndDate, settledAt,
- *        settledBy, summary:{memberCount, groupInterestPool,
- *         groupPenaltyPool, distributedPenalties, totalPayout, balances},
- *        payouts:[{payoutId, uid, fullName, totalContributed, totalBorrowed,
- *         totalInterestPaid, totalPenaltiesPaid, interestRefund,
- *         penaltyShare, payoutAmount, status, settledAt}]}.
- *       `settled:false` with an empty payouts[] is a normal 200, not an
- *       error. Note the settled summary has NO `shareOutPenalties` field —
- *       that key only appears in the preview summary.
- *   cycle.settle          -> POST, {groupId, confirm: true} (confirm MUST be
- *       the boolean literal true). Success is 201. SENIOR ADMIN ONLY,
- *       enforced server-side by require_role($groupId, ['senior_admin']) —
- *       this file only hides the control for other roles as UX.
+ * ENDPOINTS (api/handlers/cycle.php):
+ *   GET  cycle.payouts.list   -> settled:true = the stored record (read-only view); settled:false = not settled
+ *   GET  cycle.payout.preview -> {members[], summary{...canSettle, shortfalls, pending*, unsettledEstates...}}
+ *   POST cycle.payout.adjust  -> same shape, with {groupId, adjustments:[{uid, amount, reason}]}; 422 = refused
+ *   POST cycle.settle         -> {groupId, confirm:true, adjustments}; senior_admin; 409/422/500 refusals
  *
- * LOAD ORDER: cycle.payouts.list is called FIRST. If settled === true, the
- * settled record renders from its rows and cycle.payout.preview is never
- * called. If settled === false, cycle.payout.preview is called and the
- * preview renders instead.
- *
- * DEFERRED (never invented): there is no "unsettle"/"cancel settlement"
- * endpoint — settling is irreversible in this UI, matching the brief.
+ * Settled rows from cycle.payouts.list carry no savings-back figure and no combined profit figure, so those
+ * cells show the server's parts (never a sum) or a dash.
  */
 
 import {apiGet, apiPost, requireSession, listMyGroups, ApiError, redirectToLogin} from "./api.js";
@@ -52,67 +25,51 @@ import {formatCurrency} from "./utils_financial.js";
 import {attachCardInfo, infoContent} from "./card_info.js";
 import {attachColumnHelp} from "./column_help.js";
 import {enhanceTable} from "./bn_table_grid.js?v=20261209";
+import {emptyState, sectionHead, formatDate, hideIfSingleGroup} from "./ui.js?v=20261209";
 
 const SHAREOUT_ADMIN_ROLES = ["admin", "senior_admin", "treasurer"];
+const AMOUNT_RE = /^\d+(\.\d{1,2})?$/;
+const ZERO_RE = /^-?0+(\.0+)?$/;
 
-/** Server-supplied refusal messages for cycle.settle, matched verbatim. */
-const SETTLE_MESSAGES = {
-  CONFIRM: "confirm must be true to settle a cycle.",
-  NO_CYCLE: "This group has no cycle configured; a cycle cannot be settled.",
-  ALREADY_SETTLED: "This cycle has already been settled.",
-  NO_MEMBERS: "This group has no active members to settle.",
-  NOT_BALANCED: "The share-out does not balance; the cycle cannot be settled.",
-};
-
-let currentUser = null;
 let currentGroupId = null;
 let currentUserRole = null;
-/** Groups the caller administers, from groups.mine — used to resolve role on group switch. */
 let adminGroups = [];
-/** The summary object currently backing the settle confirm panel (preview mode only). */
-let pendingSettleSummary = null;
-// Heading for the interest column — depends on the group's sharing method.
-let interestColumnLabel = "Interest share";
-// Whether the payout includes members' own savings coming back.
-let showsCapital = false;
-// Whether any resigned member's loan is deducted from their payout (D3).
-let showsLoanOffset = false;
+/** The last preview answer the page shows (null in settled mode). */
+let preview = null;
+/** D8: the adjustments the server ACCEPTED last (the ones the table shows and settle sends). */
+let adjustments = [];
+/** The member whose payout is being set in the panel. */
+let editingUid = null;
+let adjustInFlight = false;
+/** Request counter: a slower, older answer never overwrites a newer one. */
+let requestSeq = 0;
 
-const groupSelector = () => document.getElementById("groupSelector");
-const spinner = () => document.getElementById("spinner");
-const shareoutMessage = () => document.getElementById("shareoutMessage");
-const shareoutMessageText = () => document.getElementById("shareoutMessageText");
-const shareoutContent = () => document.getElementById("shareoutContent");
-const stateBannerEl = () => document.getElementById("stateBanner");
-const payoutTableBodyEl = () => document.getElementById("payoutTableBody");
-const poolSummaryGridEl = () => document.getElementById("poolSummaryGrid");
-const reconciliationBannerEl = () => document.getElementById("reconciliationBanner");
-const settleSectionEl = () => document.getElementById("settleSection");
-const settleBtnEl = () => document.getElementById("settleBtn");
-const confirmPanelEl = () => document.getElementById("confirmPanel");
-const confirmSummaryTextEl = () => document.getElementById("confirmSummaryText");
-const confirmCheckboxEl = () => document.getElementById("confirmCheckbox");
-const confirmSettleBtnEl = () => document.getElementById("confirmSettleBtn");
-const cancelConfirmBtnEl = () => document.getElementById("cancelConfirmBtn");
+const byId = (id) => document.getElementById(id);
 
 /**
  * Router-compatible entry point.
  * @return {Promise<void>}
  */
 export async function init() {
+  preview = null;
+  adjustments = [];
+  editingUid = null;
+  adjustInFlight = false;
+  setupSections();
   setupEventListeners();
-  // Spreadsheet view of the payouts: the box scrolls sideways on its own, so the page no longer does. This page
-  // has no pager of its own, so the grid pages it.
-  const payoutTable = document.getElementById("payoutTable");
-  if (payoutTable) enhanceTable(payoutTable, { label: "Per-member payouts" });
+  const table = byId("payoutTable");
+  if (table) {
+    attachColumnHelp(table, COLUMN_HELP);
+    // Spreadsheet view + 10/25/50/All pager on wide screens; totals sit in <tfoot>, which the grid never moves.
+    enhanceTable(table, {label: "Share-out per member"});
+  }
 
   try {
-    currentUser = await requireSession(); // redirects to login on 401
+    await requireSession(); // redirects to login on 401
   } catch (error) {
     handleApiError(error, "Could not verify your session.");
     return;
   }
-
   await loadAdminGroups();
 }
 
@@ -122,36 +79,74 @@ if (!window.__bnSpa) {
   });
 }
 
+const COLUMN_HELP = {
+  "Savings back": "The member's own seed money and monthly contributions paid this cycle, handed back at share-out. "
+    + "Service fees are not savings and stay with the group. 0 when the group's rules do not return savings.",
+  "Profit share": "The member's share of the interest received this cycle (including interest on loans cleared at "
+    + "share-out), plus their share of penalties when the group shares penalties. Shown as interest + penalties.",
+  "Gross": "Savings back plus profit share, as worked out by the server. When the chair set this member's payout, "
+    + "this is the amount set.",
+  "Loan cleared": "What the member still owes on loans today (principal, interest and penalties), taken out of the "
+    + "payout so the loan is closed at share-out.",
+  "Take home": "Cash handed to the member: gross minus loan cleared. In red brackets when the payout does not cover "
+    + "the loan: the member owes the group that amount.",
+};
+
+function setupSections() {
+  const heads = [
+    ["summarySection", {title: "The group's money"}],
+    ["blockersSection", {title: "Before you can settle"}],
+  ];
+  heads.forEach(([id, opts]) => {
+    const sec = byId(id);
+    if (sec && !sec.querySelector(".bn-section-head")) sec.insertBefore(sectionHead(opts), sec.firstChild);
+  });
+
+  const pay = byId("payoutSection");
+  if (pay && !pay.querySelector(".bn-section-head")) {
+    const clear = document.createElement("button");
+    clear.type = "button";
+    clear.id = "clearAdjBtn";
+    clear.className = "so-linkbtn";
+    clear.textContent = "Clear adjustments";
+    clear.hidden = true;
+    pay.insertBefore(sectionHead({title: "Payouts", actions: [clear]}), pay.firstChild);
+  }
+}
+
 function setupEventListeners() {
-  groupSelector()?.addEventListener("change", async (e) => {
+  byId("groupSelector")?.addEventListener("change", async (e) => {
     currentGroupId = e.target.value;
     const match = adminGroups.find((g) => (g.groupId || g.id) === currentGroupId);
     currentUserRole = match ? match.myRole : null;
+    adjustments = [];
+    closeAdjustPanel();
     if (currentGroupId) {
       sessionStorage.setItem("selectedGroupId", currentGroupId);
       await loadShareoutData();
     } else {
-      showLoadMessage("Select a group to view the cycle share-out.");
+      showLoadMessage("Select a group", "Choose a group to see its share-out.");
     }
   });
 
-  settleBtnEl()?.addEventListener("click", () => {
-    if (settleBtnEl()?.disabled) return;
+  byId("settleBtn")?.addEventListener("click", () => {
+    if (byId("settleBtn")?.disabled) return;
     showConfirmPanel();
   });
-
-  cancelConfirmBtnEl()?.addEventListener("click", () => {
-    hideConfirmPanel();
-  });
-
-  confirmCheckboxEl()?.addEventListener("change", (e) => {
-    const btn = confirmSettleBtnEl();
+  byId("cancelConfirmBtn")?.addEventListener("click", hideConfirmPanel);
+  byId("confirmCheckbox")?.addEventListener("change", (e) => {
+    const btn = byId("confirmSettleBtn");
     if (btn) btn.disabled = !e.target.checked;
   });
+  byId("confirmSettleBtn")?.addEventListener("click", handleConfirmSettle);
 
-  confirmSettleBtnEl()?.addEventListener("click", () => {
-    handleConfirmSettle();
+  byId("payoutTableBody")?.addEventListener("click", (e) => {
+    const btn = e.target.closest("button[data-adjust-uid]");
+    if (btn) openAdjustPanel(btn.dataset.adjustUid);
   });
+  byId("adjCancel")?.addEventListener("click", closeAdjustPanel);
+  byId("adjApply")?.addEventListener("click", applyAdjustment);
+  byId("clearAdjBtn")?.addEventListener("click", clearAdjustments);
 }
 
 async function loadAdminGroups() {
@@ -160,14 +155,13 @@ async function loadAdminGroups() {
     const groups = await listMyGroups();
     adminGroups = groups.filter((g) => SHAREOUT_ADMIN_ROLES.includes(g.myRole));
 
-    const selector = groupSelector();
+    const selector = byId("groupSelector");
     if (selector) {
       selector.textContent = "";
       const placeholder = document.createElement("option");
       placeholder.value = "";
       placeholder.textContent = "Select a group...";
       selector.appendChild(placeholder);
-
       adminGroups.forEach((group) => {
         const option = document.createElement("option");
         option.value = group.groupId || group.id;
@@ -177,8 +171,7 @@ async function loadAdminGroups() {
     }
 
     if (adminGroups.length === 0) {
-      showToast("You are not an admin of any groups", "warning");
-      showLoadMessage("You are not an admin of any groups.");
+      showLoadMessage("No groups to settle", "You are not an admin of any group.");
       return;
     }
 
@@ -187,463 +180,643 @@ async function loadAdminGroups() {
     const chosen = match || adminGroups[0];
     currentGroupId = chosen.groupId || chosen.id;
     currentUserRole = chosen.myRole;
-    if (selector) selector.value = currentGroupId;
+    if (selector) {
+      selector.value = currentGroupId;
+      hideIfSingleGroup(selector);
+    }
     sessionStorage.setItem("selectedGroupId", currentGroupId);
 
     await loadShareoutData();
   } catch (error) {
     handleApiError(error, "Failed to load groups");
-    showLoadMessage("Could not load your groups. Please try again.");
+    showLoadMessage("Could not load your groups", "Please try again.");
   } finally {
     showSpinner(false);
   }
 }
 
-/**
- * Load order per the brief: cycle.payouts.list FIRST. settled:true renders
- * the settled record from its own rows (preview never called); settled:false
- * falls through to cycle.payout.preview.
- */
+/** cycle.payouts.list FIRST: a settled cycle shows its stored record; otherwise the live preview. */
 async function loadShareoutData() {
   if (!currentGroupId) {
-    showLoadMessage("Select a group to view the cycle share-out.");
+    showLoadMessage("Select a group", "Choose a group to see its share-out.");
     return;
   }
+  const seq = ++requestSeq;
+  adjustInFlight = false; // any adjust answer still on its way is now stale (requestSeq moved on)
   showSpinner(true);
   try {
     let listData;
     try {
       listData = await apiGet("cycle.payouts.list", {groupId: currentGroupId});
     } catch (error) {
-      handleApiError(error, "Failed to load the cycle share-out record");
-      showLoadMessage("Could not load the cycle share-out. Please try again.");
+      if (seq !== requestSeq) return;
+      handleApiError(error, "Failed to load the share-out record");
+      showLoadMessage("Could not load the share-out", "Please try again.");
       return;
     }
+    if (seq !== requestSeq) return;
 
     if (listData && listData.settled === true) {
-      renderPage("settled", listData);
+      preview = null;
+      adjustments = [];
+      renderSettled(listData);
       return;
     }
 
     try {
-      const previewData = await apiGet("cycle.payout.preview", {groupId: currentGroupId});
-      renderPage("preview", previewData);
+      const data = await apiGet("cycle.payout.preview", {groupId: currentGroupId});
+      if (seq !== requestSeq) return;
+      adjustments = [];
+      renderPreview(data);
     } catch (error) {
+      if (seq !== requestSeq) return;
       handleApiError(error, "Failed to load the share-out preview");
-      showLoadMessage("Could not load the share-out preview for this cycle.");
+      showLoadMessage("Could not work out the share-out", errorText(error, "Please try again."));
     }
   } finally {
-    showSpinner(false);
+    if (seq === requestSeq) showSpinner(false);
   }
 }
 
-/**
- * Render the whole page for a given mode. `data` is either the
- * cycle.payout.preview response (mode "preview") or the cycle.payouts.list
- * response (mode "settled") — both carry a `summary` object and a row list
- * (`members` for preview, `payouts` for settled) whose per-member fields
- * share the same names, so the table renderer is shared.
- * @param {"preview"|"settled"} mode
- * @param {Object} data
- */
-function renderPage(mode, data) {
-  const summary = data && data.summary && typeof data.summary === "object" ? data.summary : {};
-  const rows = mode === "settled"
-    ? (Array.isArray(data && data.payouts) ? data.payouts : [])
-    : (Array.isArray(data && data.members) ? data.members : []);
+// ── Rendering ──────────────────────────────────────────────────────────────
 
-  hideLoadMessage();
-  const content = shareoutContent();
-  if (content) content.hidden = false;
+function renderPreview(data) {
+  preview = data || {};
+  const summary = preview.summary || {};
+  const rows = Array.isArray(preview.members) ? preview.members : [];
+  showContent();
 
-  renderStateBanner(mode, data);
-  renderInterestHeading(mode, summary);
-  renderMemberTable(rows);
-  renderPoolSummary(summary, mode);
-  renderReconciliation(summary);
-  renderSettleSection(mode, summary);
-}
-
-/**
- * "Interest refund" is only the truth under refund_to_payer. Under either split
- * method the money is a share of the pool, not a refund of what that member
- * paid, and calling it a refund would misdescribe a money column.
- *
- * A SETTLED record does NOT carry the method (deliberately — today's rule is not
- * necessarily the rule in force when the cycle was settled), so it gets the
- * neutral wording rather than a guess.
- */
-function renderInterestHeading(mode, summary) {
-  const method = summary && summary.shareOutInterestMethod;
-  interestColumnLabel = (mode === "preview" && method === "refund_to_payer")
-    ? "Interest refund"
-    : "Interest share";
-  const heading = document.getElementById("interestShareHeading");
-  if (heading) heading.textContent = interestColumnLabel;
-
-  /* THE CAPITAL COLUMN ONLY APPEARS WHEN THE GROUP RETURNS CAPITAL.
-     Showing a column of zeroes would suggest members are owed nothing of their
-     own savings, which is a different and wrong statement from "this group's
-     share-out is dividends only". A settled record does not carry the flag, so
-     the column is driven by whether the rows actually contain a capital figure —
-     never by today's rule, which may not be the rule that was settled under. */
-  showsCapital = summary
-    ? (summary.shareOutReturnsCapital === true
-       || (summary.capitalReturned != null && Number(summary.capitalReturned) > 0))
-    : false;
-
-  const capHead = document.getElementById("capitalReturnHeading");
-  if (capHead) capHead.hidden = !showsCapital;
-
-  /* D3: "Loan offset" and "Hand over" only appear when a resigned member's
-     loan is deducted from their payout. Payout stays the gross figure; the
-     server computes both columns, the browser does no money maths. */
-  showsLoanOffset = Boolean(summary && summary.totalLoanOffset != null
-    && Number(summary.totalLoanOffset) > 0);
-  const offsetHead = document.getElementById("loanOffsetHeading");
-  if (offsetHead) offsetHead.hidden = !showsLoanOffset;
-  const netHead = document.getElementById("netPayoutHeading");
-  if (netHead) netHead.hidden = !showsLoanOffset;
-
-  const groupHead = document.getElementById("payoutGroupHeader");
-  if (groupHead) groupHead.colSpan = (showsCapital ? 4 : 3) + (showsLoanOffset ? 2 : 0);
-}
-
-function renderStateBanner(mode, data) {
-  const banner = stateBannerEl();
-  if (!banner) return;
-  banner.textContent = "";
-  banner.className = mode === "settled" ? "alert alert-success" : "alert alert-warning";
-
-  const text = document.createElement("span");
-  if (mode === "settled") {
-    text.textContent = `SETTLED on ${formatDateLabel(data && data.settledAt)} — this is the final record.`;
-  } else {
-    text.textContent = "PREVIEW — this cycle has not been settled.";
+  const state = byId("stateLine");
+  if (state) {
+    state.textContent = summary.adjusted
+      ? "Not settled yet. Figures as of today, with the payouts you set."
+      : "Not settled yet. Figures as of today.";
   }
-  banner.appendChild(text);
+
+  const canAdjust = currentUserRole === "senior_admin";
+  renderRows(rows, "preview", canAdjust, summary);
+  renderTotals(summary, "preview", canAdjust);
+  renderPreviewSummary(summary);
+  renderBlockers(summary);
+  renderSettleSection(summary);
+
+  const clear = byId("clearAdjBtn");
+  if (clear) clear.hidden = !(canAdjust && adjustments.length > 0);
 }
 
-function renderMemberTable(rows) {
-  const tbody = payoutTableBodyEl();
+function renderSettled(data) {
+  const summary = (data && data.summary) || {};
+  const rows = Array.isArray(data && data.payouts) ? data.payouts : [];
+  showContent();
+  closeAdjustPanel();
+
+  const state = byId("stateLine");
+  if (state) {
+    const when = formatDate(data && data.settledAt);
+    state.textContent = when
+      ? `Settled on ${when}. This is the final record.`
+      : "Settled. This is the final record.";
+  }
+
+  renderRows(rows, "settled", false, summary);
+  renderTotals(summary, "settled", false);
+  renderSettledSummary(summary);
+  const blockers = byId("blockersSection");
+  if (blockers) blockers.hidden = true;
+  const settle = byId("settleSection");
+  if (settle) settle.hidden = true;
+  hideConfirmPanel();
+  const clear = byId("clearAdjBtn");
+  if (clear) clear.hidden = true;
+}
+
+/**
+ * One row per sharer. `mode` "preview" rows are cycle.payout.preview members; "settled" rows are
+ * cycle.payouts.list payouts (no capitalReturn there: Savings back shows a dash).
+ */
+function renderRows(rows, mode, canAdjust, summary) {
+  const tbody = byId("payoutTableBody");
   if (!tbody) return;
   tbody.textContent = "";
+  const head = byId("adjustHeading");
+  if (head) head.hidden = !canAdjust;
 
-  if (!rows || rows.length === 0) {
+  if (!rows.length) {
     const tr = document.createElement("tr");
     const td = document.createElement("td");
-    td.colSpan = (showsCapital ? 9 : 8) + (showsLoanOffset ? 2 : 0);
-    td.appendChild(emptyState("", "No members to show for this cycle."));
+    td.colSpan = canAdjust ? 7 : 6;
+    td.appendChild(emptyState({
+      title: "No members to share out",
+      description: "Nobody in this group is part of this cycle's share-out.",
+    }));
     tr.appendChild(td);
     tbody.appendChild(tr);
     return;
   }
 
-  rows.forEach((member) => {
+  rows.forEach((m) => {
     const tr = document.createElement("tr");
+    tr.dataset.uid = m.uid;
 
-    const nameTd = document.createElement("td");
-    nameTd.dataset.label = "Member";
-    nameTd.className = "cell-name";
-    nameTd.textContent = member.fullName || "Unknown";
-    tr.appendChild(nameTd);
-
-    tr.appendChild(moneyTd("Contributed", member.totalContributed));
-    tr.appendChild(moneyTd("Borrowed", member.totalBorrowed));
-    tr.appendChild(moneyTd("Interest paid", member.totalInterestPaid));
-    tr.appendChild(moneyTd("Penalties paid", member.totalPenaltiesPaid));
-    if (showsCapital) {
-      tr.appendChild(moneyTd("Savings returned", member.capitalReturn, "cell-payout"));
-    }
-    tr.appendChild(moneyTd(interestColumnLabel, member.interestRefund, "cell-payout"));
-    tr.appendChild(moneyTd("Penalty share", member.penaltyShare, "cell-payout"));
-    tr.appendChild(moneyTd("Payout", member.payoutAmount, "cell-payout cell-success"));
-    if (showsLoanOffset) {
-      const hasOffset = member.loanOffset != null && Number(member.loanOffset) > 0;
-      if (hasOffset) {
-        tr.appendChild(moneyTd("Loan offset", member.loanOffset, "cell-payout"));
-      } else {
-        const blank = document.createElement("td");
-        blank.dataset.label = "Loan offset";
-        blank.className = "cell-right cell-nowrap cell-payout";
-        blank.textContent = "—";
-        tr.appendChild(blank);
+    const name = document.createElement("td");
+    name.dataset.label = "Member";
+    name.className = "cell-name";
+    name.textContent = m.fullName || "Unknown";
+    if (mode === "preview") {
+      if (m.isResigned) addMark(name, "resigned");
+      else if (m.isTerminated) addMark(name, "terminated");
+      if (m.adjusted) {
+        addMark(name, "set");
+        tr.classList.add("so-pinned");
+        name.title = `Payout set by the chair: ${m.adjustmentReason || ""}. Worked out: ${formatCurrency(m.payoutComputed)}.`;
+      } else if (m.payoutComputed != null) {
+        name.title = `Worked out before the chair's changes: ${formatCurrency(m.payoutComputed)}.`;
       }
-      // netPayout is server-computed (gross - offset); fall back to the gross
-      // payout only if an older response did not carry it.
-      tr.appendChild(moneyTd("Hand over", member.netPayout ?? member.payoutAmount, "cell-payout cell-success"));
     }
+    tr.appendChild(name);
 
+    tr.appendChild(mode === "preview" ? moneyTd("Savings back", m.capitalReturn) : dashTd("Savings back",
+      "The settled record does not keep savings back separately."));
+    tr.appendChild(profitTd(m.interestRefund, m.penaltyShare, "Profit share"));
+    tr.appendChild(moneyTd("Gross", m.payoutAmount));
+    tr.appendChild(m.loanOffset == null || ZERO_RE.test(String(m.loanOffset))
+      ? dashTd("Loan cleared", "No loan to clear.")
+      : moneyTd("Loan cleared", m.loanOffset));
+    tr.appendChild(takeHomeTd(m.netPayout));
+
+    if (canAdjust) {
+      const td = document.createElement("td");
+      td.dataset.label = (!m.isResigned || (summary && summary.exitPayoutPolicy === "principal_plus_share")) ? "Change" : "";
+      td.className = "cell-right";
+      const sharer = !m.isResigned || (summary && summary.exitPayoutPolicy === "principal_plus_share");
+      if (sharer) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "btn btn-secondary btn-sm";
+        btn.dataset.adjustUid = m.uid;
+        btn.textContent = m.adjusted ? "Change payout" : "Set payout";
+        btn.setAttribute("aria-label", `Set payout for ${m.fullName || "this member"}`);
+        td.appendChild(btn);
+      }
+      tr.appendChild(td);
+    }
     tbody.appendChild(tr);
   });
 }
 
+function renderTotals(summary, mode, canAdjust) {
+  const tfoot = byId("payoutTableFoot");
+  if (!tfoot) return;
+  tfoot.textContent = "";
+  const tr = document.createElement("tr");
+  const label = document.createElement("td");
+  label.dataset.label = "Member";
+  label.textContent = `Total (${summary.memberCount ?? 0} members)`;
+  tr.appendChild(label);
+  tr.appendChild(mode === "preview" ? moneyTd("Savings back", summary.capitalReturned)
+    : dashTd("Savings back", "The settled record does not keep savings back separately."));
+  tr.appendChild(profitTd(summary.groupInterestPool, summary.distributedPenalties, "Profit share"));
+  tr.appendChild(moneyTd("Gross", summary.totalPayout));
+  tr.appendChild(moneyTd("Loan cleared", summary.totalLoanOffset));
+  tr.appendChild(takeHomeTd(summary.totalNetPayout));
+  if (canAdjust) {
+    const td = document.createElement("td");
+    td.dataset.label = "";
+    tr.appendChild(td);
+  }
+  tfoot.appendChild(tr);
+}
+
+/** The preview summary: money held, to pay out, kept by the group, left after. One line each. */
+function renderPreviewSummary(s) {
+  const list = byId("summaryList");
+  if (!list) return;
+  list.textContent = "";
+  const kept = s.keptByGroup || {};
+  const estates = s.estatesPaidThisCycle || {};
+
+  addLine(list, "Money the group holds now", s.heldNow,
+    "All money paid in and approved, minus loans paid out and money already paid to members who left, as of today.");
+  addLine(list, "To pay out (take home)", s.toPayOut,
+    "The cash handed to members at share-out: the Take home total in the table below.");
+  addLine(list, "Service fees kept", kept.serviceFees,
+    "Service fees paid this cycle. They are kept by the group, never shared out.", "sub");
+  addLine(list, "Penalties not shared", kept.penaltiesNotShared,
+    "Penalties collected this cycle that the group's rules keep rather than share.", "sub", true);
+  addLine(list, "Savings not returned", kept.capitalNotReturned,
+    "Members' savings the group's rules keep at share-out.", "sub", true);
+  addLine(list, "Withheld by the exit rule", kept.withheld,
+    "Payout kept back from members who left during the cycle, by the group's exit rule.", "sub", true);
+  addLine(list, "Kept from leavers' loans", kept.exitOffsetCharges,
+    "Interest and penalties collected when a resigned member's loan was cleared from their payout.", "sub", true);
+  addLine(list, "Interest already paid to estates", estates.interestShareAlreadyPaid,
+    "The interest share already paid to the estate of a member who died this cycle.", "sub", true);
+  addLine(list, "Penalties already paid to estates", estates.penaltyShareAlreadyPaid,
+    "The penalty share already paid to the estate of a member who died this cycle.", "sub", true);
+  addLine(list, "Left after the share-out", s.leftAfter,
+    "Money the group holds now minus the take home total. Negative means the group cannot pay everyone.", "total");
+
+  const alerts = byId("summaryAlerts");
+  if (!alerts) return;
+  alerts.textContent = "";
+  if (s.balances !== true) {
+    alerts.appendChild(alertBox("These figures do not balance, so this cycle cannot be settled. Nothing has been "
+      + "written. Please report it to support."));
+  }
+  if (s.cashSufficient === false) {
+    alerts.appendChild(alertBox(`The group holds ${formatCurrency(s.heldNow)} but the take home total is `
+      + `${formatCurrency(s.toPayOut)}. Collect the missing money before settling.`));
+  }
+}
+
+function renderSettledSummary(s) {
+  const list = byId("summaryList");
+  if (!list) return;
+  list.textContent = "";
+  addLine(list, "Handed over (take home)", s.totalNetPayout,
+    "The cash handed to members when the cycle was settled.");
+  addLine(list, "Loans cleared from payouts", s.totalLoanOffset,
+    "Loan balances taken out of members' payouts at settle.");
+  addLine(list, "Withheld, kept by the group", s.totalWithheld,
+    "Payout kept back from members who left or were terminated.", "", true);
+  const alerts = byId("summaryAlerts");
+  if (!alerts) return;
+  alerts.textContent = "";
+  if (s.balances === false) {
+    alerts.appendChild(alertBox("The stored figures do not balance. Please report it to support."));
+  }
+}
+
+/** Items that stop settling, each with the next action. Shown before the Settle button. */
+function renderBlockers(s) {
+  const section = byId("blockersSection");
+  const list = byId("blockerList");
+  if (!section || !list) return;
+  list.textContent = "";
+  const gid = encodeURIComponent(currentGroupId || "");
+
+  (Array.isArray(s.shortfalls) ? s.shortfalls : []).forEach((f) => {
+    addBlocker(list, `${f.fullName || "A member"} owes ${formatCurrency(f.owes)} on loans; the payout is `
+      + `${formatCurrency(f.payout)}, short by ${formatCurrency(f.shortBy)}. The member or a guarantor must pay `
+      + "this first.", "Open Loans", `manage_loans.html?groupId=${gid}`);
+  });
+  const pp = Number(s.pendingPayments) || 0;
+  if (pp > 0) {
+    addBlocker(list, `${pp} ${pp === 1 ? "payment is" : "payments are"} waiting for approval.`,
+      "Open Payments", `manage_payments.html?groupId=${gid}&tab=pending`);
+  }
+  const pr = Number(s.pendingLoanRepayments) || 0;
+  if (pr > 0) {
+    addBlocker(list, `${pr} loan ${pr === 1 ? "repayment is" : "repayments are"} waiting for approval.`,
+      "Open Loans", `manage_loans.html?groupId=${gid}`);
+  }
+  const estates = Array.isArray(s.unsettledEstates) ? s.unsettledEstates : [];
+  if (estates.length) {
+    const names = estates.map((e) => (e && e.fullName) || "a member").join(", ");
+    addBlocker(list, `Settle the estate of ${names} first.`, "Open Members", `manage_members.html?groupId=${gid}`);
+  }
+  if (s.cashSufficient === false) {
+    addBlocker(list, "The group does not hold enough money to pay every take home amount.");
+  }
+  if (s.balances !== true) {
+    addBlocker(list, "The figures do not balance. Report it to support.");
+  }
+  section.hidden = list.children.length === 0;
+}
+
+function renderSettleSection(summary) {
+  const section = byId("settleSection");
+  if (!section) return;
+  hideConfirmPanel();
+  if (currentUserRole !== "senior_admin") {
+    section.hidden = true;
+    return;
+  }
+  section.hidden = false;
+  setSettleError("");
+  updateSettleButton(summary);
+}
+
+function updateSettleButton(summary) {
+  const btn = byId("settleBtn");
+  const hint = byId("settleHint");
+  const can = !!summary && summary.canSettle === true && !adjustInFlight;
+  if (btn) btn.disabled = !can;
+  if (hint) {
+    hint.textContent = summary && summary.canSettle === true
+      ? "Final. It cannot be undone in the app."
+      : "Clear the items above first.";
+  }
+}
+
+// ── D8 adjustments (senior admin; the server re-checks) ───────────────────
+
+function openAdjustPanel(uid) {
+  const m = (preview && Array.isArray(preview.members) ? preview.members : []).find((r) => r.uid === uid);
+  if (!m) return;
+  editingUid = uid;
+  const panel = byId("adjustPanel");
+  const title = byId("adjustTitle");
+  if (title) title.textContent = `Set payout for ${m.fullName || "this member"}`;
+  const existing = adjustments.find((a) => a.uid === uid);
+  const amount = byId("adjAmount");
+  if (amount) amount.value = existing ? existing.amount : String(m.payoutAmount ?? "");
+  const reason = byId("adjReason");
+  if (reason) reason.value = existing ? existing.reason : "";
+  setAdjError("");
+  if (panel) {
+    panel.hidden = false;
+    panel.scrollIntoView({block: "nearest"});
+  }
+  amount?.focus();
+}
+
+function closeAdjustPanel() {
+  editingUid = null;
+  const panel = byId("adjustPanel");
+  if (panel) panel.hidden = true;
+  setAdjError("");
+}
+
+async function applyAdjustment() {
+  if (!editingUid || adjustInFlight) return;
+  const amount = (byId("adjAmount")?.value || "").trim().replace(/,/g, "");
+  const reason = (byId("adjReason")?.value || "").trim();
+  // UX checks only; the server applies the same rules (and more) and answers 422.
+  if (!AMOUNT_RE.test(amount)) {
+    setAdjError("Enter an amount like 15000 or 15000.50 (no minus sign, at most 2 decimals).");
+    return;
+  }
+  if (!reason) {
+    setAdjError("Give a reason for this change.");
+    return;
+  }
+  const next = adjustments.filter((a) => a.uid !== editingUid).concat([{uid: editingUid, amount, reason}]);
+  const ok = await sendAdjustments(next);
+  if (ok) closeAdjustPanel();
+}
+
+async function clearAdjustments() {
+  if (adjustInFlight) return;
+  closeAdjustPanel();
+  await sendAdjustments([]);
+}
+
 /**
- * A single money table cell. `value` is passed straight to formatCurrency —
- * no arithmetic, no unwrapping. formatCurrency itself already treats a
- * missing/undefined field as "MWK 0.00", so an optional field never renders
- * unit-less.
+ * POST the WHOLE list; only a 200 replaces the list and the table. A refusal keeps the last accepted figures.
+ * @return {Promise<boolean>}
  */
-function moneyTd(label, value, extraClass) {
+async function sendAdjustments(next) {
+  const seq = ++requestSeq;
+  adjustInFlight = true;
+  updateSettleButton(preview && preview.summary);
+  const apply = byId("adjApply");
+  if (apply) apply.disabled = true;
+  try {
+    const data = next.length
+      ? await apiPost("cycle.payout.adjust", {groupId: currentGroupId, adjustments: next})
+      : await apiGet("cycle.payout.preview", {groupId: currentGroupId});
+    if (seq !== requestSeq) return false;
+    adjustments = next;
+    adjustInFlight = false;
+    renderPreview(data);
+    return true;
+  } catch (error) {
+    if (seq !== requestSeq) return false;
+    if (error instanceof ApiError && error.status === 401) {
+      redirectToLogin();
+      return false;
+    }
+    const msg = error instanceof ApiError && error.status === 403
+      ? "Only the group's senior admin can change payouts."
+      : errorText(error, "The change could not be checked. Please try again.");
+    if (editingUid) setAdjError(msg);
+    else showToast(msg, "error");
+    return false;
+  } finally {
+    if (seq === requestSeq) {
+      adjustInFlight = false;
+      updateSettleButton(preview && preview.summary);
+    }
+    if (apply) apply.disabled = false;
+  }
+}
+
+function setAdjError(text) {
+  const e = byId("adjError");
+  if (!e) return;
+  e.textContent = text;
+  e.hidden = !text;
+}
+
+// ── Settle ─────────────────────────────────────────────────────────────────
+
+function showConfirmPanel() {
+  const s = (preview && preview.summary) || {};
+  const text = byId("confirmSummaryText");
+  if (text) {
+    const extra = adjustments.length
+      ? ` It includes ${adjustments.length} ${adjustments.length === 1 ? "payout" : "payouts"} you set.`
+      : "";
+    text.textContent = `Settle the cycle for ${s.memberCount ?? 0} members: ${formatCurrency(s.toPayOut)} `
+      + `is handed over in cash and ${formatCurrency(s.totalLoanOffset)} of loans is cleared.${extra} `
+      + "This cannot be undone in the app.";
+  }
+  const cb = byId("confirmCheckbox");
+  if (cb) cb.checked = false;
+  const confirmBtn = byId("confirmSettleBtn");
+  if (confirmBtn) confirmBtn.disabled = true;
+  const panel = byId("confirmPanel");
+  if (panel) panel.hidden = false;
+  byId("settleBtn")?.setAttribute("aria-expanded", "true");
+}
+
+function hideConfirmPanel() {
+  const panel = byId("confirmPanel");
+  if (panel) panel.hidden = true;
+  const cb = byId("confirmCheckbox");
+  if (cb) cb.checked = false;
+  const confirmBtn = byId("confirmSettleBtn");
+  if (confirmBtn) confirmBtn.disabled = true;
+  byId("settleBtn")?.setAttribute("aria-expanded", "false");
+}
+
+/** confirm is the boolean literal true; the same accepted adjustments are sent. Double-clicks are ignored. */
+async function handleConfirmSettle() {
+  const btn = byId("confirmSettleBtn");
+  if (!btn || btn.disabled || adjustInFlight) return;
+  if (!byId("confirmCheckbox")?.checked) return;
+  btn.disabled = true;
+  setSettleError("");
+  try {
+    await apiPost("cycle.settle", {groupId: currentGroupId, confirm: true, adjustments});
+    showToast("Cycle settled. This is now the final record.", "success");
+    hideConfirmPanel();
+    adjustments = [];
+    await loadShareoutData();
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 401) {
+      redirectToLogin();
+      return;
+    }
+    hideConfirmPanel();
+    if (error instanceof ApiError && error.status === 409 && /already been settled/.test(error.message || "")) {
+      showToast("This cycle was already settled.", "info");
+      await loadShareoutData();
+      return;
+    }
+    const msg = error instanceof ApiError && error.status === 403
+      ? "Only the group's senior admin can settle a cycle."
+      : errorText(error, "The cycle could not be settled. Please try again.");
+    setSettleError(`Not settled: ${msg}`);
+  }
+}
+
+function setSettleError(text) {
+  const e = byId("settleError");
+  if (!e) return;
+  e.textContent = text;
+  e.hidden = !text;
+}
+
+// ── Cells and lines ──────────────────────────────────────────────────────
+
+function moneyTd(label, value) {
   const td = document.createElement("td");
   td.dataset.label = label;
-  td.className = extraClass ? `cell-right cell-nowrap ${extraClass}` : "cell-right cell-nowrap";
+  td.className = "cell-right cell-nowrap";
   td.textContent = formatCurrency(value);
   return td;
 }
 
-function renderPoolSummary(summary, mode) {
-  const grid = poolSummaryGridEl();
-  if (!grid) return;
-  grid.textContent = "";
+function dashTd(label, title) {
+  const td = document.createElement("td");
+  td.dataset.label = label;
+  td.className = "cell-right cell-nowrap cell-muted";
+  td.textContent = "—";
+  if (title) td.title = title;
+  return td;
+}
 
-  // summary.shareOutPenalties only exists in the preview payload (per the
-  // brief's contract, the settled summary omits it) — shown verbatim when
-  // present, never inferred from another field.
-  const shareOutValue = typeof summary.shareOutPenalties === "boolean"
-    ? (summary.shareOutPenalties ? "Yes" : "No")
-    : "—";
+/** Interest and penalty share as the server sent them; never summed here. */
+function profitTd(interest, penalty, label) {
+  const td = document.createElement("td");
+  td.dataset.label = label;
+  td.className = "cell-right cell-nowrap";
+  const hasPenalty = penalty != null && !ZERO_RE.test(String(penalty));
+  td.textContent = hasPenalty
+    ? `${formatCurrency(interest)} + ${formatCurrency(penalty)}`
+    : formatCurrency(interest);
+  td.title = `Interest share ${formatCurrency(interest)}; penalty share ${formatCurrency(penalty)}`;
+  return td;
+}
 
-  const tiles = [
-    {title: "Interest Pool", value: formatCurrency(summary.groupInterestPool), meta: "Total interest collected this cycle"},
-    {title: "Penalty Pool", value: formatCurrency(summary.groupPenaltyPool), meta: "Total penalties collected this cycle"},
-    {title: "Penalties Shared Out", value: shareOutValue, meta: "Group rule for this cycle"},
-    {title: "Penalties Distributed", value: formatCurrency(summary.distributedPenalties), meta: "Actually paid out to members"},
-    {title: "Total Payout", value: formatCurrency(summary.totalPayout), meta: mode === "settled" ? "Paid out to members" : "Would be paid out to members"},
-    {title: "Member Count", value: String(summary.memberCount ?? 0), meta: "Members included in this cycle"},
-  ];
+/** Take home; a negative server string ("-1500.00") is shown as red "(MWK 1,500.00)" + "owes the group". */
+function takeHomeTd(value) {
+  const td = document.createElement("td");
+  td.dataset.label = "Take home";
+  td.className = "cell-right cell-nowrap";
+  const s = value == null ? "" : String(value).trim();
+  if (s.startsWith("-") && !ZERO_RE.test(s)) {
+    td.classList.add("cell-danger");
+    td.textContent = `(${formatCurrency(s.slice(1))})`;
+    const note = document.createElement("span");
+    note.className = "so-owes";
+    note.textContent = "owes the group";
+    td.appendChild(note);
+  } else {
+    td.classList.add("cell-success");
+    td.textContent = formatCurrency(s);
+  }
+  return td;
+}
 
-  // Plain figure cards (no rows stand behind a pool figure), each with its "?".
-  tiles.forEach((tile) => {
-    const card = el("div", "bn-stat");
-    const title = el("span", "bn-stat-label");
-    title.setAttribute("data-info-label", "");
-    title.textContent = tile.title;
-    const value = el("span", "bn-stat-value");
-    value.textContent = tile.value;
-    card.append(title, value);
-    grid.appendChild(card);
-    attachCardInfo(card, {
-      label: `About ${tile.title}`,
-      content: infoContent({title: tile.title, description: tile.meta}),
-    });
-  });
-
-  attachColumnHelp("#payoutTable", {
-    "Contributed": "Everything this member has paid in this cycle (seed money, monthly contributions and fees), from the server.",
-    "Borrowed": "Loan principal paid out to this member this cycle.",
-    "Interest paid": "Interest this member paid on their own loans this cycle.",
-    "Penalties paid": "Penalties this member has paid this cycle.",
-    "Interest refund": "The interest this member personally paid, returned to them at share-out.",
-    "Penalty share": "An equal slice of the penalty pool, only when the group's rules share penalties out.",
-    "Savings returned": "The member's contributed capital, returned only when the group's rules say so.",
-    "Payout": "What this member receives at share-out, as worked out by the server.",
-  });
+function addMark(td, text) {
+  const span = document.createElement("span");
+  span.className = "so-mark";
+  span.textContent = `(${text})`;
+  td.appendChild(span);
 }
 
 /**
- * The explicit reconciliation line./**
- * The explicit reconciliation line. Renders `summary.balances` exactly as
- * the server sent it — never computed here.
+ * One summary line with its "?" helper. `kind` "sub" indents, "total" bolds. `hideZero` drops a line whose
+ * server string is zero (compact: only what applies to this group).
  */
-function renderReconciliation(summary) {
-  const banner = reconciliationBannerEl();
-  if (!banner) return;
-  banner.textContent = "";
-
-  const balances = summary.balances === true;
-  banner.className = balances ? "alert alert-success" : "alert alert-danger";
-
-  /* The sentence must name EVERY component of the total, or it asserts a
-     balance the figures beside it do not show. When capital is being returned
-     it is by far the largest part of the payout — omitting it would have the
-     line claim 377,683.34 "equals the interest pool plus penalties" (12,583.34). */
-  const headline = document.createElement("p");
-  headline.textContent = balances
-    ? (showsCapital
-       ? "Reconciles: total payout equals the savings returned plus the interest pool plus the penalties distributed."
-       : "Reconciles: total payout equals the interest pool plus the penalties distributed.")
-    : "DOES NOT RECONCILE — this cycle cannot be settled.";
-  banner.appendChild(headline);
-
-  const detail = document.createElement("p");
-  detail.className = "cell-muted";
-  const parts = [`Total payout: ${formatCurrency(summary.totalPayout)}`];
-  if (showsCapital && summary.capitalReturned != null) {
-    parts.push(`Savings returned: ${formatCurrency(summary.capitalReturned)}`);
+function addLine(list, label, value, help, kind, hideZero) {
+  if (value == null) return;
+  const s = String(value).trim();
+  if (hideZero && ZERO_RE.test(s)) return;
+  const li = document.createElement("li");
+  if (kind) li.className = `so-${kind}`;
+  const l = document.createElement("span");
+  l.className = "so-label";
+  const t = document.createElement("span");
+  t.setAttribute("data-info-label", "");
+  t.textContent = label;
+  l.appendChild(t);
+  const v = document.createElement("span");
+  v.className = "so-value";
+  if (s.startsWith("-") && !ZERO_RE.test(s)) {
+    v.classList.add("so-neg");
+    v.textContent = `(${formatCurrency(s.slice(1))})`;
+  } else {
+    v.textContent = formatCurrency(s);
   }
-  parts.push(`Interest pool: ${formatCurrency(summary.groupInterestPool)}`);
-  parts.push(`Penalties distributed: ${formatCurrency(summary.distributedPenalties)}`);
-  detail.textContent = parts.join(" · ");
-  banner.appendChild(detail);
+  li.append(l, v);
+  list.appendChild(li);
+  attachCardInfo(l, {label: `About ${label}`, content: infoContent({title: label, description: help})});
 }
 
-/**
- * Settle block: only shown in preview mode to a senior_admin, and only
- * enabled when the server says the cycle balances. This is UX only — the
- * real gate is require_role($groupId, ['senior_admin']) inside cycle.settle.
- */
-function renderSettleSection(mode, summary) {
-  const section = settleSectionEl();
-  if (!section) return;
-
-  hideConfirmPanel();
-
-  if (mode !== "preview" || currentUserRole !== "senior_admin") {
-    section.hidden = true;
-    pendingSettleSummary = null;
-    return;
+function addBlocker(list, text, linkLabel, href) {
+  const li = document.createElement("li");
+  li.appendChild(document.createTextNode(text));
+  if (linkLabel && href) {
+    const a = document.createElement("a");
+    a.href = href;
+    a.textContent = linkLabel;
+    li.appendChild(a);
   }
-
-  section.hidden = false;
-  pendingSettleSummary = summary;
-
-  const canSettle = summary.balances === true;
-  const btn = settleBtnEl();
-  if (btn) {
-    btn.disabled = !canSettle;
-    btn.title = canSettle ? "" : "This cycle does not reconcile and cannot be settled.";
-  }
+  list.appendChild(li);
 }
 
-function showConfirmPanel() {
-  const summary = pendingSettleSummary || {};
-  const text = confirmSummaryTextEl();
-  if (text) {
-    text.textContent = `This will settle the cycle for ${summary.memberCount ?? 0} member(s), `
-      + `totalling ${formatCurrency(summary.totalPayout)}. This cannot be undone in the app.`;
-  }
-  const checkbox = confirmCheckboxEl();
-  if (checkbox) checkbox.checked = false;
-  const confirmBtn = confirmSettleBtnEl();
-  if (confirmBtn) confirmBtn.disabled = true;
-  const panel = confirmPanelEl();
-  if (panel) panel.hidden = false;
-  settleBtnEl()?.setAttribute("aria-expanded", "true");
+function alertBox(text) {
+  const div = document.createElement("div");
+  div.className = "alert alert-danger so-alert";
+  div.setAttribute("role", "alert");
+  div.textContent = text;
+  return div;
 }
 
-function hideConfirmPanel() {
-  const panel = confirmPanelEl();
-  if (panel) panel.hidden = true;
-  const checkbox = confirmCheckboxEl();
-  if (checkbox) checkbox.checked = false;
-  const confirmBtn = confirmSettleBtnEl();
-  if (confirmBtn) confirmBtn.disabled = true;
-  settleBtnEl()?.setAttribute("aria-expanded", "false");
+// ── Load-path messages and small helpers ─────────────────────────────────
+
+function showContent() {
+  const msg = byId("shareoutMessage");
+  if (msg) msg.textContent = "";
+  const content = byId("shareoutContent");
+  if (content) content.hidden = false;
 }
 
-/**
- * Confirm settlement. Disables the confirm button for the duration of the
- * request so a double-tap cannot settle twice. confirm is sent as the
- * boolean literal `true`, never a string or 1.
- */
-async function handleConfirmSettle() {
-  const btn = confirmSettleBtnEl();
-  if (!btn || btn.disabled) return;
-  if (!confirmCheckboxEl()?.checked) return;
-
-  btn.disabled = true;
-  try {
-    const result = await apiPost("cycle.settle", {groupId: currentGroupId, confirm: true});
-    showToast("Cycle settled. This is now the final record.", "success");
-    hideConfirmPanel();
-
-    await loadShareoutData();
-  } catch (error) {
-    handleSettleError(error);
-    btn.disabled = false;
+function showLoadMessage(title, description) {
+  const msg = byId("shareoutMessage");
+  if (msg) {
+    msg.textContent = "";
+    msg.appendChild(emptyState({title, description}));
   }
-}
-
-/**
- * Every cycle.settle refusal handled explicitly, keyed on status + the
- * server's own message text — no generic "something went wrong" fallback for
- * a recognized refusal.
- */
-function handleSettleError(error) {
-  if (!(error instanceof ApiError)) {
-    console.error("cycle.settle failed", error);
-    showToast("Unable to reach the server. Please try again.", "error");
-    return;
-  }
-
-  if (error.status === 401) {
-    redirectToLogin();
-    return;
-  }
-
-  if (error.status === 403) {
-    showToast("Only a senior admin can settle a cycle.", "error");
-    return;
-  }
-
-  const msg = error.message || "";
-
-  if (error.status === 409 && msg === SETTLE_MESSAGES.ALREADY_SETTLED) {
-    // The record now exists — flip the page into settled state.
-    showToast(msg, "info");
-    hideConfirmPanel();
-    loadShareoutData();
-    return;
-  }
-
-  if (
-    (error.status === 422 && msg === SETTLE_MESSAGES.CONFIRM) ||
-    (error.status === 409 && msg === SETTLE_MESSAGES.NO_CYCLE) ||
-    (error.status === 409 && msg === SETTLE_MESSAGES.NO_MEMBERS) ||
-    (error.status === 500 && msg === SETTLE_MESSAGES.NOT_BALANCED)
-  ) {
-    showToast(msg, "error");
-    return;
-  }
-
-  // Any other server-supplied message is still shown verbatim — the
-  // server's own words, never a paraphrase.
-  showToast(msg || "The server rejected the settlement request.", "error");
-}
-
-// ── Load-path empty/error state ────────────────────────────────────────────
-function showLoadMessage(text) {
-  const msgText = shareoutMessageText();
-  if (msgText) msgText.textContent = text;
-  const msg = shareoutMessage();
-  if (msg) msg.hidden = false;
-  const msgSection = document.getElementById("shareoutMessageSection");
-  if (msgSection) msgSection.hidden = false;
-  const content = shareoutContent();
+  const content = byId("shareoutContent");
   if (content) content.hidden = true;
 }
 
-function hideLoadMessage() {
-  const msg = shareoutMessage();
-  if (msg) msg.hidden = true;
-  const msgSection = document.getElementById("shareoutMessageSection");
-  if (msgSection) msgSection.hidden = true;
-}
-
-// ── Helpers ──────────────────────────────────────────────────────────────
-function el(tag, className) {
-  const node = document.createElement(tag);
-  if (className) node.className = className;
-  return node;
-}
-
-function emptyState(icon, text) {
-  const wrap = el("div", "empty-state");
-  const p = el("p", "empty-state-text");
-  p.textContent = text;
-  wrap.append(p);
-  return wrap;
-}
-
-function formatDateLabel(value) {
-  if (!value) return "an unknown date";
-  const d = new Date(value);
-  return Number.isNaN(d.getTime()) ? String(value) : d.toLocaleString();
+/** The server's own sentence for a refusal (they are plain words); a fallback for anything else. */
+function errorText(error, fallback) {
+  if (error instanceof ApiError && error.message && error.status !== 500) return error.message;
+  if (error instanceof ApiError && error.status === 500 && /does not balance/.test(error.message || "")) {
+    return error.message;
+  }
+  return fallback;
 }
 
 function showSpinner(show) {
-  const node = spinner();
+  const node = byId("spinner");
   if (node) node.classList.toggle("hidden", !show);
 }
 
@@ -657,7 +830,7 @@ function handleApiError(error, fallback) {
       showToast("You do not have permission to view this.", "error");
       return;
     }
-    showToast(error.message || fallback, "error");
+    showToast(errorText(error, fallback), "error");
     return;
   }
   console.error(fallback, error);
@@ -665,20 +838,21 @@ function handleApiError(error, fallback) {
 }
 
 function showToast(message, type = "info") {
-  const container = document.getElementById("toastContainer");
+  const container = byId("toastContainer");
   if (!container) {
     console.log(`[${type}] ${message}`);
     return;
   }
-  const toast = el("div", `toast toast-${type}`);
+  const toast = document.createElement("div");
+  toast.className = `toast toast-${type}`;
   const span = document.createElement("span");
   span.textContent = message;
-  const close = el("button", "toast-close");
-  close.textContent = "×"; // static entity, no user data
+  const close = document.createElement("button");
+  close.className = "toast-close";
+  close.textContent = "×";
   close.addEventListener("click", () => toast.remove());
   toast.append(span, close);
   container.appendChild(toast);
-
   setTimeout(() => toast.classList.add("show"), 10);
   setTimeout(() => {
     toast.classList.remove("show");
