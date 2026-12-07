@@ -27,9 +27,9 @@
     .dash-filter-label { font-size: var(--bn-text-sm); font-weight: 600; color: var(--bn-gray-700); white-space: nowrap; }
     .dash-scope-note { margin: 0 0 var(--bn-space-3); font-size: var(--bn-text-xs); line-height: 1.45; color: var(--bn-gray-700); max-width: 62ch; }
 
-    /* Money figures are long (MWK 1,790,000.00): three cards across on wide screens, two below. */
-    .bn-stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    @media (min-width: 900px) { .bn-stat-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+    /* Money figures are long (MWK 1,790,000.00): three cards across, one per row on a phone. */
+    .bn-stat-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    @media (max-width: 639px) { .bn-stat-grid { grid-template-columns: minmax(0, 1fr); } }
     .bn-stat-value { white-space: nowrap; }
     @media (max-width: 480px) { .bn-stat-value { white-space: normal; overflow-wrap: anywhere; } }
     #totalArrearsStat.is-owed .bn-stat-value { color: var(--bn-danger-dark); }
@@ -590,20 +590,13 @@
   <main class="main-content" id="mainContent">
    <div class="dashboard-content">
 
-    <!-- Page head: who and which group, plus the two things a member does most. -->
-    <header class="bn-page-head">
-      <div class="bn-page-head-text">
-        <h1 class="bn-page-title" id="userName">User</h1>
-        <p class="bn-page-context current-group-display" id="currentGroupDisplay" style="display: none;">
-          <span id="currentGroupIcon" hidden></span>
-          <span id="currentGroupName"></span>
-        </p>
-      </div>
-      <div class="bn-page-actions">
+    <!-- Action bar: the two things a member does most. The title is the top bar's (no second heading). -->
+    <div class="bn-actionbar">
+      <div class="bn-actionbar-right">
         <button type="button" class="btn btn-secondary" id="uploadPaymentBtn">Upload payment</button>
         <button type="button" class="btn btn-primary" id="requestLoanBtn">Request loan</button>
       </div>
-    </header>
+    </div>
 
     <!-- Loading Overlay -->
     <div class="spinner-overlay hidden" id="spinner">
@@ -613,7 +606,7 @@
       </div>
     </div>
 
-    <!-- Month picker: narrows Contributed and Awaiting approval only (a one-line note says so). -->
+    <!-- Month picker: narrows Paid and Waiting for approval only (a one-line note says so). -->
     <div class="bn-toolbar dash-filter">
       <label for="dashboardMonthFilter" class="dash-filter-label">Contributions month</label>
       <select id="dashboardMonthFilter" class="form-select" aria-label="Filter contributions by month">
@@ -637,39 +630,22 @@
          figure has no rows behind it is turned into a plain card). Ids are queried by the script. -->
     <div class="bn-stat-grid" id="statGrid">
       <a class="bn-stat-link" id="totalArrearsStat" href="#whatIOweCard">
-        <span class="bn-stat-label" data-info-label>Total arrears</span>
+        <span class="bn-stat-label" data-info-label>Overdue</span>
         <span class="bn-stat-value" id="totalArrears">MWK 0</span>
         <div class="bn-stat-sub hero-stat-details" id="totalArrearsDetails"></div>
         <div class="hero-stat-popover" id="totalArrearsPopover" role="status" hidden></div>
       </a>
       <a class="bn-stat-link" id="totalContributedStat" href="user_analytics.html?view=contributions#statement">
-        <span class="bn-stat-label" data-info-label id="totalContributedLabel">Contributed</span>
+        <span class="bn-stat-label" data-info-label id="totalContributedLabel">Paid this month</span>
         <span class="bn-stat-value" id="totalContributed">MWK 0</span>
         <div class="bn-stat-sub hero-stat-details" id="totalContributedDetails"></div>
         <div class="hero-stat-popover" id="totalContributedPopover" role="status" hidden>Your own approved and completed contributions, totalled for the period shown by the month filter above (a single month, or the whole year).</div>
       </a>
       <a class="bn-stat-link" id="activeLoansStat" href="loan_payments.html">
-        <span class="bn-stat-label" data-info-label>Loans</span>
+        <span class="bn-stat-label" data-info-label>My loans</span>
         <span class="bn-stat-value" id="activeLoans"><span>0</span></span>
         <div class="bn-stat-sub" id="activeLoansDetails"></div>
         <div class="hero-stat-popover" id="activeLoansPopover" role="status" hidden>Loans issued to you that are approved or disbursed and not yet fully repaid.</div>
-      </a>
-      <a class="bn-stat-link" id="pendingPaymentsStat" href="#pendingPaymentsCard">
-        <span class="bn-stat-label" data-info-label id="pendingPaymentsLabel">Awaiting approval</span>
-        <span class="bn-stat-value" id="pendingPayments">0</span>
-        <div class="bn-stat-sub hero-stat-details"></div>
-        <div class="hero-stat-popover" id="pendingPaymentsPopover" role="status" hidden></div>
-      </a>
-      <div class="bn-stat-link" id="borrowingPowerStat" role="button" tabindex="0">
-        <span class="bn-stat-label" data-info-label>Borrowing power</span>
-        <span class="bn-stat-value" id="borrowingPowerValue">—</span>
-        <div class="bn-stat-sub" id="borrowingPowerDetails">Checking what you qualify for…</div>
-        <div class="hero-stat-popover" id="borrowingPowerPopover" role="status" hidden></div>
-      </div>
-      <a class="bn-stat-link" id="membersStat" href="contacts.html">
-        <span class="bn-stat-label" data-info-label>Group members</span>
-        <span class="bn-stat-value" id="totalMembers"><span>0</span></span>
-        <div class="hero-stat-popover" id="membersPopover" role="status" hidden>The total number of members currently belonging to this group.</div>
       </a>
     </div>
 
@@ -705,17 +681,21 @@
       <div class="bn-section-body is-flush" id="upcomingPayments"></div>
     </section>
 
-    <!-- Group Lending: visible to every member, by design (loans.transparency, member-gated). -->
+    <!-- Loans in the group: visible to every member, by design (loans.transparency, member-gated).
+         Closed until the member opens it; the data is still loaded and rendered. -->
     <section class="bn-section" id="groupLendingCard" hidden>
       <div class="bn-section-head">
-        <h2 class="bn-section-title" data-info-label>Group lending</h2>
-        <div class="bn-section-actions"><span class="bn-chip bn-chip-info" id="groupLendingMonth"></span></div>
+        <h2 class="bn-section-title" data-info-label>Loans in the group</h2>
+        <div class="bn-section-actions">
+          <span class="bn-chip bn-chip-info" id="groupLendingMonth"></span>
+          <button type="button" class="btn btn-ghost btn-sm" id="groupLendingToggle" aria-expanded="false" aria-controls="groupLendingBody">Show</button>
+        </div>
       </div>
-      <div class="bn-section-body" id="groupLendingBody"></div>
+      <div class="bn-section-body" id="groupLendingBody" hidden></div>
     </section>
 
-    <!-- Notifications -->
-    <section class="bn-section" id="notificationsCard">
+    <!-- Notifications: shown only while something unread is waiting. -->
+    <section class="bn-section" id="notificationsCard" hidden>
       <div class="bn-section-head">
         <h2 class="bn-section-title" data-info-label>Notifications</h2>
         <div class="bn-section-actions">
@@ -1383,6 +1363,6 @@
   <!-- Scripts -->
   <script type="module" src="../scripts/page-bootstrap.js?v=20261204"></script>
   <script type="module" src="../scripts/user-dashboard-view-groups.js?v=20261204"></script>
-  <script type="module" src="../scripts/user_dashboard_sql.js?v=20261207"></script>
+  <script type="module" src="../scripts/user_dashboard_sql.js?v=20261210"></script>
 </body>
 </html>

@@ -481,6 +481,69 @@ async function shellFlow(ctx) {
   });
 }
 
+/** U1c member pages: the dashboard shows 3 figure cards; My statement shows 3, no trend chart, plain words. Saves 1280 + 375 shots. */
+async function memberPagesFlow(ctx) {
+  const { step } = ctx;
+  ctx.setPhase('member-pages');
+  const mctx = await ctx.newContext();
+  const mem = await ctx.newTab('member-u1c', mctx, 1280, 900, false);
+  await step('member pages', 'member signs in (fresh context)', async () => {
+    await ctx.login(mem, ctx.member.email, ctx.member.pw);
+    await mem.waitFor(`!/login\.html/.test(location.pathname)`, 20000, 'leave login');
+    return { ok: true };
+  });
+  const cards = () => mem.js(`(()=>{const g=document.getElementById('statGrid')||document.querySelector('.bn-stat-grid');
+    const c=g?Array.from(g.children).filter(e=>e.offsetParent!==null):[];
+    return {n:c.length,labels:c.map(e=>{const l=e.querySelector('.bn-stat-label');return l?l.textContent.replace('?','').trim():''}),
+      h1:document.querySelectorAll('.bn-page-title, .page-subtitle').length, scrollW:document.documentElement.scrollWidth, innerW:window.innerWidth};})()`);
+  await step('member pages', 'member dashboard shows 3 cards (Overdue, Paid, My loans), no second heading, no sideways scroll at 375px', async () => {
+    await mem.nav('/pages/user_dashboard.html');
+    await mem.waitFor(`!!document.getElementById('statGrid') && !!document.querySelector('#whatIOweBody')`, 30000, 'dashboard');
+    await ctx.sleep(3000);
+    await mem.waitFor(`!document.getElementById('spinner') || document.getElementById('spinner').classList.contains('hidden')`, 30000, 'spinner gone');
+    const w = await cards();
+    // Group lending: closed by default; one click opens it (only present when the server returned the data).
+    const lend = await mem.js(`(()=>{const c=document.getElementById('groupLendingCard'),b=document.getElementById('groupLendingBody'),t=document.getElementById('groupLendingToggle');
+      if(!c||c.hidden)return {present:false};const closed=b.hidden;t.click();return {present:true,closed,openAfterClick:!b.hidden,width:b.getBoundingClientRect().width};})()`);
+    await mem.shot('13_member_dashboard_1280');
+    await mem.emulate(375, 812, true);
+    await ctx.sleep(800);
+    const n = await cards();
+    await mem.shot('13_member_dashboard_375');
+    await mem.emulate(1280, 900, false);
+    const ok = w.n === 3 && /^Overdue$/.test(w.labels[0]) && /^Paid /.test(w.labels[1]) && /^My loans$/.test(w.labels[2])
+      && w.h1 === 0 && n.scrollW <= n.innerW + 1 && (!lend.present || (lend.closed && lend.openAfterClick && lend.width > 100));
+    return { ok, detail: JSON.stringify({ wide: w, narrow: n, lend }) };
+  });
+  await step('member pages', 'My statement: 3 cards, no trend chart, no raw codes, no sideways scroll at 375px', async () => {
+    await mem.nav('/pages/user_analytics.html');
+    await mem.waitFor(`!!document.getElementById('statementContributions') && document.querySelectorAll('#statementContributions tr').length>0`, 30000, 'statement');
+    await ctx.sleep(2500);
+    const w = await cards();
+    const info = await mem.js(`({chart:!!document.getElementById('chartContainer'), raw:/\b(seed_money|monthly_contribution|service_fee|disbursement)\b/.test(document.getElementById('statement').innerText), accounting:!!document.getElementById('acctDownloadXlsx')})`);
+    await mem.shot('13_member_statement_1280');
+    await mem.emulate(375, 812, true);
+    await ctx.sleep(800);
+    const n = await cards();
+    await mem.shot('13_member_statement_375');
+    await mem.emulate(1280, 900, false);
+    const ok = w.n === 3 && /^Contributed$/.test(w.labels[0]) && /^Loan balance$/.test(w.labels[1]) && /^Overdue$/.test(w.labels[2])
+      && !info.chart && !info.raw && info.accounting && w.h1 === 0 && n.scrollW <= n.innerW + 1;
+    return { ok, detail: JSON.stringify({ wide: w, narrow: n, info }) };
+  });
+  await step('member pages', 'Loan payments shows 3 tabs; Rules has no empty card or Back to Dashboard', async () => {
+    await mem.nav('/pages/loan_payments.html');
+    await mem.waitFor(`document.querySelectorAll('.action-tab[data-tab]').length>0`, 30000, 'tabs');
+    const tabs = await mem.js(`Array.from(document.querySelectorAll('.action-tab[data-tab]')).map(t=>t.dataset.tab+':'+t.textContent.replace(/[0-9]/g,'').trim())`);
+    await mem.nav('/pages/view_rules.html');
+    await mem.waitFor(`!!document.getElementById('ruleMonthlyContribution')`, 30000, 'rules');
+    await ctx.sleep(2000);
+    const r = await mem.js(`({noRules:(()=>{const e=document.getElementById('noRulesContainer');return !!e && getComputedStyle(e).display!=='none'})(), back:/Back to Dashboard/.test(document.body.innerText)})`);
+    return { ok: tabs.length === 3 && tabs[0].startsWith('active:Still owing') && tabs[1].startsWith('pending:Pending') && tabs[2].startsWith('history:History') && !r.noRules && !r.back,
+      detail: JSON.stringify({ tabs, r }) };
+  });
+}
+
 export async function runSheetFlows(ctx) {
   await downloadsFlow(ctx);
 
@@ -488,5 +551,6 @@ export async function runSheetFlows(ctx) {
   await sheetFlow(ctx);    // flow "sheet"   (contribution sheet grid)
   await membersFlow(ctx);  // flow "members" (members screen)
   await shellFlow(ctx);    // flow "shell"   (U3 page shell: top bar title = nav label)
+  await memberPagesFlow(ctx); // flow "member pages" (U1c: 3 cards, plain words)
   // =================================================
 }

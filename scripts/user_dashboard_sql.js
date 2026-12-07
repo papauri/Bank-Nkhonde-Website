@@ -833,7 +833,9 @@ function applyDashboardMonthFilter() {
   renderPendingList(data.payments.filter((row) => inScope(row) && String(row.approvalStatus) === "pending"));
 
   const scopeLabel = scope === "all" ? String(currentYear) : scope.slice(0, 3);
-  setText("totalContributedLabel", `Contributed (${scopeLabel})`);
+  // Current month selected: "Paid this month"; any other period names itself.
+  const isThisMonth = scope === LOAN_MONTHS[new Date().getMonth()];
+  setText("totalContributedLabel", isThisMonth ? "Paid this month" : `Paid in ${scopeLabel}`);
 
   /* WHEN DID I LAST PAY — the question this dashboard could not answer.
      A member wants three things: what I owe, when it is due, and when I last
@@ -880,7 +882,6 @@ function applyDashboardMonthFilter() {
      100 of a 10,000 contribution — the 100 was approved, so Pending was 0 while
      9,900 was still owed, and the card looked broken. The 9,900 is ARREARS and
      is shown on its own card. Naming the state plainly is the fix. */
-  setText("pendingPaymentsLabel", `Awaiting approval (${scopeLabel})`);
 }
 
 /**
@@ -1618,10 +1619,11 @@ function renderActiveLoans(loans, summary = {}) {
  * @param {string} groupId
  */
 async function renderBorrowingPower(groupId) {
-  const valueEl = document.getElementById("borrowingPowerValue");
-  const detailsEl = document.getElementById("borrowingPowerDetails");
+  // The Borrowing power card is no longer on the page, but the answer below still drives the Request loan
+  // button and form, so the work runs on; the text writes land in detached nodes when the card is absent.
+  const valueEl = document.getElementById("borrowingPowerValue") || document.createElement("span");
+  const detailsEl = document.getElementById("borrowingPowerDetails") || document.createElement("span");
   const popoverEl = document.getElementById("borrowingPowerPopover");
-  if (!valueEl || !detailsEl) return;
 
   // A previous group's answer must never stand in for this one's.
   lastEligibility = null;
@@ -1660,7 +1662,7 @@ async function renderBorrowingPower(groupId) {
   const hasCap = data.maxLoanAmount !== null && data.maxLoanAmount !== undefined;
 
   if (eligible) {
-    valueEl.textContent = hasCap ? formatCurrency(data.maxLoanAmount) : "Available";
+    valueEl.textContent = hasCap ? formatCurrency(data.maxLoanAmount) : "You can ask for a loan";
     detailsEl.textContent = hasCap
       ? "You can request up to this amount"
       : "You can request a loan — this group sets no fixed limit";
@@ -1815,10 +1817,10 @@ async function loadNotifications(groupId) {
   const unread = notifications.filter((n) => !n.read).slice(0, 4);
   list.replaceChildren();
 
-  if (!unread.length) {
-    list.appendChild(buildEmptyState("\u{1F4EC}", "No notifications"));
-    return;
-  }
+  // An empty box says nothing: the section shows only while something is waiting (the bell covers the rest).
+  const notifCard = document.getElementById("notificationsCard");
+  if (notifCard) notifCard.hidden = !unread.length;
+  if (!unread.length) return;
 
   for (const notif of unread) list.appendChild(buildNotificationRow(notif));
 }
@@ -2104,7 +2106,7 @@ function showAllPaymentsModal() {
       let label = "Paid";
       let cls = "badge badge-success";
       if (!p.cleared) {
-        if (p.status === "pending") { label = "Awaiting approval"; cls = "badge badge-warning"; }
+        if (p.status === "pending") { label = "Waiting for approval"; cls = "badge badge-warning"; }
         /* REJECTED IS ITS OWN OUTCOME. Without this branch a rejected payment
            fell through to "Due" while still showing the date it was submitted —
            telling a member their money is merely outstanding when in fact their
@@ -2214,6 +2216,18 @@ function wireStaticHandlers() {
     });
   }
   document.getElementById("owedBreakdownBtn")?.addEventListener("click", () => openArrearsModalGuarded());
+
+  // Loans in the group: closed until the member opens it (the data is still loaded and rendered inside).
+  const lendingToggle = document.getElementById("groupLendingToggle");
+  const lendingBody = document.getElementById("groupLendingBody");
+  if (lendingToggle && lendingBody) {
+    lendingToggle.addEventListener("click", () => {
+      const open = lendingBody.hidden;
+      lendingBody.hidden = !open;
+      lendingToggle.setAttribute("aria-expanded", String(open));
+      lendingToggle.textContent = open ? "Hide" : "Show";
+    });
+  }
 
   // Hero-stat popovers: hover/focus-within (CSS) already covers mouse and
   // keyboard; the click-toggle below is the touch fallback (no :hover there).

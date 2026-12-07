@@ -226,10 +226,6 @@
   <!-- Page Content -->
   <main class="main-content" id="mainContent">
    <div class="dashboard-content">
-    <!-- Page intro: relocated group-name subtitle (was in the removed .page-header) -->
-    <div class="page-intro">
-      <p class="page-subtitle" id="groupName">Loading...</p>
-    </div>
     <!-- Loading Overlay -->
     <div class="spinner-overlay hidden" id="spinner">
       <div class="spinner-content">
@@ -264,13 +260,12 @@
       <p class="pdf-mobile-note">Tap <strong>Download PDF</strong> above to open the full rules document.</p>
     </div>
 
-    <!-- No Rules State -->
-    <div class="rules-container" id="noRulesContainer">
+    <!-- Shown only when the rules fail to load. No rules uploaded = nothing shown here (the cards below stay). -->
+    <div class="rules-container" id="noRulesContainer" style="display: none;">
       <div class="no-rules">
         <div class="no-rules-icon"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="16" y2="17"/></svg></div>
         <h2 class="no-rules-title">No Rules Available</h2>
         <p class="no-rules-text">Your group administrator has not uploaded any rules or governance documents yet.</p>
-        <a href="user_dashboard.html" class="btn btn-accent">Back to Dashboard</a>
       </div>
     </div>
 
@@ -346,6 +341,6 @@
   </main>
 
   <script type="module" src="../scripts/page-bootstrap.js?v=20261204"></script>
-  <script type="module" src="../scripts/view_rules_sql.js?v=20261204"></script>
+  <script type="module" src="../scripts/view_rules_sql.js?v=20261210"></script>
 </body>
 </html>

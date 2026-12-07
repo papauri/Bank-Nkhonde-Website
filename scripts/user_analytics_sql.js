@@ -54,7 +54,7 @@
 import {apiGet, requireSession, listMyGroups, ApiError, redirectToLogin, logout, downloadExport} from "./api.js";
 import { formatCurrency } from "./utils_financial.js";
 import { isOwedMonth, isCycleMonth } from "./obligation_months.js";
-import { emptyState as uiEmptyState } from "./ui.js?v=20261209";
+import { emptyState as uiEmptyState, formatDate, hideIfSingleGroup } from "./ui.js?v=20261209";
 import { attachCardInfo, infoContent } from "./card_info.js";
 import { mountAccountingDownload } from "./accounting_download.js";
 import { enhanceTable } from "./bn_table_grid.js?v=20261209";
@@ -96,10 +96,7 @@ const statementExportBtnEl = () => document.getElementById("statementExportBtn")
 
 // "?" helpers for the figures that have no breakdown panel of their own.
 const FIGURE_HELP = [
-  ["heroBorrowed", "Borrowed", "The principal of every loan you have been given in this group, including loans you have already repaid. All time."],
   ["heroOutstanding", "Loan balance", "What you still have to repay on your loans in this group, as worked out by the server. Today's position."],
-  ["heroActiveLoans", "Loans taken", "How many loans you have been given in this group (approved, paid out, repaid or defaulted). Repaid loans are still counted. All time."],
-  ["heroGroups", "Groups", "How many groups you belong to."],
 ];
 function attachFigureHelp() {
   FIGURE_HELP.forEach(([id, title, description]) => {
@@ -182,11 +179,7 @@ function setupEventListeners() {
         container.parentElement?.querySelector("#chartMonthsToggle")?.remove();
         container.appendChild(emptyState("", "Select a group to view contribution trends"));
       }
-      const activity = document.getElementById("recentActivity");
-      if (activity) {
-        activity.textContent = "";
-        activity.appendChild(emptyState("", "Select a group to view recent activity"));
-      }
+      renderRecentActivity(); // no group: empties and hides the Recent activity section
       clearStatementSections();
       const acctBody = document.getElementById("accountingDownloadBody");
       if (acctBody && acctBody.__acctPanel) acctBody.__acctPanel.update({groupId: ""});
@@ -237,7 +230,10 @@ async function loadUserGroups() {
     const match = userGroups.find((g) => (g.groupId || g.id) === stored);
     const chosen = match || userGroups[0];
     currentGroupId = chosen.groupId || chosen.id;
-    if (selector) selector.value = currentGroupId;
+    if (selector) {
+      selector.value = currentGroupId;
+      hideIfSingleGroup(selector);
+    }
     sessionStorage.setItem("selectedGroupId", currentGroupId);
 
     await loadGroupData();
@@ -757,11 +753,11 @@ function renderRecentActivity() {
   const container = document.getElementById("recentActivity");
   if (!container) return;
   container.textContent = "";
+  // An empty box says nothing: the section shows only when there is something to list.
+  const card = document.getElementById("recentActivityCard");
+  if (card) card.hidden = true;
 
-  if (!currentGroupId) {
-    container.appendChild(emptyState("", "Select a group to view recent activity"));
-    return;
-  }
+  if (!currentGroupId) return;
 
   const items = [];
   (recentContributionLines || []).forEach((line) => {
@@ -781,13 +777,8 @@ function renderRecentActivity() {
     });
   });
 
-  if (items.length === 0) {
-    container.appendChild(uiEmptyState({
-      title: "No payments yet",
-      description: "Contributions and loan repayments you make in this group will appear here.",
-    }));
-    return;
-  }
+  if (items.length === 0) return;
+  if (card) card.hidden = false;
 
   // Newest first. Dates are the server's 'Y-m-d H:i:s' strings, so they sort as
   // text; a row without a date goes last.
@@ -915,7 +906,7 @@ function buildLedgerTable(headers) {
  * and an admin see the same statement laid out the same way.
  */
 const LEDGER_MONEY_LABELS = new Set([
-  "Amount", "Running Balance", "Running Outstanding", "Charged", "Waived", "Net",
+  "Amount", "Total so far", "Running Outstanding", "Charged", "Waived", "Net",
   "Balance", "Outstanding", "Total",
 ]);
 
@@ -941,7 +932,7 @@ function renderContributionsLedger(contributions) {
   container.textContent = "";
 
   const lines = Array.isArray(contributions?.lines) ? contributions.lines : [];
-  const {wrapper, tbody} = buildLedgerTable(["Date", "Type", "Description", "Amount", "Running Balance"]);
+  const {wrapper, tbody} = buildLedgerTable(["Date", "Type", "Description", "Amount", "Total so far"]);
 
   if (lines.length === 0) {
     const row = el("tr");
@@ -953,10 +944,10 @@ function renderContributionsLedger(contributions) {
     lines.forEach((line) => {
       const row = el("tr");
       row.appendChild(ledgerCell("Date", formatDateLabel(line.date)));
-      row.appendChild(ledgerCell("Type", line.type || ""));
+      row.appendChild(ledgerCell("Type", plainLabel(line.type)));
       row.appendChild(ledgerCell("Description", line.description || ""));
       row.appendChild(ledgerCell("Amount", formatCurrency(line.amount)));
-      row.appendChild(ledgerCell("Running Balance", formatCurrency(line.runningBalance)));
+      row.appendChild(ledgerCell("Total so far", formatCurrency(line.runningBalance)));
       tbody.appendChild(row);
     });
     const footerRow = el("tr");
@@ -964,7 +955,7 @@ function renderContributionsLedger(contributions) {
     labelCell.colSpan = 3;
     footerRow.appendChild(labelCell);
     footerRow.appendChild(ledgerCell("Amount", ""));
-    footerRow.appendChild(ledgerCell("Running Balance", formatCurrency(contributions?.total)));
+    footerRow.appendChild(ledgerCell("Total so far", formatCurrency(contributions?.total)));
     tbody.appendChild(footerRow);
   }
 
@@ -992,7 +983,7 @@ function renderLoanAccountLedger(loanAccount) {
     lines.forEach((line) => {
       const row = el("tr");
       row.appendChild(ledgerCell("Date", formatDateLabel(line.date)));
-      row.appendChild(ledgerCell("Event", line.event || ""));
+      row.appendChild(ledgerCell("Event", plainLabel(line.event)));
       row.appendChild(ledgerCell("Loan", line.loanNumber || ""));
       row.appendChild(ledgerCell("Amount", formatCurrency(line.amount)));
       row.appendChild(ledgerCell("Running Outstanding", formatCurrency(line.runningOutstanding)));
@@ -1009,7 +1000,7 @@ function renderLoanAccountLedger(loanAccount) {
   container.appendChild(wrapper);
   // Spreadsheet look, select/copy and Expand for the statement. It ends in a totals row, so the grid keeps the
   // order (running balances) and does not sort, filter or page it; the page has no pager either.
-  enhanceTable(wrapper.querySelector("table"), { label: "Loan account statement", key: "loan-account" });
+  enhanceTable(wrapper.querySelector("table"), { label: "My loan statement", key: "loan-account" });
 }
 
 function renderPenaltiesLedger(penalties) {
@@ -1030,7 +1021,7 @@ function renderPenaltiesLedger(penalties) {
     lines.forEach((line) => {
       const row = el("tr");
       row.appendChild(ledgerCell("Date", formatDateLabel(line.date)));
-      row.appendChild(ledgerCell("Event", line.event || ""));
+      row.appendChild(ledgerCell("Event", plainLabel(line.event)));
       row.appendChild(ledgerCell("Amount", formatCurrency(line.amount)));
       row.appendChild(ledgerCell("Context", line.context || ""));
       tbody.appendChild(row);
@@ -1053,8 +1044,32 @@ function renderPenaltiesLedger(penalties) {
 
 function formatDateLabel(value) {
   if (!value) return "N/A";
-  const d = new Date(value);
-  return Number.isNaN(d.getTime()) ? String(value) : d.toLocaleDateString();
+  return formatDate(value) || String(value);
+}
+
+// The server sends codes such as seed_money, monthly_contribution, disbursement; members read plain words.
+const PLAIN_LABELS = {
+  seed_money: "Seed money",
+  monthly_contribution: "Monthly contribution",
+  service_fee: "Service fee",
+  disbursement: "Loan paid out",
+  repayment: "Repayment",
+  charged: "Charged",
+  waived: "Waived",
+};
+/**
+ * Display text for a server code: a known code gets its plain words; any other code has its underscores
+ * turned into spaces and a capital first letter. Text that already reads as words is left alone.
+ * @param {*} value
+ * @return {string}
+ */
+function plainLabel(value) {
+  const raw = String(value == null ? "" : value).trim();
+  if (!raw) return "";
+  if (PLAIN_LABELS[raw]) return PLAIN_LABELS[raw];
+  if (!/^[a-z0-9]+(?:_[a-z0-9]+)+$/.test(raw)) return raw;
+  const words = raw.replace(/_/g, " ");
+  return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
 // ── Helpers ─────────────────────────────────────────────────────────────────

@@ -18,7 +18,7 @@
  */
 
 import {apiGet, apiPost, requireSession, listMyGroups, ApiError, redirectToLogin, logout, apiUrl} from "./api.js";
-import { emptyState as uiEmptyState, skeletonRows, renderQuickAmounts, renderUpcomingInstalments } from "./ui.js?v=20261209";
+import { emptyState as uiEmptyState, hideIfSingleGroup, skeletonRows, renderQuickAmounts, renderUpcomingInstalments } from "./ui.js?v=20261209";
 import { formatCurrency } from "./utils_financial.js";
 import { getParam, setParam, setTabCount, markTabSelected } from "./bn_list_ui.js";
 import { enhanceTable } from "./bn_table_grid.js?v=20261209";
@@ -73,6 +73,11 @@ function isLoanActive(loan) {
   return PAYABLE_STATUSES.includes(loan.status) && !isLoanSettled(loan);
 }
 
+/** History = every loan that is neither still owing nor waiting for approval (repaid, rejected, defaulted...). */
+function isLoanHistory(loan) {
+  return !isLoanActive(loan) && loan.status !== "pending";
+}
+
 export async function init() {
   setupEventListeners();
   // Spreadsheet view of the loans list. This page has no pager of its own, so the grid pages it.
@@ -92,8 +97,11 @@ export async function init() {
   try {
     // ?tab= (new) and ?status= (existing links) both name a tab; unknown values are ignored.
     const wanted = getParam("tab") || getParam("status");
-    if (wanted && ["active", "pending", "approved", "repaid", "all"].includes(wanted)) {
-      currentLoanTab = wanted;
+    // Older links used five tabs: approved and all show Still owing, repaid shows History.
+    const legacy = { approved: "active", all: "active", repaid: "history" };
+    const tabName = legacy[wanted] || wanted;
+    if (tabName && ["active", "pending", "history"].includes(tabName)) {
+      currentLoanTab = tabName;
       syncLoanTabs();
     }
   } catch (e) {
@@ -174,7 +182,10 @@ async function loadUserGroups() {
     const match = groups.find((g) => (g.groupId || g.id) === saved);
     const chosen = match || groups[0];
     currentGroupId = chosen.groupId || chosen.id;
-    if (groupSelector) groupSelector.value = currentGroupId;
+    if (groupSelector) {
+      groupSelector.value = currentGroupId;
+      hideIfSingleGroup(groupSelector);
+    }
 
     await loadLoanData();
   } catch (error) {
@@ -251,11 +262,9 @@ function updateStats() {
 /** Tab pills (count per tab) and the selected look. */
 function syncLoanTabs() {
   const counts = {
-    all: allLoans.length,
     active: allLoans.filter(isLoanActive).length,
-    repaid: allLoans.filter(isLoanSettled).length,
-    approved: allLoans.filter((l) => l.status === "approved" && !isLoanSettled(l)).length,
     pending: allLoans.filter((l) => l.status === "pending").length,
+    history: allLoans.filter(isLoanHistory).length,
   };
   const tabs = Array.from(document.querySelectorAll(".action-tab[data-tab]"));
   tabs.forEach((t) => {
@@ -273,28 +282,20 @@ function displayLoansByTab(filterValue = null) {
   syncLoanTabs();
 
   let filtered;
-  if (activeFilter === "all") {
-    filtered = allLoans;
-  } else if (activeFilter === "active") {
+  if (activeFilter === "active") {
     filtered = allLoans.filter(isLoanActive);
-  } else if (activeFilter === "repaid") {
-    filtered = allLoans.filter(isLoanSettled);
-  } else if (activeFilter === "approved") {
-    // "Approved" means approved AND still owing — a settled loan belongs under
-    // Fully Repaid, not under a tab that implies money is still outstanding.
-    filtered = allLoans.filter((l) => l.status === "approved" && !isLoanSettled(l));
+  } else if (activeFilter === "history") {
+    filtered = allLoans.filter(isLoanHistory);
   } else {
     filtered = allLoans.filter((l) => l.status === activeFilter);
   }
 
   const titles = {
-    pending: "Pending Loan Requests",
-    approved: "Approved Loans — Still Owing",
-    active: "Active Loans — Still Owing",
-    repaid: "Fully Repaid — Nothing Left to Pay",
-    all: "All My Loans",
+    pending: "Loan requests waiting for approval",
+    active: "Loans I still owe",
+    history: "Past loans",
   };
-  setText("loansSectionTitle", titles[activeFilter] || "My Loans");
+  setText("loansSectionTitle", titles[activeFilter] || "My loans");
 
   loansList.textContent = "";
 
@@ -625,18 +626,14 @@ function loansEmptyRow(filter) {
       title: "No loan requests waiting",
       description: "Requests you submit stay here until an admin approves them.",
     },
-    approved: {
-      title: "No approved loans",
-      description: "Approved loans appear here once an admin signs them off.",
+    history: {
+      title: "No loan history yet",
+      description: "Loans you finish paying off are kept here as a record.",
     },
     active: {
       title: "No active loans",
       description: "You have nothing to repay right now.",
       good: true,
-    },
-    repaid: {
-      title: "No loans fully repaid yet",
-      description: "Loans you finish paying off are kept here as a record.",
     },
   };
 

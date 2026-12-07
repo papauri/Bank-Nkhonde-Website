@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="description" content="Loan Payments - Bank Nkhonde">
   <meta name="theme-color" content="#0A1628">
-  <title>Loan Payments - Bank Nkhonde</title>
+  <title>Loan payments - Bank Nkhonde</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -16,10 +16,6 @@
   <style>
     /* Tabs: shared .bn-tabs / .bn-tab with count pills. */
     .action-tabs { max-width: 100%; }
-    .lp-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--bn-space-3); margin-bottom: var(--bn-space-5); }
-    .lp-head .group-select { flex: 0 1 260px; }
-    .lp-head .lp-actions { margin-left: auto; }
-    @media (max-width: 640px) { .lp-head .group-select { flex-basis: 100%; } .lp-head .lp-actions { margin-left: 0; width: 100%; } .lp-head .lp-actions .btn { width: 100%; } }
     .content-section-header-flex {
       display: flex;
       justify-content: space-between;
@@ -278,13 +274,15 @@
   <!-- Page Content -->
   <main class="main-content" id="mainContent">
    <div class="dashboard-content">
-    <div class="lp-head">
-      <select id="groupSelector" class="form-select group-select" aria-label="Group">
-        <option value="">Select a group...</option>
-      </select>
+    <div class="bn-actionbar">
+      <div class="bn-actionbar-left">
+        <select id="groupSelector" class="form-select group-select" aria-label="Group">
+          <option value="">Select a group...</option>
+        </select>
+      </div>
       <!-- The member's own loans page had no route into borrowing; this links to the existing request
            modal rather than cloning it, so there stays exactly one origination flow. -->
-      <div class="lp-actions"><a href="user_dashboard.html?open=loan-request" class="btn btn-primary btn-sm" id="requestLoanLink">Request a loan</a></div>
+      <div class="bn-actionbar-right"><a href="user_dashboard.html?open=loan-request" class="btn btn-primary" id="requestLoanLink">Request a loan</a></div>
     </div>
     <!-- Loading Overlay -->
     <div class="spinner-overlay hidden" id="spinner">
@@ -296,16 +294,14 @@
      <!-- Loan Status Tabs (the old status drop-down repeated these and is gone) -->
      <div class="action-tabs bn-tabs" role="tablist">
        <button type="button" role="tab" aria-selected="true" class="action-tab bn-tab active is-selected" data-tab="active"><span>Still owing</span></button>
-       <button type="button" role="tab" aria-selected="false" class="action-tab bn-tab" data-tab="pending"><span>Pending requests</span></button>
-       <button type="button" role="tab" aria-selected="false" class="action-tab bn-tab" data-tab="approved"><span>Approved</span></button>
-       <button type="button" role="tab" aria-selected="false" class="action-tab bn-tab" data-tab="repaid"><span>Fully repaid</span></button>
-       <button type="button" role="tab" aria-selected="false" class="action-tab bn-tab" data-tab="all"><span>All loans</span></button>
+       <button type="button" role="tab" aria-selected="false" class="action-tab bn-tab" data-tab="pending"><span>Pending</span></button>
+       <button type="button" role="tab" aria-selected="false" class="action-tab bn-tab" data-tab="history"><span>History</span></button>
      </div>
 
     <!-- Loans Section -->
     <section class="content-section">
       <div class="content-section-header content-section-header-flex">
-        <h2 class="content-section-title" id="loansSectionTitle">My loans</h2>
+        <h2 class="content-section-title" id="loansSectionTitle">Loans I still owe</h2>
       </div>
       <div class="table-container">
         <table class="table table-responsive">
@@ -480,6 +476,6 @@
   </div>
 
   <script type="module" src="../scripts/page-bootstrap.js?v=20261204"></script>
-  <script type="module" src="../scripts/loan_payments_sql.js?v=20261208"></script>
+  <script type="module" src="../scripts/loan_payments_sql.js?v=20261210"></script>
 </body>
 </html>

@@ -111,9 +111,8 @@ async function loadGroupRules() {
       if (downloadPdfBtn) downloadPdfBtn.href = pdfUrl;
       hasContent = true;
     }
-    if (noRulesContainer) {
-      noRulesContainer.style.display = hasContent ? "none" : "block";
-    }
+    // No rules uploaded: say nothing (an empty card is noise); the dates and financial rules below still show.
+    if (noRulesContainer) noRulesContainer.style.display = "none";
 
     // Financial rules: rules.get (member-readable). 404 = no rules configured yet.
     try {
