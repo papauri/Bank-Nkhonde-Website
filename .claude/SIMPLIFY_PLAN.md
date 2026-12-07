@@ -1,0 +1,182 @@
+# Plan: simplify (meeting sheet, Take payment, record-and-approve, group expenses) (2026-12-07)
+GOAL: "Powerfully minimalistic" admin app benchmarked on the real-group monthly meeting sheet (PAGE_AUDIT "WHAT REAL GROUPS
+USE"). Take payment from every owing row. One page shell. Sidebar 15 -> 10. Admin-recorded payments count at once. Group
+expenses reduce the cash held and the share-out pool.
+Inputs: .claude/PAGE_AUDIT.md (audit + TOP 10), STATUS.md 183-196 (owner decisions 2026-12-07), .claude/SHAREOUT_PLAN.md.
+Excluded: table rows (TABLE v3, styles/design-system.css + scripts/bn_table_grid.js, in review) and the share-out build
+itself (SHAREOUT_PLAN runs a/b). This plan only plans the share-out touch points.
+Label: FEATURE (owner's words 2026-12-07; the CRITICAL items were approved by AskUserQuestion).
+
+## Facts that shape the tasks (grep evidence, 2026-12-07)
+- ROUTES is in api/routes.php:50, not api/index.php (CLAUDE.md is out of date). payments.record -> record_payment
+  (payments.php:3326). repayments.record -> record_repayment (repayments.php:634). loans.force -> force_loan
+  (loans.php:1886) inserts status 'approved' and refuses a loan to yourself (:1908).
+- The approve logic lives inline in approve_payment (payments.php:3396-3590): penalty re-price, the
+  penalty_settlements row, payment_recompute_member_flags. record_payment hard-codes 'awaitingApproval' => true
+  (:3371). The repayments side already has a reusable helper, repayment_apply_approved (repayments.php:798).
+- The Sheet view bulk save calls payment_record_core (sheet.php:543; comment :617 "each is a PENDING claim"). A server
+  change to record-and-approve therefore reaches bulk saves too. That is intended (decision 5).
+- Tests that assert the pending state today: RecordCoreTest.php:221, :257, :279-280; ContributionsTest.php:93;
+  SheetSaveTest.php:194. Pending loan requests (LoansTest.php:86) are not affected.
+- There are no expenses anywhere: grep "expense|bank charge" in api/ database/ finds nothing. The analytics label
+  "totalExpenses" (analytics_sql.js:98) is really loans disbursed. The legacy `transactions` table
+  (schema.sql:637) is unused; leave it alone.
+- tools/apply_launch_ddl.php only adds columns (the $columns map at ~44). A new table means extending the tool with a
+  CREATE TABLE IF NOT EXISTS block. CLAUDE.md allows additive DDL only; the owner's decision (6) is the OK for this table.
+- There are two cash definitions:
+  - cashPosition, group_accounting_summary (payments.php:2654/2840): contributions + loan repayments + contribution
+    penalties - disbursed - payouts.
+  - run (a)'s cycle_shareout_cash_held (cycle.php, UNCOMMITTED): the share-out-only "held now", C1.
+  - "Cash left" on screens = cashPosition. Expenses come off BOTH.
+- Exits use cycle_compute_payout unchanged (SHAREOUT C3; lifecycle.php :155/:442/:459), so a leaver's payout would
+  ignore expenses (Q3).
+- Rates editors and what each one saves:
+  - interest_penalties_sql.js (openEditRatesModal :516, save ~600-667): loanInterestRateMonth1/2/3,
+    loanInterestCalculationMethod, contributionPenaltyDailyAmount, contributionPenaltyGracePeriodDays,
+    loanPenaltyDailyAmount, loanPenaltyGracePeriodDays.
+  - manage_payments_sql.js SETTINGS_FIELD_MAP (:2550): seedMoneyAmount, monthlyContributionAmount,
+    monthlyContributionDayOfMonth, contributionPenaltyDailyAmount, contributionPenaltyGracePeriodDays.
+  - manage_loans_sql.js LOAN_SETTINGS_FIELD_MAP (:2274): the three interest rates, loanPenaltyDailyAmount,
+    loanRulesMinCycleLoanAmount, loanRulesMaxLoanAmount, loanRulesMaxActiveLoansByMember; plus
+    requireArrears/PenaltiesClearedBeforeLoan.
+  - Rules > Governance (manage_rules_sql.js:395-463) saves only the switches: contributionPenaltyEnabled,
+    loanPenaltyEnabled, loan days, minMembershipMonths, the share-out method. It holds NO rates or amounts today.
+  - The PAGE_AUDIT NAV note "Loans (incl. loan rates)" is overridden by decision (3).
+- The Take payment copies:
+  - admin_dashboard_sql.js:2007-2290 (openRecordPaymentModal..closeRecordPaymentOnOverlay)
+  - manage_payments_sql.js:1967-2456 (loadRecordModalObligations..handleRecordPayment)
+  - manage_loans_sql.js:1903-2280 (openRecordPaymentModal/handleRecordPayment, repayments.record :2254)
+  - loan_payments_sql.js:958-1084 is the MEMBER paying their own loan. It stays as it is: member uploads wait for
+    approval, and it is not replaced.
+- spa-router.js PAGE_CONFIG content-swaps whitelisted pages. A retired page must leave PAGE_CONFIG, or the router
+  swaps it in instead of redirecting. `php -S` ignores .htaccess, so the redirects are in-page.
+- Links to retired pages: admin_dashboard_sql.js, analytics_sql.js, financial_reports_sql.js, nav_sql.js (73-91),
+  spa-router.js, user_dashboard_sql.js, user_analytics_sql.js, pages/user_dashboard.html, tests/browser/full_pass.mjs
+  (:287, :483 approve_registrations), tests/browser/sheet_pass.mjs.
+- full_pass.mjs never opens a money page. Money-page browser proof = NEW steps in tests/browser/sheet_pass.mjs
+  (runSheetFlows, imported by full_pass; it uses full_pass's own [TEST] group, chair and member). BN_SHOT_* logins are
+  not available. The sheet_pass fixture year is relative (sheet_pass.mjs:174 getFullYear()+1): no 2027 break.
+
+## Gates (nothing starts before its gate)
+- G1: TABLE v3 committed. It frees styles/design-system.css and scripts/bn_table_grid.js.
+- G2: SHAREOUT run (a) committed. It frees api/handlers/cycle.php, rules.php, payments.php, lifecycle.php, exports.php,
+  tests/db and scripts/rule_presets.js.
+- G3: SHAREOUT run (b) committed and through final-review. Same files, plus cycle.pool.
+- Claim every task on the board (node C:/Users/john-paul.chirwa/OneDrive/MSP/AI-Setup/scripts/board.mjs set ...).
+- Two tasks that share a file never run together; this matches coord.mjs.
+- At most 2 specialists at once, and only with disjoint files.
+- Suite proof = `php tests/run.php` run ALONE: "0 failed", and passed at or above the count at task start
+  (249 today; runs a/b raise it).
+
+## Spec-checks (Fable, before the build; corrections binding)
+- S1 before C2 (record-and-approve): the extracted approve core is byte-for-byte the same logic, the self-record rule,
+  the pending-claim refusal, the test flips, and the sheet bulk save inheriting it.
+- S2 before D1/C3/C4 (expenses): the table, roles, voiding, the settled-cycle lock, the pool rule, the gate term, exits.
+- S3 before C5 (meeting sheet): each column's definition (b/fwd = as at the 1st of the month 00:00 +02:00); cash left
+  at month end reconciles to cashPosition.
+
+## DONE WHEN
+- [ ] An admin (admin/senior_admin/treasurer) recording for another member through payments.record,
+      repayments.record or the Sheet bulk save writes approved rows with approvedBy = the recorder. Member uploads stay
+      pending. Tests prove both.
+- [ ] Group expenses can be recorded and voided, never deleted. They reduce cashPosition, the share-out held-now and
+      the pool before the split. The exact gate still balances to the tambala (scenario test with an expense).
+- [ ] The meeting sheet (group_sheet.html) shows one row per member in the real-group column order, a totals row, box 1
+      and box 2, with Take payment / Give loan per row. The bulk grid and the Members tab are still there.
+- [ ] One shared Take payment modal is used by the Dashboard, Payments, Loans, the meeting sheet and the owing rows.
+      The 3 admin copies are gone.
+- [ ] Rates, late fees and amounts are edited only in Rules > Group settings. The other editors are links.
+- [ ] One Reports page; Invite on Members; Broadcast in Messages; the admin sidebar has 10 items. Each retired URL
+      redirects, keeping ?groupId.
+- [ ] TOP 10 #2/#3/#4/#8/#9 done. The "numbers that disagree" are root-caused and fixed at the source.
+- [ ] php suite green; full_pass 0 FAIL, including every new step named below; the retired-file list is handed to the
+      owner.
+
+## TASKS
+Risk: N = NORMAL, C = CRITICAL (risk item). Review: rev = reviewer (sonnet), rc = reviewer-critical (Opus),
+fr = final-review (Fable). JS check = `node --input-type=module --check < <file>` -> no output, exit 0.
+
+### Lead 1: builder-critical (server money + money-writing client modules), sequential, reuse via SendMessage
+| # | What | Files (exact) | Risk / review | Owner | Depends | Proof (command -> expected) |
+|---|------|---------------|---------------|-------|---------|-----------------------------|
+| C1a | Overdue + owing list (N1, N5). Root cause FIRST, written into this plan, then fix at the source (no hiding). Dashboard 1,790,000 vs 1,735,000 elsewhere (gap = 55,000 penalties): ONE meaning everywhere, "Overdue" (no fees) + separate "Late fees", from one server field. The Dashboard "Members who owe" list must include members who owe only loan interest (Analytics lists 6, Dashboard 5). | api/handlers/payments.php (group_member_breakdown :1648, group_arrears_summary :2066); scripts/admin_dashboard_sql.js (:871, :1242, :2469); scripts/analytics_sql.js; tests/db/ContributionsTest.php | C money; rc | builder-critical | read-only part now; fix after G2 | php tests/run.php -> 0 failed; new asserts: dashboard overdue = group arrears overdue; an interest-only debtor is in the owing list |
+| C1b | Payments "Collected this month 250,000" card vs the "200,000 of 400,000" bar (N2): root cause, then one definition with a plain caption. | api/handlers/payments.php (group_compliance_summary :2141, group_collections_breakdown :3841); scripts/manage_payments_sql.js (:756-806, :1279) | C money; rc | builder-critical | C1a | php tests/run.php -> 0 failed; new assert: card and bar read the same month total |
+| C1c | Interest 247,500 / 217,500 / 67,500 (N3): root cause; label each figure for what it is (charged on loans / received this cycle / received all time) or fix the reader that is wrong. | scripts/manage_loans_sql.js (:1097-1108); scripts/interest_penalties_sql.js (:434); scripts/analytics_sql.js; api/handlers/payments.php (:2654-2860) | C money; rc | builder-critical | C1b | php tests/run.php -> 0 failed; the cause and the chosen labels are written in this plan |
+| C2 | RECORD AND APPROVE. (1) Extract approve_payment's in-tx body into payment_approve_core_in_tx(PDO, caller, payment row). approve_payment calls it; no second copy. (2) payment_record_core_in_tx: when the caller role is in PAYMENT_ADMIN_ROLES and onBehalf, call the approve core in the SAME transaction (approvedBy = recorder, penalty settled as on approve). (3) record_repayment: admin role and borrower != caller -> insert approved and run repayment_apply_approved in one transaction. (4) The envelope's awaitingApproval reflects the real status. (5) A claim already pending still refuses with 409 (the admin approves or rejects it first). (6) The caller recording their OWN payment stays pending (Q2). The sheet bulk save inherits all of this: update the sheet.php:617 comment. Flip the tests listed above; NEW test file. | api/handlers/payments.php (:2936, :3292, :3326, :3396); api/handlers/repayments.php (:634, :798, :969); api/handlers/sheet.php (:543, :617); tests/db/RecordCoreTest.php; tests/db/ContributionsTest.php; tests/db/SheetSaveTest.php; tests/db/RecordApproveTest.php (NEW) | C money, decision logic, state; S1 then rc + fr | builder-critical | G3, S1 | php tests/run.php -> 0 failed; RecordApproveTest: admin record -> approved, approvedBy = recorder, penalty_settlements row, standing recomputed; member upload -> pending; own payment -> pending; repayment by admin -> approved, schedule moved |
+| C3 | Expenses API. NEW handler with expenses.list (GET, admin roles), expenses.record (POST, PAYMENT_ADMIN_ROLES: expenseDate, amount via money_to_minor > 0, category bank_charge/transfer_fee/other, note) and expenses.void (POST, admin roles, reason required, sets voidedAt/voidedBy; never DELETE). Refuse 409 when expenseDate falls inside an already-settled cycle window. Write an audit_logs row. group_accounting_summary: cashPosition -= non-voided all-time expenses, plus a new field groupExpenses. | api/handlers/expenses.php (NEW); api/routes.php (require list + ROUTES); api/handlers/payments.php (:2654-2860); tests/db/ExpensesTest.php (NEW) | C money, data; S2 then rc + fr | builder-critical | D1 | php -l api/handlers/expenses.php -> No syntax errors; php tests/run.php -> 0 failed; ExpensesTest: record/void/list, member 403, cashPosition drops by exactly the expense, settled-window 409 |
+| C4 | Share-out run (c): expenses (RECOMMENDED as a separate run after (b), with its own spec-check, so (b) is not widened mid-round). Changes: (1) cycle_shareout_cash_held -= all-time non-voided expenses. (2) In cycle_shareout_compute, cycle-window expenses come off the profit pool (interest + shared penalties) BEFORE the split; above the pool, Q1 decides. (3) Extend the exact gate (cycle.php ~626/651): paid + withheld = pools + capital - expenses. (4) cycle.pool shows "expenses this cycle" (it inherits the figures from the same function). (5) Preview "kept / spent" lines. Exits are unchanged (Q3). | api/handlers/cycle.php (cycle_shareout_cash_held, cycle_shareout_compute, the gate near cycle_compute_payout :475-651); the share-out test file run (a) adds under tests/db/ | C money, decision logic; S2 then rc + fr | builder-critical | G3, C3, Q1 | php tests/run.php -> 0 failed; NEW scenario F: Scenario A + a 12,000 bank charge -> each equal share falls by 3,000, held-now falls by 12,000, gate equal |
+| C5 | Meeting sheet read: NEW GET sheet.meeting (admin roles; groupId, year, month). Per member: contribution paid in the month (approved); seed amount due / paid to date / still owed / late fee so far (existing live engine, as payments.obligations); loan balance b/fwd; loan repaid in the month; new loan in the month (approvedAmount); repayment period; interest charged on that loan; balance now. Plus a totals row. Box 1: contributions collected, loan repayments, total collected, loans given out, interest on those loans, cash left at month end. Box 2: expenses in the month by category. Integer minor units; reuse the existing readers (payment_settled_minor, the repayment balance reader), no new money rule. | api/handlers/sheet.php; api/routes.php; tests/db/MeetingSheetTest.php (NEW) | C money (aggregation); S3 then rc + fr | builder-critical | C2, C3 | php tests/run.php -> 0 failed; MeetingSheetTest: totals = sum of rows; current month's cash left = accountingSummary cashPosition; out-of-cycle month shows no owed |
+| C6 | Shared Take payment modal (TOP 10 #1). NEW module openTakePayment({groupId, uid, kind, prefill}): member picker; what they owe from payments.obligations (uid override) and repayments.balance; a contribution/seed/fee calls payments.record (targetUid), a loan calls repayments.record. Amounts are server strings, so no maths in the client. The result reads "Counted now" or "Waiting for approval" from the envelope. Replace the 3 admin copies. Add "Take payment" text buttons on: the Dashboard Members who owe rows, the Payments follow-up rows, Members rows, Loans rows. | scripts/take_payment.js (NEW); scripts/admin_dashboard_sql.js (:2007-2290); scripts/manage_payments_sql.js (:1967-2456); scripts/manage_loans_sql.js (:1903-2280); scripts/manage_members_new_sql.js; pages/admin_dashboard.html; pages/manage_payments.html; pages/manage_loans.html | C money; rc | builder-critical | C2, U3 | JS check on each file -> exit 0; full_pass -> NEW sheet_pass steps "Take payment from Dashboard row -> counted now", "Take loan repayment from Loans row" PASS |
+| C7 | Give loan + expense entry modules. Extract openNewLoanModal/loans.force (manage_loans_sql.js:1805-1900) into a NEW shared module (Loans uses it unchanged). NEW expense form: record + void with reason, calls expenses.* only. | scripts/give_loan.js (NEW); scripts/expense_form.js (NEW); scripts/manage_loans_sql.js (:1805-1900) | C money; rc | builder-critical | C3, C6 | JS check -> exit 0; full_pass -> NEW step "New loan from Loans still works" PASS |
+| C8 | Rates in ONE place (decision 3). Rules > Governance, renamed "Group settings", gains: loanInterestRateMonth1/2/3, loanInterestCalculationMethod, contribution/loan PenaltyDailyAmount + GracePeriodDays, seedMoneyAmount, monthlyContributionAmount, monthlyContributionDayOfMonth. Each enabled flag and its price go in ONE rules.update (the 95b3283 guard refuses an enabled penalty with no price). senior_admin only, as today. The Payments "Rates & penalties" modal and the Loans interest/penalty fields become links (manage_rules.html?tab=governance). Loans keeps min/max/max-active, the arrears/penalties gates and forced loans (the only path). interest_penalties.html redirects to Rules. | pages/manage_rules.html (:486-760); scripts/manage_rules_sql.js (:213-470); scripts/manage_payments_sql.js (:2550-2623); scripts/manage_loans_sql.js (:2274-2382); pages/interest_penalties.html (redirect tag only); scripts/spa-router.js | C money rules, decision logic, access; rc | builder-critical | G2, B0, U2 | JS check -> exit 0; full_pass -> NEW step "Group settings saves rates -> rules.get shows them; Payments/Loans show the link" PASS |
+| C9 | Invite on Members, Broadcast in Messages (decision 4). Move the invite link + email invite + list from approve_registrations_sql.js into a NEW panel that Members opens with an "Invite" button (Members gets an "Invited" tab). Move compose + recent from broadcast_notifications_sql.js into a NEW panel that Messages opens for admins ("Message everyone"). Sending code moves unchanged. The old pages redirect (manage_members.html?tab=invited, messages.html?tab=everyone). Update full_pass :286-299 and :483. | scripts/invite_panel.js (NEW); scripts/broadcast_panel.js (NEW); scripts/manage_members_new_sql.js; pages/manage_members.html; scripts/messages_sql.js; pages/messages.html; pages/approve_registrations.html + pages/broadcast_notifications.html (redirect tag only); scripts/spa-router.js (both leave PAGE_CONFIG); tests/browser/full_pass.mjs | C outbound messages, people's data; rc | builder-critical | B0, U3 | full_pass -> flow 2 "send an email invite" PASS from Members; NEW step "Message everyone from Messages -> broadcasts.list shows it" PASS |
+
+### Lead 2: db-builder
+| # | What | Files (exact) | Risk / review | Owner | Depends | Proof |
+|---|------|---------------|---------------|-------|---------|-------|
+| D1 | Table group_expenses (CREATE TABLE IF NOT EXISTS) on the TEST DB p601229_bank_nkhonde_website only. Columns: expenseId VARCHAR(128) PK; groupId FK groups; expenseDate DATE NOT NULL; amount DECIMAL(15,2) NOT NULL; category ENUM('bank_charge','transfer_fee','other') NOT NULL DEFAULT 'other'; note VARCHAR(255) NULL; recordedBy FK users; createdAt DATETIME NOT NULL; voidedAt DATETIME NULL; voidedBy NULL; voidReason VARCHAR(255) NULL; KEY (groupId, expenseDate). Extend the tool with a $tables block. Regenerate the schema and record the DDL in BUILD_PLAN.md. | tools/apply_launch_ddl.php; database/schema.sql (via tools/dump_schema.php); .claude/BUILD_PLAN.md | C data, money; S2 then rc + fr | db-builder | G3, S2 | php tools/apply_launch_ddl.php -> "group_expenses: created" then "exists" on the 2nd run; grep -c "CREATE TABLE .group_expenses" database/schema.sql -> 1 |
+
+### Lead 3: ui-builder (screens, wording, shell). The SAFE items go first and can start at G1, while Lead 1 waits for G2/G3.
+| # | What | Files (exact) | Risk / review | Owner | Depends | Proof |
+|---|------|---------------|---------------|-------|---------|-------|
+| U3 | One page shell (TOP 10 #4, #8): top-bar title = nav label (nav_sql.js titles; "Manage Payments" -> "Payments"; no second h1); action bar = [group select, hidden with one group][1 primary + More]; one tab style (underline + count); one section-title class, sentence case; one modal shell (Cancel left / primary right); empty state = bold line + sentence + next action; dates "5 Dec 2026" (display helper only, no money formatting changed). Shared CSS + nav only in this task. | styles/design-system.css; scripts/nav_sql.js; scripts/spa-router.js (titles); scripts/ui.js | N; rev | ui-builder | G1 | JS check -> exit 0; full_pass -> 0 FAIL; NEW sheet_pass step "top bar title = nav label on Payments/Loans/Members" PASS |
+| U1a | Plain words, money pages (TOP 10 #2): PAGE_AUDIT "Plain words" lines for Dashboard, Payments, Sheet view, Loans, Contributions, Seed Money. The overdue/interest labels use C1's wording. The STATUS LATER Title Case JS labels (manage_loans_sql.js ~395/1399-1405, manage_payments_sql.js ~477/519, contributions_overview_sql.js ~159). | pages/admin_dashboard.html; scripts/admin_dashboard_sql.js; pages/manage_payments.html; scripts/manage_payments_sql.js; pages/manage_loans.html; scripts/manage_loans_sql.js; pages/group_sheet.html; scripts/group_sheet_sql.js | N; rev | ui-builder | U3, C1a, C1b, C1c | JS check -> exit 0; full_pass -> NEW sheet_pass step "no Arrears / Disbursed / Accounting Summary / Senior Admin in document.body.innerText on Dashboard, Payments, Loans, Sheet" PASS |
+| U1b | Plain words, other admin pages: Analytics ("On target" -> "Borrowing target: met / below", the source is forced-loan logic at analytics_sql.js:1050), Reports, Members ("Senior Admin" -> "Chair", the pill cut off), Rules ("Governance" -> "Group settings", "Text Rules" -> "Written rules"), Broadcast, Messages, Contacts, Settings. | pages/analytics.html; scripts/analytics_sql.js; pages/financial_reports.html; scripts/financial_reports_sql.js; pages/manage_members.html; scripts/manage_members_new_sql.js; pages/manage_rules.html; pages/broadcast_notifications.html; pages/messages.html; scripts/contacts_sql.js; pages/settings.html | N; rev | ui-builder | U3 | JS check -> exit 0; full_pass -> 0 FAIL (flow 4 still finds manage_rules controls) |
+| U1c | Plain words, member pages + TOP 10 #9: My dashboard keeps What I owe, Waiting for approval, Upload, Request loan; 6 cards -> 3; collapse Group lending; hide the empty Notifications. My statement: 6 cards -> 3; raw "seed_money" labels go. Loan Payments: 5 tabs -> Still owing / Pending / History. Rules: hide when empty. | pages/user_dashboard.html; scripts/user_dashboard_sql.js; pages/user_analytics.html; scripts/user_analytics_sql.js; pages/loan_payments.html; scripts/loan_payments_sql.js (labels only, not the :958-1084 pay flow); pages/view_rules.html; scripts/view_rules_sql.js | N; rev | ui-builder | U3 | JS check -> exit 0; full_pass flow 2 "member dashboard" PASS; NEW step "member dashboard shows 3 cards" PASS |
+| U2 | Strip duplicate sections (TOP 10 #3), PAGE_AUDIT "Cut or merge" SAFE lines only. Dashboard: Group health / Collection trends / Position / duplicate buttons; ADD one "Cash left" line (cashPosition). Payments: banner, the 5x 1,735,000, category cards, Send reminders x3 -> per row + one "Remind all", Q1-Q4. Loans: Accounting Summary block, by status/type, open on Active when nothing is pending. Members: 4 cards, one Contact column. Messages: 9 tabs -> All / Unread. Contacts: compact rows. Settings: Display shown once. Keep Analytics "Members to follow up" until U7. | pages/admin_dashboard.html; scripts/admin_dashboard_sql.js; pages/manage_payments.html; scripts/manage_payments_sql.js; pages/manage_loans.html; scripts/manage_loans_sql.js; pages/manage_members.html; scripts/manage_members_new_sql.js; pages/messages.html; scripts/messages_sql.js; pages/contacts.html; scripts/contacts_sql.js; pages/settings.html; scripts/settings_sql.js | N; rev | ui-builder | U1a, U1b, C1a | JS check -> exit 0; full_pass -> 0 FAIL; NEW sheet_pass step "Dashboard shows Cash left = accountingSummary.cashPosition" PASS |
+| U5 | Meeting sheet screen (decision 1). group_sheet.html: tabs "Meeting sheet" (default; month picker; columns in A's order; balance in red when owed; totals row; box 1 + box 2 with "Add expense" via expense_form.js); "Enter many payments" (the existing grid + Review changes, unchanged); "Members" (unchanged). Row actions "Take payment" (take_payment.js) and "Give loan" (give_loan.js). The 4 cards -> Pending + Still owed. RULES.md: a "?" on every column and every box figure; 10/25/50/All paging with the totals row = server totals for ALL members, never reordered (bn_table_grid no-reorder rule); createElement + textContent only; ?col=seed scrolls to and marks the seed columns. | pages/group_sheet.html; scripts/group_sheet_sql.js; scripts/sheet_grid.js (only if the grid tab id moves) | N display (money writes go through the C6/C7 modules); rev + rc on the call sites | ui-builder | C5, C6, C7 | JS check -> exit 0; full_pass -> NEW sheet_pass steps "meeting sheet totals row = sum of rows", "Take payment from a sheet row -> row updates, counted now", "Add expense -> box 2 and cash left change" PASS; the existing sheet steps PASS |
+| U7 | One Reports page (decision 2), home financial_reports.html (nav "Reports"): 5-card money strip + Financial trends (renderer moved into a NEW module; analytics_sql.js untouched) + Group money summary (adds a "Group expenses" row) + Download records + Account statement. Before cutting, compare the "Detailed report" export with the Download records file; if they differ, keep it and log LATER. The Analytics follow-up list moves to the Dashboard only once C1 N5 is done. analytics.html redirects. | pages/financial_reports.html; scripts/financial_reports_sql.js; scripts/reports_trends.js (NEW); pages/analytics.html (redirect tag only); scripts/spa-router.js | N; rev | ui-builder | U2, C1a, C3, B0 | JS check -> exit 0; full_pass -> NEW step "Reports shows trends + money summary; analytics.html lands on Reports" PASS |
+
+### Lead 4: builder (non-risk wiring)
+| # | What | Files (exact) | Risk / review | Owner | Depends | Proof |
+|---|------|---------------|---------------|-------|---------|-------|
+| B0 | Redirect helper: a classic script reading a data-to attribute, location.replace() to the new home keeping ?groupId and other params, plus a <noscript> meta refresh. Used by every retirement task. | scripts/legacy_redirect.js (NEW) | N; rev | builder | G1 | node --check scripts/legacy_redirect.js -> exit 0 |
+| B1 | Fold Contributions + Seed Money: FIRST confirm every figure they show is reachable elsewhere (seed "late fee so far" = meeting sheet seed column from C5; month chips = meeting sheet; else stop and report). Then add the redirect tags (contributions -> group_sheet.html, seed -> group_sheet.html?col=seed), remove both from spa-router PAGE_CONFIG, re-point the dba57e1 figure-card deep links to the meeting sheet or the Payments tabs. | pages/contributions_overview.html; pages/seed_money_overview.html; scripts/spa-router.js; scripts/admin_dashboard_sql.js; scripts/user_dashboard_sql.js; pages/user_dashboard.html | N; rev | builder | U5, B0 | JS check -> exit 0; full_pass -> NEW step "contributions_overview.html?groupId=X lands on group_sheet.html?groupId=X" PASS |
+| B2 | Sidebar 15 -> 10 (PAGE_AUDIT NAV): Dashboard; Meeting sheet, Payments, Loans, Reports, Share-Out; Members, Rules and rates, Messages (now in the admin nav), Settings. Re-point every remaining link to the retired pages (grep list above, incl. sheet_pass.mjs). Last task: a grep for the 7 retired filenames in scripts/ pages/ tests/browser/ may hit only the redirect tags. | scripts/nav_sql.js (:73-91); scripts/spa-router.js; scripts/analytics_sql.js; scripts/user_analytics_sql.js; tests/browser/sheet_pass.mjs; tests/browser/full_pass.mjs | N; rev | builder | U7, C8, C9 | JS check -> exit 0; full_pass -> 0 FAIL + NEW step "admin sidebar has 10 links" PASS |
+
+## ORDER (by lead, respecting the gates and the file overlap)
+1. ui-builder: U3 -> U1b -> U1c; builder: B0 (both start at G1; disjoint from Lead 1's api/ files).
+2. builder-critical: C1a-c investigation (read-only, now) -> fixes C1a -> C1b -> C1c (G2). Then ui-builder U1a -> U2 (they need C1's wording).
+3. SHAREOUT (b) -> G3. Then builder-critical C2 (S1) -> db-builder D1 (S2) -> builder-critical C3 -> C4 (share-out run c,
+   before the share-out UI) -> C5 (S3) -> C6 -> C7.
+4. ui-builder U5 -> builder B1 -> builder-critical C8 -> C9 -> ui-builder U7 -> builder B2.
+Shared-file order (never parallel):
+- admin_dashboard_sql.js: C1a -> U1a -> U2 -> C6 -> B1.
+- manage_payments_sql.js and manage_loans_sql.js: C1b/C1c -> U1a -> U2 -> C6 -> (C7) -> C8.
+- spa-router.js: U3 -> B1 -> C8 -> C9 -> U7 -> B2.
+- nav_sql.js: U3 -> B2.
+Each task ships as its own commit after its review (and live-verifier for runtime surface).
+
+## Retired files (redirect only; DELETE ONLY WITH THE OWNER'S LATER OK)
+pages/contributions_overview.html, scripts/contributions_overview_sql.js, pages/seed_money_overview.html,
+scripts/seed_money_overview_sql.js, pages/interest_penalties.html, scripts/interest_penalties_sql.js, pages/analytics.html,
+scripts/analytics_sql.js, pages/approve_registrations.html, scripts/approve_registrations_sql.js,
+pages/broadcast_notifications.html, scripts/broadcast_notifications_sql.js.
+
+## Assumptions (recorded; the owner may override)
+A1 A "meeting" = a calendar month. A2 Members see expense totals (on cycle.pool); only admins see the list.
+A3 Expenses are recorded and voided by admin roles (admin, senior_admin, treasurer), always with an audit row.
+A4 "Cash left" on every screen = cashPosition minus expenses; the share-out uses its own held-now (C1 of SHAREOUT).
+
+OWNER ANSWERS 2026-12-07 (AskUserQuestion, BINDING; supersede the recommendations below):
+- Q1 = SERVICE FEES FIRST: cycle expenses are paid first from the service fees the group keeps, then from the interest +
+  penalty pool, then equally from every sharer's savings. (C4 must implement this order; scenario F updated accordingly.)
+- Q2 = ANOTHER ADMIN APPROVES: an admin recording their OWN payment stays pending until a different admin approves it.
+- Q4 = YES, BUILD "REVERSE ENTRY" WITH C2 (task C2b): senior_admin/treasurer reverse an APPROVED payment or repayment with a
+  required reason; history kept (never deleted), the member's balance/standing and loan schedule recomputed, audit row;
+  sheet bulk saves reversible the same way. Same spec-check S1, rc + fr.
+- Q3 = LEAVE EXITS AS NOW: leavers' payouts ignore expenses.
+
+OPEN QUESTIONS FOR THE OWNER (answered above):
+- Q1 (blocks C4): when a cycle's expenses are bigger than its interest + penalties, what happens to the rest?
+  - (A, recommended) The rest comes off every member's savings equally. This matches "total credit / members" on the
+    real sheet.
+  - (B) Pay expenses from the service fees the group keeps first, then from the pool.
+  - (C) Hold the share-out.
+- Q2 (C2): an admin records THEIR OWN payment. Recommended: it stays pending until another admin approves it.
+  There is precedent: a self-loan is refused today (loans.php:1908).
+- Q3 (C4): leavers' payouts (exit paths) ignore expenses. Recommended: leave them as they are now (principal_only, the
+  default, returns savings only); revisit only for groups using principal_plus_share.
+- Q4 (risk from C2, not built unasked): once admin records count at once, payments.reject / repayments.reject only act on
+  pending rows, so a typed mistake (also a bulk Sheet save) has NO correction route. Recommended: a "reverse entry" with a
+  reason (like expense void) as a follow-up FEATURE; until then the admin corrects with a member-side adjustment only.

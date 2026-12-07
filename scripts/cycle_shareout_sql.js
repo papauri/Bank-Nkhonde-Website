@@ -51,7 +51,7 @@ import {apiGet, apiPost, requireSession, listMyGroups, ApiError, redirectToLogin
 import {formatCurrency} from "./utils_financial.js";
 import {attachCardInfo, infoContent} from "./card_info.js";
 import {attachColumnHelp} from "./column_help.js";
-import {enhanceTable} from "./bn_table_grid.js?v=20261208";
+import {enhanceTable} from "./bn_table_grid.js?v=20261209";
 
 const SHAREOUT_ADMIN_ROLES = ["admin", "senior_admin", "treasurer"];
 

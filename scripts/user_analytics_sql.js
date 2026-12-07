@@ -57,7 +57,7 @@ import { isOwedMonth, isCycleMonth } from "./obligation_months.js";
 import { emptyState as uiEmptyState } from "./ui.js";
 import { attachCardInfo, infoContent } from "./card_info.js";
 import { mountAccountingDownload } from "./accounting_download.js";
-import { enhanceTable } from "./bn_table_grid.js?v=20261208";
+import { enhanceTable } from "./bn_table_grid.js?v=20261209";
 
 /**
  * Loan statuses where the loan was actually ISSUED (money left the box).

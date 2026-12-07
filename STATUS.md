@@ -167,6 +167,41 @@ Plan detail and progress live in `.claude/LAUNCH_PLAN.md` (created by the planne
       out of date (the tokens now exist).
     - **NEXT:** the share-out build (SHAREOUT_PLAN.md: spec-check corrections C1-C12 + D8 owner override done;
       builder-critical NOT started) -> reviewer-critical -> final-review -> UI -> browser proof.
+      **STARTED 2026-12-07 late (Claude, session 44f2e365), baseline suite 249/0/0.** Split into two sequential
+      builder-critical runs: (a) D1/D2+C7/D3 clearing layer/C1/C2/C5/C6/C8/C9 settle + tests A/B/C/E; (b) D4 cycle.pool
+      + showDividendPool DDL + D8 adjustments + tests D/D8. Server + tests only; UI after reviewer-critical + final-review.
+      If the session dies: the uncommitted api/ + tests/ diff is run (a) or (b); check the suite and resume from the plan.
+    - **Owner FEATURE 2026-12-07 late:** "Tables need to be more uniform and not stretch out just because one has more
+      buttons... as compact as possible" -> ui-builder RUNNING (shared fix in styles/design-system.css table blocks +
+      scripts/bn_table_grid.js: one 40px row height, single-line cells + title tooltip, 28px action buttons, >2 actions
+      -> "More" menu in the cell). Uncommitted styles/ + bn_table_grid.js diff = this work.
+      Same message: "go through page by page to make sure we are only showing what's important... powerfully minimalistic
+      ... easiest experience for any admin even without financial experience" -> NEXT: a page-by-page audit (from the
+      v2_all/table_v screenshots) giving a keep/cut/merge list per page, shown to the owner for OK before anything is
+      removed. Note: BN_SHOT_* demo logins are not in this session's env (needed for fresh screenshots).
+      AUDIT DONE: .claude/PAGE_AUDIT.md (TOP 10 at the bottom; SAFE = duplicates/wording, CRITICAL = owner decides).
+    - **Owner FEATURE 2026-12-07:** "be able to take payments from most places without trying to figure out next page to
+      go to. We want uniformity in design" = PAGE_AUDIT TOP 10 #1 (one shared Take payment modal) + UNIFORMITY section.
+    - **Owner 2026-12-07:** shared real groups' ledgers "as an example of simplicity" (private, NOT in the repo): monthly
+      meeting sheet, one row per member; share-out sheet Loan balance | Share | Take home. Pattern in PAGE_AUDIT.md.
+    - **Owner decision 2026-12-07: ADD GROUP EXPENSES** (bank charges etc.: date, amount, note; reduce the cash held and
+      the share-out pool before it is split; a line on the monthly summary). Money rule: builder-critical; ties into
+      SHAREOUT_PLAN C1 cash check (expenses must come off "held now").
+    - **Owner decisions 2026-12-07 (AskUserQuestion) on PAGE_AUDIT CRITICAL items — ALL APPROVED:** (1) Meeting sheet
+      (Sheet view becomes the monthly meeting sheet in the real-group column order, Take payment / Give loan from a row;
+      Contributions + Seed Money fold into it); (2) one Reports page (Analytics + Financial Reports merged); (3) rates and
+      late fees in one place (Rules > Group settings; Interest & Penalties page retired); (4) Invite = button on Members,
+      Broadcast moves into Messages (sidebar 15 -> 10). (5) RECORD AND APPROVE: a payment an admin records counts at once;
+      member uploads still wait for approval; the record keeps who recorded it (server rule, builder-critical).
+      Plan for all of it: .claude/SIMPLIFY_PLAN.md (22 tasks + C2b; gates G1-G3; order at its bottom).
+      Owner answers 2026-12-07 on its Q1-Q4 (recorded in the plan): expenses come from SERVICE FEES first, then profits,
+      then savings equally; an admin's OWN payment waits for another admin; BUILD "Reverse entry" with record-and-approve;
+      leavers' payouts ignore expenses.
+    - Share-out run (a) BUILT 2026-12-07 (uncommitted: api/handlers/cycle.php, rules.php, scripts/rule_presets.js,
+      tests/db/ShareOutTest.php): suite 254/0/0. Next: reviewer-critical -> commit (G2) -> run (b).
+    - Table fix BUILT (uncommitted: styles/design-system.css "TABLE v3" block at the end, scripts/bn_table_grid.js):
+      40px rows, 28px buttons, More menu for >2 actions; fixture-proven only (no demo login). Needs: review, the
+      ?v= cache string bumped in every importer, full_pass on real pages.
     - Money-figure fixes SHIPPED e2f57ce (reviewer-critical PASS, 237/0). Owner questions from it: should overdue
       contributions block a loan (demo group requireArrearsClearedBeforeLoan = 0)? Admin record forms now hide
       out-of-cycle months (server still accepts them) - keep? Add contributions to the member's recent-activity card?

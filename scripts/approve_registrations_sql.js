@@ -31,7 +31,7 @@ import {
 import {statusPill} from "./ui.js";
 import {getParam, setParam, bindCardLinks, setTabCount, markTabSelected} from "./bn_list_ui.js";
 import {pageStatInfo} from "./card_info.js";
-import {enhanceTable} from "./bn_table_grid.js?v=20261208";
+import {enhanceTable} from "./bn_table_grid.js?v=20261209";
 
 // ── Global state ────────────────────────────────────────────────────────────
 let currentUser = null;

@@ -27,6 +27,11 @@
  * survive) into a fixed full-screen layer; Esc or "Close" moves them back to the same place, restores the scroll
  * position and the page's scroll lock, and returns focus to the Expand button. No Fullscreen API needed.
  *
+ * Row buttons: a cell that holds buttons gets .bntg-acts; with more than 2 of them the first stays in the row and the
+ * rest move (same button nodes, so their listeners and the page's delegated handlers keep working) into a small
+ * "More" menu inside the same cell. Cards view / narrow screens put them back in their original order.
+ * Long text is cut by CSS (one line per row); its full text is set as the cell's title on hover.
+ *
  * Rows with a colspan cell (empty / "select a group" / subtotal rows) are structural: left where they are. When a
  * body mixes them with data rows the grid keeps its look and copy, but does not sort, filter or page it.
  * Text reaches the page only through textContent. No API calls.
@@ -158,6 +163,7 @@ function createInstance(table, opts) {
   let countEl, clearBtn, copyBtn, noteEl, switchEl, sizeSel, pageInfo, prevBtn, nextBtn;
   let wrapped = null; // our wrapper div, when the table had no .table-container
   let obs = null, timer = null, noteTimer = null;
+  let openMenu = null; // { wrap, toggle, menu, td } while a "More" menu is open
 
   const q = (sel, root = table) => root.querySelector(sel);
   const tbody = () => table.tBodies[0] || null;
@@ -279,6 +285,7 @@ function createInstance(table, opts) {
   function expand() {
     if (layer || st.mode !== "grid") return;
     closeInfoOpen();
+    closeMenu();
     home = document.createComment("bntg-home");
     bar.parentNode.insertBefore(home, bar);
     prevScroll = { top: box.scrollTop, left: box.scrollLeft, wx: window.scrollX, wy: window.scrollY };
@@ -303,6 +310,7 @@ function createInstance(table, opts) {
 
   function collapse(refocus = true) {
     if (!layer) return;
+    closeMenu();
     const top = box.scrollTop, left = box.scrollLeft;
     obs && obs.disconnect();
     if (home && home.parentNode) {
@@ -369,12 +377,13 @@ function createInstance(table, opts) {
 
   function teardown() {
     clearTimeout(timer);
+    closeMenu();
     if (obs) obs.disconnect();
     clearSelection();
     quiet(() => {
       if (!box) return;
       restoreOrder();
-      st.rows.forEach((r) => r.tr.classList.remove("bntg-off"));
+      st.rows.forEach((r) => { r.tr.classList.remove("bntg-off"); unfoldActions(r.tr); });
       box.classList.remove("bntg-scroll", "bntg-cards");
       table.classList.remove("bntg");
       bar.hidden = true;
@@ -517,6 +526,7 @@ function createInstance(table, opts) {
     const last = cols.length - 1;
     const pin = last > 0 && cols[last].kind === "none" && rows.length > 0;
     quiet(() => {
+      for (const r of rows) { if (st.mode === "grid") foldActions(r.tr); else unfoldActions(r.tr); }
       if (cols[last] && cols[last].th) cols[last].th.classList.toggle("bntg-pin", pin);
       for (const r of rows) for (let c = 0; c < r.tr.cells.length; c++) r.tr.cells[c].classList.toggle("bntg-pin", pin && c === last);
     });
@@ -527,6 +537,107 @@ function createInstance(table, opts) {
     });
     clearSelection();
     apply();
+  }
+
+  /* ----- row buttons: compact, and a "More" menu when a row has more than 2 ----- */
+  const actionNodes = (td) => Array.from(td.querySelectorAll("button, a.btn")).filter((b) => !b.classList.contains("bn-info-toggle") && !b.classList.contains("bntg-more-btn"));
+
+  function foldActions(tr) {
+    for (const td of tr.cells) {
+      const acts = actionNodes(td);
+      if (!acts.length) { td.classList.remove("bntg-acts"); continue; }
+      td.classList.add("bntg-acts");
+      const host = acts[0].parentElement;
+      if (host !== td) host.classList.add("bntg-actbox");
+      if (acts.length <= 2 || td.querySelector(".bntg-more") || acts.some((b) => b.parentElement !== host)) continue;
+      const wrap = el("span", "bntg-more");
+      const toggle = button("More", "btn btn-secondary bntg-more-btn", () => (openMenu && openMenu.toggle === toggle ? closeMenu(true) : showMenu(wrap, toggle, menu, td)));
+      toggle.setAttribute("aria-haspopup", "true");
+      toggle.setAttribute("aria-expanded", "false");
+      toggle.setAttribute("aria-label", "More actions");
+      const menu = el("div", "bntg-menu");
+      menu.setAttribute("role", "group");
+      menu.setAttribute("aria-label", "More actions");
+      menu.hidden = true;
+      for (const b of acts.slice(1)) menu.appendChild(b); // same nodes: listeners stay
+      menu.addEventListener("click", (e) => { if (e.target.closest("button, a")) closeMenu(); }); // after the button's own handler
+      wrap.addEventListener("keydown", (e) => onMenuKey(e, toggle, menu));
+      wrap.append(toggle, menu);
+      host.appendChild(wrap);
+    }
+  }
+
+  function unfoldActions(tr) {
+    for (const td of tr.cells) {
+      const wrap = td.querySelector(".bntg-more");
+      if (wrap) {
+        if (openMenu && openMenu.wrap === wrap) openMenu = null;
+        const menu = wrap.querySelector(".bntg-menu");
+        if (menu) for (const b of Array.from(menu.children)) wrap.parentNode.insertBefore(b, wrap);
+        wrap.remove();
+      }
+      td.classList.remove("bntg-acts", "bntg-menu-open");
+      td.querySelectorAll(".bntg-actbox").forEach((n) => n.classList.remove("bntg-actbox"));
+    }
+  }
+
+  function showMenu(wrap, toggle, menu, td) {
+    closeMenu();
+    menu.style.visibility = "hidden";
+    menu.hidden = false;
+    const r = toggle.getBoundingClientRect();
+    const w = menu.offsetWidth, h = menu.offsetHeight;
+    const left = Math.min(Math.max(8, r.right - w), Math.max(8, window.innerWidth - w - 8));
+    let top = r.bottom + 4;
+    if (top + h > window.innerHeight - 8 && r.top - h - 4 >= 8) top = r.top - h - 4;
+    menu.style.left = `${left}px`;
+    menu.style.top = `${top}px`;
+    menu.style.visibility = "";
+    toggle.setAttribute("aria-expanded", "true");
+    td.classList.add("bntg-menu-open");
+    openMenu = { wrap, toggle, menu, td };
+  }
+
+  function closeMenu(refocus = false) {
+    if (!openMenu) return;
+    const { toggle, menu, td } = openMenu;
+    openMenu = null;
+    menu.hidden = true;
+    toggle.setAttribute("aria-expanded", "false");
+    td.classList.remove("bntg-menu-open");
+    if (refocus) toggle.focus({ preventScroll: true });
+  }
+
+  function onMenuKey(e, toggle, menu) {
+    if (e.key === "Escape" && openMenu && openMenu.menu === menu) {
+      e.stopPropagation(); // the full-screen layer also closes on Esc: this one only closes the menu
+      closeMenu(true);
+      return;
+    }
+    if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+    const items = Array.from(menu.querySelectorAll("button:not(:disabled), a[href]"));
+    if (!items.length) return;
+    if (!openMenu || openMenu.menu !== menu) {
+      if (e.target !== toggle) return;
+      e.preventDefault();
+      toggle.click();
+      (items[0] || toggle).focus();
+      return;
+    }
+    e.preventDefault();
+    const i = items.indexOf(document.activeElement);
+    const next = e.key === "ArrowDown" ? (i + 1) % items.length : (i <= 0 ? items.length - 1 : i - 1);
+    items[next].focus();
+  }
+
+  function onMenuOutside(e) {
+    if (openMenu && !openMenu.wrap.contains(e.target)) closeMenu();
+  }
+  function onMenuFocus(e) {
+    if (openMenu && !openMenu.wrap.contains(e.target)) closeMenu();
+  }
+  function onMenuScroll(e) {
+    if (openMenu && !(e.target && e.target.nodeType === 1 && openMenu.menu.contains(e.target))) closeMenu();
   }
 
   /* ----- header (sort) ----- */
@@ -703,6 +814,7 @@ function createInstance(table, opts) {
 
   function apply() {
     if (st.mode === "off") return;
+    closeMenu();
     const total = st.rows.length;
     const live = st.mode === "grid" && !st.mixed;
     let list = st.rows.slice();
@@ -988,6 +1100,10 @@ function createInstance(table, opts) {
     document.addEventListener("keydown", onLayerKey);
     box.addEventListener("keydown", onKey);
     document.addEventListener("copy", onCopy);
+    document.addEventListener("mousedown", onMenuOutside);
+    document.addEventListener("focusin", onMenuFocus);
+    document.addEventListener("scroll", onMenuScroll, true);
+    window.addEventListener("resize", onMenuScroll);
     if (table.tHead) {
       table.tHead.addEventListener("click", onHeadClick);
       table.tHead.addEventListener("keydown", onHeadKey);
@@ -1011,6 +1127,10 @@ function createInstance(table, opts) {
       if (layer) collapse(false);
       document.removeEventListener("keydown", onLayerKey);
       document.removeEventListener("copy", onCopy);
+      document.removeEventListener("mousedown", onMenuOutside);
+      document.removeEventListener("focusin", onMenuFocus);
+      document.removeEventListener("scroll", onMenuScroll, true);
+      window.removeEventListener("resize", onMenuScroll);
       teardown();
       document.removeEventListener("mouseup", onMouseUp);
       document.removeEventListener("mousedown", onDocDown);

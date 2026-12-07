@@ -28,7 +28,7 @@ import { formatCurrency } from "./utils_financial.js";
 import { getParam, setParam, bindCardLinks, setTabCount, markTabSelected } from "./bn_list_ui.js";
 import { pageStatInfo } from "./card_info.js";
 import { attachColumnHelp } from "./column_help.js";
-import { enhanceTable } from "./bn_table_grid.js?v=20261208";
+import { enhanceTable } from "./bn_table_grid.js?v=20261209";
 
 const SEED_MONEY_ADMIN_ROLES = ["admin", "senior_admin", "treasurer"];
 

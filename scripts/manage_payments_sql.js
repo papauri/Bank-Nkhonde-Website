@@ -81,7 +81,7 @@ import { isOutOfCycleMonth } from "./obligation_months.js";
 import { attachCardInfo, infoContent, pageStatInfo } from "./card_info.js";
 import { setTabCount, markTabSelected, setParam } from "./bn_list_ui.js";
 import { emptyState, skeletonRows, renderQuickAmounts } from "./ui.js";
-import { enhanceTable, revealRow } from "./bn_table_grid.js?v=20261208";
+import { enhanceTable, revealRow } from "./bn_table_grid.js?v=20261209";
 
 // ── Global state ────────────────────────────────────────────────────────────
 let currentUser = null;

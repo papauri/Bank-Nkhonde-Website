@@ -51,7 +51,7 @@ import { formatCurrency } from "./utils_financial.js";
 import { owedMonths } from "./obligation_months.js";
 import { mountAccountingDownload } from "./accounting_download.js";
 import { attachCardInfo, infoContent } from "./card_info.js";
-import { enhanceTable } from "./bn_table_grid.js?v=20261208";
+import { enhanceTable } from "./bn_table_grid.js?v=20261209";
 
 const REPORT_ADMIN_ROLES = ["admin", "senior_admin", "treasurer"];
 const SETTLED_STATUSES = ["approved", "completed"];

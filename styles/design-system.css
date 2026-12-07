@@ -3110,8 +3110,7 @@ button.bn-chip.is-selected {
   height: 36px; padding: 0 12px; font-size: 13px; line-height: 1.3; white-space: nowrap;
   border-right: 1px solid var(--bn-gray-200); border-bottom: 1px solid var(--bn-gray-200); vertical-align: middle;
 }
-.bntg-scroll.bntg-scroll table.bntg.bntg tbody td { max-width: 280px; padding-top: 4px; padding-bottom: 4px; white-space: normal; overflow-wrap: anywhere; background: var(--bn-white); color: var(--bn-dark); }
-.bntg-scroll.bntg-scroll table.bntg.bntg tbody td.cell-nowrap { white-space: nowrap; }
+.bntg-scroll.bntg-scroll table.bntg.bntg tbody td { background: var(--bn-white); color: var(--bn-dark); } /* size, wrapping and buttons: TABLE v3 block at the end of this file */
 /* A column that only holds buttons (Approve / Reject / Edit ...) stays in view at the right edge. */
 .bntg-scroll.bntg-scroll table.bntg.bntg tbody tr td.bntg-pin,
 .bntg-scroll.bntg-scroll table.bntg.bntg thead tr th.bntg-pin,
@@ -3136,7 +3135,6 @@ button.bn-chip.is-selected {
 .bntg-scroll.bntg-scroll table.bntg.bntg tbody tr td.bntg-sel { background: var(--bn-accent-tint); }
 .bntg-scroll.bntg-scroll table.bntg.bntg tbody tr td.bntg-active { outline: 2px solid var(--bn-accent); outline-offset: -2px; }
 .bntg-scroll.bntg-scroll table.bntg.bntg tbody tr.row-focus td { background: var(--bn-accent-tint); }
-.bntg-scroll.bntg-scroll table.bntg.bntg tbody td .btn { white-space: nowrap; }
 
 /* Sort: click a head; the arrow is drawn here so no text is added to the heading (help "?" lookups read it). */
 .bntg-scroll table.bntg th.bntg-sortable { cursor: pointer; user-select: none; }
@@ -3170,3 +3168,84 @@ html.bntg-locked, html.bntg-locked body { overflow: hidden !important; }
 .bntg-cards tbody td[colspan] { display: block; text-align: center; color: var(--bn-gray); }
 .bntg-cards tbody td[colspan]::before { content: none; }
 .bntg-cards tbody tr:has(td[colspan]) { grid-column: 1 / -1; }
+
+/* ============================================================================
+   TABLE v3 (owner 2026-12-07: "uniform, not stretched by buttons, as compact as possible")
+   One rule set for the grid tables (table.bntg) and the plain .table / .data-table inside a .table-container, wide
+   screens only. The phone cards (<769px) and the wide "Cards view" (.bntg-cards) are not touched.
+     - every data row is one line and --bn-row-h high; text is cut with an ellipsis (full text in the cell's title
+       tooltip, set by scripts/bn_table_grid.js); money / right-aligned / nowrap cells and cells with buttons are
+       never cut.
+     - row buttons are 28px, same padding and text size everywhere; more than 2 actions = first one + a "More" menu
+       (built by bn_table_grid.js inside the same cell).
+     - header 36px, same padding, text and borders in both kinds of table.
+   ============================================================================ */
+:root { --bn-row-h: 40px; --bn-head-h: 36px; --bn-cell-x: 12px; --bn-act-h: 28px; }
+
+@media (min-width: 769px) {
+  /* header: the grid head keeps its own sticky/sort look, the plain tables get the same numbers */
+  :is(.table-container:not(.bntg-cards) .table.table, .table-container:not(.bntg-cards) table.data-table.data-table, .table-container:not(.bntg-cards) .data-table.data-table table) thead th {
+    box-sizing: border-box; height: var(--bn-head-h); padding: 0 var(--bn-cell-x);
+    font-size: 13px; font-weight: 600; line-height: 1.3; white-space: nowrap;
+    color: var(--bn-gray-700); background: var(--bn-gray-100);
+    border-bottom: 1px solid var(--bn-gray-300); border-right: 1px solid var(--bn-gray-200);
+  }
+
+  /* body cell, all tables: same height (minimum), padding, text size and borders */
+  :is(.bntg-scroll.bntg-scroll table.bntg.bntg, .table-container:not(.bntg-cards) .table.table, .table-container:not(.bntg-cards) table.data-table.data-table, .table-container:not(.bntg-cards) .data-table.data-table table) tbody td {
+    box-sizing: border-box; height: var(--bn-row-h); padding: 0 var(--bn-cell-x);
+    font-size: 13px; line-height: 1.3; vertical-align: middle;
+    border-bottom: 1px solid var(--bn-gray-200); border-right: 1px solid var(--bn-gray-200);
+  }
+  /* grid tables only (they get the title tooltip from bn_table_grid.js): one line, cut with an ellipsis.
+     Plain tables are never cut, so no figure can lose a digit; their row only grows if the text needs it. */
+  .bntg-scroll.bntg-scroll table.bntg.bntg tbody td {
+    min-width: 96px; max-width: 200px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; word-break: normal;
+  }
+  :is(.table-container:not(.bntg-cards) .table.table, .table-container:not(.bntg-cards) table.data-table.data-table, .table-container:not(.bntg-cards) .data-table.data-table table) :is(tbody td, thead th):last-child { border-right: 0; }
+
+  /* never cut (grid): money and other right-aligned figures, nowrap cells, cells that hold row buttons ("?" toggles do not count) */
+  .bntg-scroll.bntg-scroll table.bntg.bntg tbody td:is(.cell-right, .num, .cell-nowrap, .bntg-acts, :has(:is(button, .btn):not(.bn-info-toggle))) {
+    min-width: 0; max-width: none; overflow: visible; text-overflow: clip;
+  }
+  :is(.bntg-scroll.bntg-scroll table.bntg.bntg, .table-container:not(.bntg-cards) .table.table, .table-container:not(.bntg-cards) table.data-table.data-table, .table-container:not(.bntg-cards) .data-table.data-table table) tbody td:is(.cell-right, .num) {
+    text-align: right; font-variant-numeric: tabular-nums;
+  }
+
+  /* structural rows (empty message, "Borrower standing" panel, subtotal): free height and wrapping */
+  :is(.bntg-scroll.bntg-scroll table.bntg.bntg, .table-container:not(.bntg-cards) .table.table, .table-container:not(.bntg-cards) table.data-table.data-table, .table-container:not(.bntg-cards) .data-table.data-table table) tbody td[colspan] {
+    height: auto; min-width: 0; max-width: none; padding: var(--bn-space-3) var(--bn-cell-x); white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: anywhere;
+  }
+  .bntg-scroll.bntg-scroll table.bntg.bntg tbody td[colspan] { padding: 4px var(--bn-cell-x); }
+
+  /* stacked text blocks inside a grid cell (penalty note + notes, request details) run on one line. Only unclassed
+     divs and the two loan detail boxes: avatars, names, progress bars and button boxes are left alone. */
+  .bntg-scroll.bntg-scroll table.bntg.bntg tbody td:not(.bntg-acts, [colspan]) > div:not([class]),
+  .bntg-scroll.bntg-scroll table.bntg.bntg tbody td:not(.bntg-acts, [colspan]) :is(.loan-details-box, .loan-rejected-box),
+  .bntg-scroll.bntg-scroll table.bntg.bntg tbody td:not(.bntg-acts, [colspan]) :is(.loan-details-box, .loan-rejected-box) > div {
+    display: inline; margin: 0 8px 0 0; padding: 0; background: none; border: 0;
+  }
+  .bntg-scroll.bntg-scroll table.bntg.bntg tbody td .loan-progress-text { margin-top: 2px; }
+
+  /* row buttons: identical everywhere */
+  :is(.bntg-scroll.bntg-scroll table.bntg.bntg, .table-container:not(.bntg-cards) .table.table, .table-container:not(.bntg-cards) table.data-table.data-table, .table-container:not(.bntg-cards) .data-table.data-table table) tbody td :is(.btn, .pg-btn, button):not(.bn-info-toggle) {
+    box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+    flex: 0 0 auto; width: auto; min-width: 0; height: var(--bn-act-h); min-height: var(--bn-act-h);
+    margin: 0; padding: 0 10px; font-size: 12px; font-weight: 600; line-height: 1; white-space: nowrap; border-radius: var(--bn-radius-sm);
+  }
+  /* the box around the buttons never wraps or stacks (loan_payments sets flex-wrap inline, hence !important) */
+  .bntg-scroll.bntg-scroll table.bntg.bntg tbody td .bntg-actbox,
+  .table-container:not(.bntg-cards) .table.table tbody td .bntg-actbox {
+    display: inline-flex !important; flex-wrap: nowrap !important; align-items: center; gap: 6px !important; width: auto !important; max-width: none;
+  }
+  .bntg-scroll.bntg-scroll table.bntg.bntg tbody td.bntg-acts > :is(button, .btn, .bntg-more) + :is(button, .btn, .bntg-more) { margin-left: 6px; }
+
+  /* "More" menu: toggle stays in the row, the list is fixed to the screen so the table box never clips it */
+  .bntg-more { display: inline-block; flex: 0 0 auto; }
+  .bntg-scroll.bntg-scroll table.bntg.bntg tbody td .bntg-more-btn::after { content: "\25BE"; font-size: 10px; }
+  .bntg-scroll.bntg-scroll table.bntg.bntg tbody td .bntg-more-btn[aria-expanded="true"] { background: var(--bn-gray-100); }
+  .bntg-menu { position: fixed; z-index: 30; display: flex; flex-direction: column; gap: 6px; min-width: 160px; padding: 6px; background: var(--bn-white); border: 1px solid var(--bn-gray-300); border-radius: var(--bn-radius-md); }
+  .bntg-menu[hidden] { display: none !important; }
+  .bntg-scroll.bntg-scroll table.bntg.bntg tbody td .bntg-menu :is(.btn, button) { justify-content: flex-start; width: 100%; }
+  .bntg-scroll.bntg-scroll table.bntg.bntg tbody tr td.bntg-menu-open { z-index: 6; }
+}
