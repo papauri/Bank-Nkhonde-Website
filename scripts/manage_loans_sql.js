@@ -28,12 +28,9 @@
  *
  * KNOWN MARKUP/CONTRACT MISMATCHES (page markup is out of scope for this
  * file — flagged for a follow-up brief rather than silently patched):
- *   - #loanSettingsForm has no inputs for contributionPenaltyDailyAmount,
- *     seedMoneyAmount, monthlyContributionAmount or serviceFeeAmount, so
- *     those group_rules fields cannot be viewed/edited from this modal.
- *   - #loanPenaltyRate is labelled "Late Payment Penalty (%)" but is wired to
- *     loanPenaltyDailyAmount (a flat daily amount, not a percentage) because
- *     it is the only penalty field the markup exposes.
+ *   - #loanSettingsForm edits loan limits and the eligibility gates only;
+ *     interest rates, late fees and contribution amounts are edited in
+ *     Rules > Group settings (C8), which the modal links to.
  *   - #forcedLoansMethod offers match_highest/match_average/
  *     percentage_of_highest; the server only supports 'fixed_amount' (target
  *     = loanRulesMinCycleLoanAmount) or 'percentage_of_highest'. Both
@@ -1884,13 +1881,9 @@ async function handleRecordPayment(e) {
 }
 
 // ── Loan settings ─────────────────────────────────────────────────────────────
-// The modal only exposes a subset of the group_rules row (see the file-header
-// mismatch note): interest months 1-3, one penalty amount, and min/max loan.
+// The modal keeps loan limits and the eligibility gates only. Interest rates and late fees are edited in
+// Rules > Group settings (owner decision 2026-12-07); the modal links there (#loanRatesLink).
 const LOAN_SETTINGS_FIELD_MAP = [
-  ["interestMonth1", "loanInterestRateMonth1"],
-  ["interestMonth2", "loanInterestRateMonth2"],
-  ["interestMonth3", "loanInterestRateMonth3"],
-  ["loanPenaltyRate", "loanPenaltyDailyAmount"],
   ["minLoanAmount", "loanRulesMinCycleLoanAmount"],
   ["maxLoanAmount", "loanRulesMaxLoanAmount"],
   ["maxActiveLoans", "loanRulesMaxActiveLoansByMember"],
@@ -1937,6 +1930,11 @@ async function openLoanSettingsModal() {
   const penaltiesToggle = document.getElementById("requirePenaltiesClearedBeforeLoan");
   if (penaltiesToggle) {
     penaltiesToggle.checked = !!Number(groupRules.requirePenaltiesClearedBeforeLoan);
+  }
+
+  const ratesLink = document.getElementById("loanRatesLink");
+  if (ratesLink) {
+    ratesLink.href = `manage_rules.html?tab=governance&groupId=${encodeURIComponent(selectedGroupId)}`;
   }
 
   showModal("loanSettingsModal");

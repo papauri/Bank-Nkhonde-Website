@@ -529,7 +529,7 @@ async function moneyPagesFlow(ctx) {
       banner:!!document.getElementById('acctStatusBanner'), cats:!!document.getElementById('acctCategories'), oldBtn:!!document.getElementById('sendRemindersBtn'),
       remind:[...document.querySelectorAll('button')].filter(b=>!b.closest('.modal-overlay')&&b.offsetParent!==null&&/^Send reminders$/.test(b.textContent.trim())).length, remindAll:[...document.querySelectorAll('button')].filter(b=>b.offsetParent!==null&&/^Remind all$/.test(b.textContent.trim())).length,
       cards:document.querySelectorAll('#acctTotals > *').length})`);
-    const ok = r.primary === 'Record payment' && ['Payment details', 'Rates & penalties', 'Export to Excel'].every((x) => r.more.includes(x))
+    const ok = r.primary === 'Record payment' && ['Payment details', 'Edit rates in Rules > Group settings', 'Export to Excel'].every((x) => r.more.includes(x))
       && r.periods.join() === 'all,month,year' && !r.banner && !r.cats && !r.oldBtn && r.remind === 0 && r.remindAll <= 1 && r.cards <= 3;
     return { ok, detail: JSON.stringify(r) };
   });
@@ -617,6 +617,123 @@ async function memberPagesFlow(ctx) {
   });
 }
 
+/**
+ * C8 rates in ONE place: Rules > Group settings saves the amounts, interest and late fees (rules.get shows them as
+ * typed), the late-fee guard refuses an enabled fee with no price and writes nothing, Payments and Loans only link
+ * there, and the retired interest_penalties.html lands on Rules keeping its query. Restores the group's original
+ * rules at the end (the share-out flow runs next on the same group). Saves Rules 1280 + 375 shots.
+ */
+async function ratesFlow(ctx) {
+  const { step, main, gid } = ctx;
+  ctx.setPhase('rates');
+  const G = JSON.stringify(gid);
+  const getRules = () => main.js(`fetch('/api/index.php?action=rules.get&groupId='+encodeURIComponent(${G}),{credentials:'same-origin'}).then(r=>r.json()).then(j=>j.data)`);
+  const RULES_URL = `/pages/manage_rules.html?tab=governance&groupId=${encodeURIComponent(gid)}`;
+  const ready = `(()=>{const t=document.getElementById('governanceTab'),b=document.getElementById('saveGovernanceBtn');return !!t&&t.classList.contains('active')&&!!b&&!b.hidden&&!b.disabled&&document.getElementById('seedMoneyAmountInput').value!==''})()`;
+  const toast = (re) => `[...document.querySelectorAll('#toastContainer .toast')].some(t=>${re}.test(t.textContent))`;
+  const KEYS = ['seedMoneyAmount', 'monthlyContributionAmount', 'monthlyContributionDayOfMonth', 'loanInterestRateMonth1',
+    'loanInterestRateMonth2', 'loanInterestRateMonth3', 'loanInterestCalculationMethod', 'loanPenaltyEnabled', 'loanPenaltyType',
+    'loanPenaltyPeriod', 'loanPenaltyDailyAmount', 'loanPenaltyGracePeriodDays', 'contributionPenaltyEnabled',
+    'contributionPenaltyType', 'contributionPenaltyPeriod', 'contributionPenaltyDailyAmount', 'contributionPenaltyGracePeriodDays'];
+  const before = await getRules();
+  const WANT = { seedMoneyAmount: '1234.50', monthlyContributionAmount: '2345.75', monthlyContributionDayOfMonth: '7',
+    loanInterestRateMonth1: '12.50', loanInterestRateMonth2: '11.25', loanInterestRateMonth3: '10.00', loanInterestCalculationMethod: 'flat_rate',
+    loanPenaltyDailyAmount: '250.00', loanPenaltyGracePeriodDays: '2', contributionPenaltyDailyAmount: '150.00', contributionPenaltyGracePeriodDays: '4' };
+  const FORM = { seedMoneyAmountInput: '1234.50', monthlyContributionAmountInput: '2345.75', monthlyContributionDayInput: '7',
+    loanInterestMonth1Input: '12.50', loanInterestMonth2Input: '11.25', loanInterestMonth3Input: '10.00', loanInterestMethodInput: 'flat_rate',
+    loanPenaltyPeriodInput: 'day', loanPenaltyTypeInput: 'fixed', loanPenaltyDailyAmountInput: '250.00', loanPenaltyGraceInput: '2',
+    contributionPenaltyPeriodInput: 'day', contributionPenaltyTypeInput: 'fixed', contributionPenaltyDailyAmountInput: '150.00', contributionPenaltyGraceInput: '4' };
+
+  await step('rates', 'Group settings saves rates -> rules.get shows them (strings as typed)', async () => {
+    await main.nav(RULES_URL);
+    await main.waitFor(ready, 30000, 'Group settings loaded');
+    for (const [id, v] of Object.entries(FORM)) { const r = await main.setVal(id, v); if (r !== 'ok') return { ok: false, detail: `${id} ${r}` }; }
+    await main.js(`document.getElementById('loanPenaltyEnabledInput').checked=true;document.getElementById('contributionPenaltyEnabledInput').checked=true;true`);
+    await main.click('#saveGovernanceBtn');
+    await main.waitFor(toast('/Group settings saved/'), 20000, 'saved toast');
+    const R = await getRules();
+    const diffs = Object.entries(WANT).filter(([k, v]) => String(R[k]) !== v).map(([k, v]) => `${k}: want ${v} got ${R[k]}`);
+    const on = Number(R.loanPenaltyEnabled) === 1 && Number(R.contributionPenaltyEnabled) === 1;
+    await main.js(`document.getElementById('seedMoneyAmountInput').scrollIntoView({block:'start'});true`);
+    await ctx.sleep(400);
+    await main.shot('15_rules_group_settings_1280');
+    await main.emulate(375, 812, true);
+    await ctx.sleep(900);
+    const w = await main.js(`({sw:document.documentElement.scrollWidth, iw:window.innerWidth})`);
+    await main.js(`document.getElementById('seedMoneyAmountInput').scrollIntoView({block:'start'});true`);
+    await ctx.sleep(300);
+    await main.shot('15_rules_group_settings_375');
+    await main.emulate(1280, 900, false);
+    return { ok: diffs.length === 0 && on && w.sw <= w.iw + 1, detail: diffs.join('; ') || `penaltiesOn=${on}; widths=${JSON.stringify(w)}` };
+  });
+
+  await step('rates', 'an enabled late fee with no price is refused in plain words and nothing is written', async () => {
+    await main.nav(RULES_URL);
+    await main.waitFor(ready, 30000, 'Group settings loaded');
+    await main.setVal('seedMoneyAmountInput', '999.00');
+    await main.setVal('contributionPenaltyDailyAmountInput', '');
+    await main.js(`document.getElementById('contributionPenaltyEnabledInput').checked=true;true`);
+    await main.click('#saveGovernanceBtn');
+    await main.waitFor(toast('/late-contribution penalty/i'), 20000, 'guard toast');
+    const msg = await main.js(`[...document.querySelectorAll('#toastContainer .toast')].map(t=>t.textContent.replace('\u00d7','').trim()).find(t=>/late-contribution penalty/i.test(t))`);
+    const R = await getRules();
+    const unchanged = String(R.seedMoneyAmount) === '1234.50' && String(R.contributionPenaltyDailyAmount) === '150.00';
+    await main.shot('15_rules_guard');
+    return { ok: unchanged && /Set the late-contribution penalty amount per day, or turn the penalty off/.test(msg), detail: `toast="${msg}"; seed=${R.seedMoneyAmount}; fee=${R.contributionPenaltyDailyAmount}` };
+  });
+
+  await step('rates', 'Payments and Loans show the link (Loans keeps limits and gates)', async () => {
+    await main.nav('/pages/manage_payments.html');
+    await main.waitFor(`!!document.querySelector('.bn-actionbar-right .btn-primary')`, 45000, 'payments bar');
+    const more = await main.js(`[...document.querySelectorAll('.bn-actionbar-right .bn-more-item')].map(e=>e.textContent.trim())`);
+    const oldModal = await main.js(`!!document.getElementById('paymentSettingsModal')`);
+    await main.nav('/pages/manage_loans.html');
+    await main.waitFor(`!!document.querySelector('.bn-actionbar-right .btn-primary') && (document.getElementById('spinner')||{classList:{contains:()=>true}}).classList.contains('hidden')`, 45000, 'loans bar');
+    await ctx.sleep(1500);
+    await main.js(`[...document.querySelectorAll('.bn-actionbar-right .bn-more-item')].find(e=>e.textContent.trim()==='Loan settings').click();true`);
+    await main.waitFor(main.visible('#loanSettingsModal'), 20000, 'loan settings modal');
+    const L = await main.js(`({href:(document.getElementById('loanRatesLink')||{}).getAttribute?document.getElementById('loanRatesLink').getAttribute('href'):null,
+      text:(document.getElementById('loanRatesLink')||{}).textContent||null, interest:!!document.getElementById('interestMonth1'), penalty:!!document.getElementById('loanPenaltyRate'),
+      keep:['minLoanAmount','maxLoanAmount','maxActiveLoans','requireArrearsClearedBeforeLoan','requirePenaltiesClearedBeforeLoan'].every(id=>!!document.getElementById(id))})`);
+    await main.shot('15_loans_settings_link');
+    const okLoans = L.href === `manage_rules.html?tab=governance&groupId=${encodeURIComponent(gid)}` && L.text === 'Edit in Rules > Group settings' && !L.interest && !L.penalty && L.keep;
+    const okPay = more.includes('Edit rates in Rules > Group settings') && !more.includes('Rates & penalties') && !oldModal;
+    return { ok: okLoans && okPay, detail: JSON.stringify({ more, oldModal, loans: L }) };
+  });
+
+  await step('rates', 'the Payments link opens Rules on the Group settings tab for the same group', async () => {
+    await main.nav('/pages/manage_payments.html');
+    await main.waitFor(`!!document.querySelector('.bn-actionbar-right .btn-primary')`, 45000, 'payments bar');
+    await ctx.sleep(1500);
+    await main.js(`[...document.querySelectorAll('.bn-actionbar-right .bn-more-item')].find(e=>/^Edit rates in Rules/.test(e.textContent.trim())).click();true`);
+    await main.waitFor(`/manage_rules\\.html$/.test(location.pathname)`, 20000, 'on Rules');
+    await main.waitFor(ready, 30000, 'Group settings loaded');
+    const q = await main.js(`Object.fromEntries(new URLSearchParams(location.search))`);
+    return { ok: q.tab === 'governance' && q.groupId === gid, detail: JSON.stringify(q) };
+  });
+
+  await step('rates', 'interest_penalties.html?groupId=X lands on Rules > Group settings with groupId kept; not in the sidebar', async () => {
+    await main.nav(`/pages/interest_penalties.html?groupId=${encodeURIComponent(gid)}&x=1&tab=old`);
+    await main.waitFor(`/manage_rules\\.html$/.test(location.pathname)`, 20000, 'redirected to Rules');
+    await main.waitFor(ready, 30000, 'Group settings loaded');
+    const r = await main.js(`({q:Object.fromEntries(new URLSearchParams(location.search)), nav:!!document.querySelector('a[href*="interest_penalties"]')})`);
+    return { ok: r.q.groupId === gid && r.q.x === '1' && r.q.tab === 'governance' && !r.nav, detail: JSON.stringify(r) };
+  });
+
+  await step('rates', 'the group\'s original rules are restored (API)', async () => {
+    const body = { groupId: gid };
+    for (const k of KEYS) if (before && before[k] !== null && before[k] !== undefined) body[k] = before[k];
+    const res = await main.js(`fetch('/api/index.php?action=rules.update',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:${JSON.stringify(JSON.stringify(body))}}).then(r=>r.status)`);
+    const R = await getRules();
+    // A column that was NULL cannot be set back to NULL through rules.update (it takes amounts only); those are listed,
+    // and the test group is deleted at the end of the run anyway.
+    const settable = KEYS.filter(k => before && before[k] !== null && before[k] !== undefined);
+    const diffs = settable.filter(k => String(before[k]) !== String(R[k])).map(k => `${k}: was ${before[k]} now ${R[k]}`);
+    const leftFromNull = KEYS.filter(k => !settable.includes(k)).map(k => `${k}=${R[k]}`);
+    return { ok: res === 200 && diffs.length === 0, detail: `status=${res}; ${diffs.join('; ') || 'restored'}; was null, left: ${leftFromNull.join(', ') || 'none'}` };
+  });
+}
+
 export async function runSheetFlows(ctx) {
   await downloadsFlow(ctx);
 
@@ -626,5 +743,6 @@ export async function runSheetFlows(ctx) {
   await shellFlow(ctx);    // flow "shell"   (U3 page shell: top bar title = nav label)
   await moneyPagesFlow(ctx); // flow "money pages" (U1a + U2: plain words, fewer cards)
   await memberPagesFlow(ctx); // flow "member pages" (U1c: 3 cards, plain words)
+  await ratesFlow(ctx);       // flow "rates" (C8: rates and late fees in ONE place, Rules > Group settings)
   // =================================================
 }

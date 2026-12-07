@@ -98,12 +98,6 @@ const PAGE_CONFIG = {
     nav: "rules",
     title: "Rules",
   },
-  "interest_penalties.html": {
-    variant: "admin",
-    module: "./interest_penalties_sql.js",
-    nav: "penalties",
-    title: "Interest and penalties",
-  },
   "seed_money_overview.html": {
     variant: "admin",
     module: "./seed_money_overview_sql.js",

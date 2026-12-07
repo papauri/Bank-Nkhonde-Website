@@ -587,7 +587,7 @@ function getAccountingFigureDescription(field) {
 // ── Group accounting position (H5, admin-gated server-side) — pure display of
 // already-server-computed money STRINGS, no client arithmetic. ───────────
 // Five figures: the rest (seed/monthly/fee split, interest, penalties) are rows of the Reports money summary
-// and the Interest & Penalties page.
+// (rates and late fees are set in Rules > Group settings).
 const ACCOUNTING_FIGURES = [
   ["totalContributed", "Total contributed", "All settled contributions combined — seed money, monthly dues and service fees."],
   ["loanRepaymentsReceived", "Loan repayments received", "Total loan repayments received — principal, interest and penalties combined."],
@@ -602,10 +602,6 @@ const ACCOUNTING_LINKS = {
   monthlyContributionContributed: "contributions_overview.html",
   serviceFeeContributed: "manage_payments.html?tab=recent",
   outstandingLoanPrincipal: "manage_loans.html?tab=active",
-  penaltiesCharged: "interest_penalties.html",
-  penaltiesCollected: "interest_penalties.html",
-  penaltiesWaived: "interest_penalties.html",
-  penaltiesOutstanding: "interest_penalties.html",
   cashPosition: "financial_reports.html",
 };
 

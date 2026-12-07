@@ -1033,36 +1033,11 @@
       </div>
       <div class="modal-body">
         <form id="loanSettingsForm">
-          <div class="form-section" style="margin-bottom: var(--bn-space-6);">
-            <h4 class="modal-subhead">Interest rates</h4>
-            <div class="form-row">
-              <div class="form-group">
-                <label class="form-label">Month 1 interest (%)</label>
-                <input type="number" class="form-input" id="interestMonth1" step="0.5" min="0" max="100">
-              </div>
-              <div class="form-group">
-                <label class="form-label">Month 2 interest (%)</label>
-                <input type="number" class="form-input" id="interestMonth2" step="0.5" min="0" max="100">
-              </div>
-            </div>
-            <div class="form-group">
-              <label class="form-label">Month 3+ interest (%)</label>
-              <input type="number" class="form-input" id="interestMonth3" step="0.5" min="0" max="100">
-            </div>
-          </div>
-          <div class="form-section" style="margin-bottom: var(--bn-space-6);">
-            <h4 class="modal-subhead">Penalties</h4>
-            <div class="form-row">
-              <div class="form-group">
-                <label class="form-label">Late payment penalty (%)</label>
-                <input type="number" class="form-input" id="loanPenaltyRate" step="0.5" min="0" max="100">
-              </div>
-              <div class="form-group">
-                <label class="form-label">Grace period (days)</label>
-                <input type="number" class="form-input" id="gracePeriod" min="0" max="30">
-              </div>
-            </div>
-          </div>
+          <!-- Interest rates and late fees are edited in ONE place, Rules > Group settings (owner decision
+               2026-12-07). The href gets the group added when the modal opens. -->
+          <p class="form-hint" style="margin-bottom: var(--bn-space-4);">
+            Interest rates and late fees: <a href="manage_rules.html?tab=governance" id="loanRatesLink">Edit in Rules &gt; Group settings</a>
+          </p>
           <div class="form-section">
             <h4 class="modal-subhead">Loan limits</h4>
             <div class="form-row">
@@ -1234,6 +1209,6 @@
 
   <script src="../scripts/modal-utils.js"></script>
   <script type="module" src="../scripts/page-bootstrap.js?v=20261204"></script>
-  <script type="module" src="../scripts/manage_loans_sql.js?v=20261210"></script>
+  <script type="module" src="../scripts/manage_loans_sql.js?v=20261211"></script>
 </body>
 </html>

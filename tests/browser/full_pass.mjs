@@ -486,6 +486,8 @@ try {
   await step('6', 'top-bar avatar visible at 375px when a photo is set', async () => {
     await main.setFile('#profilePictureInput', PNG);
     await main.waitFor(`!!document.querySelector('#topbarAvatar img')`, 20000);
+    // the img element appears before its bytes arrive: wait for it to finish loading before reading naturalWidth
+    try { await main.waitFor(`(()=>{const i=document.querySelector('#topbarAvatar img');return !!i&&i.complete&&i.naturalWidth>0})()`, 10000, 'avatar image loaded'); } catch {}
     const info = await main.js(`(()=>{const r=document.getElementById('topbarAvatar').getBoundingClientRect();return {w:Math.round(r.width),h:Math.round(r.height),loaded:document.querySelector('#topbarAvatar img').naturalWidth>0}})()`);
     await main.shot('6_avatar_topbar_375');
     await main.click('#removePhotoBtn'); await main.waitFor(`!document.querySelector('#topbarAvatar img')`, 15000);
@@ -526,7 +528,7 @@ try {
   const cnt = spawnSync('php', ['-r', `require '${PROJECT_ABS}/config/database.php'; $p=getDbConnection(); $s=$p->query("SELECT COUNT(*) FROM users WHERE email LIKE 'test\\\\_bp\\\\_%'"); echo (int)$s->fetchColumn();`], { encoding: 'utf8' });
   out.testBpUsersLeft = (cnt.stdout || '').trim() || (cnt.stderr || '').trim().slice(0, 200);
 
-  const expected = (s) => /\] 401 /.test(s) || /\] 403 .*platform/.test(s) || /platform/.test(s) && /403/.test(s);
+  const expected = (s) => /\] 401 /.test(s) || /\[rates\/chair\] 422 .*rules\.update/.test(s) ||/\] 403 .*platform/.test(s) || /platform/.test(s) && /403/.test(s);
   console.log('\n===== SUMMARY =====');
   const fails = out.results.filter(r => !r.pass);
   console.log(`results: ${out.results.length - fails.length} PASS, ${fails.length} FAIL`);

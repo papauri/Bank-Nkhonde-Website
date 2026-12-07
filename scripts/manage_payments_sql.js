@@ -29,9 +29,8 @@
  *                            endpoint cannot accept. Returns `penaltySettled`:
  *                            the penalty banked from the claim's penalty portion.
  *   payments.reject       -> POST, {paymentId, rejectionReason}.
- *   rules.get / rules.update -> group_rules row. update_rules() whitelists a
- *                            SPECIFIC subset of contribution columns (see the
- *                            settings-modal section below for exactly which).
+ *   rules.get             -> group_rules row (read only here: rates and late
+ *                            fees are edited in Rules > Group settings, C8).
  *   reminders.send        -> POST, {groupId, recipient:'all'|'specific', uid?,
  *                            subject, message} — identical contract to the one
  *                            already wired in manage_loans_sql.js.
@@ -250,7 +249,7 @@ function setupEventListeners() {
       primary: {label: "Record payment", onClick: () => openRecordPaymentModal()},
       more: [
         {label: "Payment details", onClick: () => openAllPaymentDetailsModal()},
-        {label: "Rates & penalties", onClick: () => openPaymentSettingsModal()},
+        {label: "Edit rates in Rules > Group settings", onClick: () => openRulesGroupSettings()},
         {label: "Export to Excel", onClick: () => {
           if (!selectedGroupId) {
             showToast("Select a group first", "info");
@@ -264,12 +263,10 @@ function setupEventListeners() {
   document.getElementById("addPaymentInTabBtn")?.addEventListener("click", () => openRecordPaymentModal());
 
   setupModalCloseHandlers("recordPaymentModal", "closeRecordPaymentModal", "cancelRecordPayment");
-  setupModalCloseHandlers("paymentSettingsModal", "closePaymentSettingsModal", "cancelPaymentSettings");
   setupModalCloseHandlers("sendRemindersModal", "closeSendRemindersModal", "cancelSendReminders");
   setupModalCloseHandlers("allPaymentDetailsModal", "closeAllPaymentDetailsModal", "closeAllPaymentDetailsModal");
 
   document.getElementById("recordPaymentForm")?.addEventListener("submit", handleRecordPayment);
-  document.getElementById("paymentSettingsForm")?.addEventListener("submit", handleSaveSettings);
   document.getElementById("sendRemindersForm")?.addEventListener("submit", handleSendReminders);
 
   document.querySelectorAll(".payment-tab").forEach((tab) => {
@@ -2292,97 +2289,12 @@ async function uploadProof(file, groupId) {
   };
 }
 
-// ── Payment settings ─────────────────────────────────────────────────────────
-// update_rules() whitelists a SPECIFIC subset of contribution columns. Fields
-// the original modal exposed but the server cannot update
-// (seedMoneyDueDate, "cycle length") are shown read-only with a note, not
-// silently dropped.
-const SETTINGS_FIELD_MAP = [
-  ["settingsSeedMoney", "seedMoneyAmount"],
-  ["settingsMonthlyContribution", "monthlyContributionAmount"],
-  ["settingsMonthlyDueDay", "monthlyContributionDayOfMonth"],
-  ["settingsMonthlyPenalty", "contributionPenaltyDailyAmount"],
-  ["settingsMonthlyGracePeriod", "contributionPenaltyGracePeriodDays"],
-];
-
-async function openPaymentSettingsModal() {
-  if (!selectedGroupId) {
-    showToast("Please select a group first", "error");
-    return;
-  }
-  showSpinner(true);
-  try {
-    const data = await apiGet("rules.get", {groupId: selectedGroupId});
-    groupRules = (data && (data.rules || data.groupRules)) || data || {};
-  } catch (error) {
-    handleApiError(error, "Failed to load payment settings");
-    showSpinner(false);
-    return;
-  }
-  showSpinner(false);
-
-  SETTINGS_FIELD_MAP.forEach(([inputId, ruleField]) => {
-    const node = document.getElementById(inputId);
-    if (node && groupRules[ruleField] !== undefined && groupRules[ruleField] !== null) {
-      node.value = groupRules[ruleField];
-    }
-  });
-
-  // Read-only fields the API cannot update yet — show, don't edit.
-  const seedDueDate = document.getElementById("settingsSeedMoneyDueDate");
-  if (seedDueDate) {
-    seedDueDate.value = groupRules.seedMoneyDueDate ? String(groupRules.seedMoneyDueDate).slice(0, 10) : "";
-    seedDueDate.disabled = true;
-    seedDueDate.title = "Not yet editable from this API — contact a developer to change the seed money due date.";
-  }
-  const cycleLength = document.getElementById("settingsCycleLength");
-  if (cycleLength) {
-    cycleLength.disabled = true;
-    cycleLength.title = "Cycle length has no group_rules column — not editable from this page.";
-  }
-
-  showModal("paymentSettingsModal");
-}
-
-async function handleSaveSettings(e) {
-  e.preventDefault();
-  if (!selectedGroupId) return;
-
-  const payload = {groupId: selectedGroupId};
-  let changed = false;
-
-  SETTINGS_FIELD_MAP.forEach(([inputId, ruleField]) => {
-    const node = document.getElementById(inputId);
-    if (!node || node.value === "") return;
-    const value = parseFloat(node.value);
-    if (!Number.isFinite(value)) return;
-    const original = groupRules ? numberOf(groupRules[ruleField]) : NaN;
-    if (!groupRules || value !== original) {
-      payload[ruleField] = value;
-      changed = true;
-    }
-  });
-
-  if (!changed) {
-    showToast("No changes to save", "info");
-    return;
-  }
-
-  showSpinner(true);
-  try {
-    await apiPost("rules.update", payload);
-    showToast("Payment settings saved", "success");
-    hideModal("paymentSettingsModal");
-    await loadGroupRules();
-  } catch (error) {
-    if (error instanceof ApiError && error.status === 403) {
-      showToast("Only a senior admin can change group rules.", "error");
-    } else {
-      handleApiError(error, "Failed to save payment settings");
-    }
-  } finally {
-    showSpinner(false);
-  }
+// ── Rates and late fees ──────────────────────────────────────────────────────
+// Edited in ONE place, Rules > Group settings (owner decision 2026-12-07). This page only links there,
+// naming the group it is showing so Rules opens on the same one.
+function openRulesGroupSettings() {
+  const group = selectedGroupId ? `&groupId=${encodeURIComponent(selectedGroupId)}` : "";
+  window.location.href = `manage_rules.html?tab=governance${group}`;
 }
 
 // ── Send reminders ───────────────────────────────────────────────────────────

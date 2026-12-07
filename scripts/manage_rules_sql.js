@@ -2,9 +2,10 @@
  * manage_rules_sql.js — SQL port of manage_rules.js (the admin GOVERNANCE page:
  * write the group's rules as text, and/or upload a rules PDF).
  *
- * Note this is the *prose* rules page. The numeric money policy (interest rates,
- * penalties, contribution amounts) lives in group_rules and is edited from the
- * loan-settings modal via rules.get / rules.update — not here.
+ * The "Group settings" tab (?tab=governance) is the ONE place the numeric money
+ * policy is edited (owner decision 2026-12-07): contribution amounts and due day,
+ * loan interest, late fees. It lives in group_rules (rules.get / rules.update,
+ * chair only); Payments and Loans link here.
  *
  * Storage (migration 010): `groups.governanceRulesText`, `groups.rulesDocumentUrl`,
  * `groups.rulesDocumentName`. Read with groups.get (any member — a member must be
@@ -97,6 +98,13 @@ function setupEventListeners() {
     document.getElementById(id)?.addEventListener("change", updatePenaltyFieldVisibility);
   });
 
+  // ?tab=<key> opens that tab (Payments, Loans and the retired Interest & Penalties page link to
+  // ?tab=governance). An unknown key leaves the default tab.
+  const wantTab = new URLSearchParams(window.location.search).get("tab");
+  if (wantTab) {
+    document.querySelector(`.rules-tab[data-tab="${CSS.escape(wantTab)}"]`)?.click();
+  }
+
   // Drag & drop
   const dropZone = document.getElementById("dropZone");
   if (dropZone) {
@@ -122,7 +130,10 @@ function setupEventListeners() {
 async function loadGroup() {
   showSpinner(true);
   try {
-    selectedGroupId = localStorage.getItem("selectedGroupId") ||
+    // A groupId in the URL wins (a link from Payments/Loans names the group it means); groups.get
+    // below still checks the caller belongs to it.
+    selectedGroupId = new URLSearchParams(window.location.search).get("groupId") ||
+      localStorage.getItem("selectedGroupId") ||
       sessionStorage.getItem("selectedGroupId");
 
     // Fall back to the caller's first admin group if nothing is selected.
@@ -287,8 +298,84 @@ async function loadRulesSettings() {
     }
 
     renderPenaltySettings(rules);
+    renderRateSettings(rules);
+    setGovernanceEditable(true);
   } catch (error) {
-    // Rules may not exist yet — that's fine, leave fields empty
+    // Rules may not exist yet (a non-chair gets 404 until the chair opens this page). Save stays
+    // off: a form that never loaded would otherwise send "0" for every late fee it shows blank.
+    setGovernanceEditable(false);
+  }
+}
+
+/**
+ * Rules fields are the chair's alone (rules.update is senior_admin only; the server re-checks); the chair's
+ * Save stays off until rules.get has filled the form. Admins and treasurers edit only the group-level fields.
+ */
+/* Group-level fields (groups.update allows admin + treasurer too, api/handlers/groups.php ~277). Review 2026-12-08:
+   admins and treasurers could always change these; they keep that. Only the rules.update fields are the chair's. */
+const GROUP_LEVEL_FIELD_IDS = ["maxMembersInput", "seniorAdminTitleInput", "adminTitleInput", "treasurerTitleInput"];
+
+function canEditGroupFields() {
+  return !!group && ["senior_admin", "admin", "treasurer"].includes(group.myRole);
+}
+
+function setGovernanceEditable(rulesLoaded) {
+  const isChair = !!group && group.myRole === "senior_admin";
+  const groupEditor = canEditGroupFields();
+  const saveBtn = document.getElementById("saveGovernanceBtn");
+  if (saveBtn) {
+    saveBtn.hidden = !groupEditor;
+    // The chair's save sends the rules too, so it waits until rules.get filled the form.
+    saveBtn.disabled = isChair ? !rulesLoaded : !groupEditor;
+  }
+  const note = document.getElementById("governanceReadOnlyNote");
+  if (note) note.hidden = isChair;
+  if (!isChair) {
+    document.querySelectorAll("#governanceForm input, #governanceForm select").forEach((el) => {
+      el.disabled = !(groupEditor && GROUP_LEVEL_FIELD_IDS.includes(el.id));
+    });
+  }
+}
+
+// ── Contribution amounts and loan interest (C8) ─────────────────────────────
+/** Field id -> group_rules column. Money and rates stay strings end to end: no parseFloat, no maths. */
+const RATE_FIELDS = {
+  seedMoneyAmountInput: "seedMoneyAmount",
+  monthlyContributionAmountInput: "monthlyContributionAmount",
+  monthlyContributionDayInput: "monthlyContributionDayOfMonth",
+  loanInterestMonth1Input: "loanInterestRateMonth1",
+  loanInterestMonth2Input: "loanInterestRateMonth2",
+  loanInterestMonth3Input: "loanInterestRateMonth3",
+};
+
+function renderRateSettings(rules) {
+  Object.keys(RATE_FIELDS).forEach((id) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    const value = rules[RATE_FIELDS[id]];
+    el.value = value === null || value === undefined ? "" : String(value);
+  });
+  const method = document.getElementById("loanInterestMethodInput");
+  if (method) {
+    // Unknown or missing reads as the conservative reducing balance, never silently flat rate.
+    method.value = rules.loanInterestCalculationMethod === "flat_rate" ? "flat_rate" : "reduced_balance";
+  }
+}
+
+/**
+ * Add the amounts, rates and interest method to the rules.update body. A blank box is left out
+ * (these columns are NOT NULL: sending "0" would set a group's seed money or interest to nothing).
+ */
+function collectRateSettings(rulesUpdate) {
+  Object.keys(RATE_FIELDS).forEach((id) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    const raw = el.value.trim();
+    if (raw !== "") rulesUpdate[RATE_FIELDS[id]] = raw;
+  });
+  const method = document.getElementById("loanInterestMethodInput")?.value;
+  if (method === "reduced_balance" || method === "flat_rate") {
+    rulesUpdate.loanInterestCalculationMethod = method;
   }
 }
 
@@ -411,11 +498,18 @@ async function saveGovernanceSettings() {
       if (customRoleTitles[key] === null) delete customRoleTitles[key];
     });
 
-    await apiPost("groups.update", {
-      groupId: selectedGroupId,
-      maxMembers: maxMembers,
-      customRoleTitles: Object.keys(customRoleTitles).length > 0 ? customRoleTitles : null,
-    });
+    // An admin or treasurer saves only the group-level fields (rules.update is the chair's).
+    if (!group || group.myRole !== "senior_admin") {
+      await apiPost("groups.update", {
+        groupId: selectedGroupId,
+        maxMembers: maxMembers,
+        customRoleTitles: Object.keys(customRoleTitles).length > 0 ? customRoleTitles : null,
+      });
+      const resp = await apiGet("groups.get", {groupId: selectedGroupId});
+      group = (resp && (resp.group || resp)) || {};
+      showToast("Group settings saved", "success");
+      return;
+    }
 
     // Save rules-level settings
     const loanBookingDayValue = document.getElementById("loanBookingDayInput")?.value;
@@ -459,8 +553,18 @@ async function saveGovernanceSettings() {
     }
 
     collectPenaltySettings(rulesUpdate);
+    collectRateSettings(rulesUpdate);
 
+    // Rules first, in ONE call: each enabled late fee and its price are checked together, and a refusal
+    // (e.g. "Set the late-contribution penalty amount per day, or turn the penalty off.") writes nothing,
+    // the group-level fields below included.
     await apiPost("rules.update", rulesUpdate);
+
+    await apiPost("groups.update", {
+      groupId: selectedGroupId,
+      maxMembers: maxMembers,
+      customRoleTitles: Object.keys(customRoleTitles).length > 0 ? customRoleTitles : null,
+    });
 
     // Reload group data
     const resp = await apiGet("groups.get", {groupId: selectedGroupId});
@@ -746,7 +850,7 @@ function handleApiError(error, fallback) {
       return;
     }
     if (error.status === 403) {
-      showToast("Only an admin can change the group's rules.", "error");
+      showToast("Only the chair can change the group's rules.", "error");
       return;
     }
     showToast(error.message || fallback, "error");

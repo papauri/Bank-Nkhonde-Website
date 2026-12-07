@@ -539,6 +539,52 @@
               <small class="help-text">Custom display names for admin roles</small>
             </div>
 
+            <!-- Contribution amounts and loan interest (C8, owner decision 2026-12-07): this form is the ONE place
+                 rates and late fees are edited; Payments and Loans link here. Values go to rules.update as typed
+                 strings, never re-computed in the browser. -->
+            <h3 style="font-size: var(--bn-text-base); font-weight: 600; margin-bottom: var(--bn-space-2);">Contributions</h3>
+            <div class="form-group" style="margin-bottom: var(--bn-space-5);">
+              <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: var(--bn-space-3);">
+                <div>
+                  <label class="form-label" for="seedMoneyAmountInput">Seed money (MWK)</label>
+                  <input type="number" id="seedMoneyAmountInput" class="form-input" min="0" step="0.01" inputmode="decimal">
+                </div>
+                <div>
+                  <label class="form-label" for="monthlyContributionAmountInput">Monthly contribution (MWK)</label>
+                  <input type="number" id="monthlyContributionAmountInput" class="form-input" min="0" step="0.01" inputmode="decimal">
+                </div>
+                <div>
+                  <label class="form-label" for="monthlyContributionDayInput">Due day of the month</label>
+                  <input type="number" id="monthlyContributionDayInput" class="form-input" min="1" max="31" step="1" inputmode="numeric">
+                </div>
+              </div>
+              <small class="help-text">What each member pays, and the day each month the contribution falls due (1-31).</small>
+            </div>
+
+            <h3 style="font-size: var(--bn-text-base); font-weight: 600; margin-bottom: var(--bn-space-2);">Loan interest</h3>
+            <div class="form-group" style="margin-bottom: var(--bn-space-5);">
+              <label class="form-label" for="loanInterestMethodInput">How interest is worked out</label>
+              <select id="loanInterestMethodInput" class="form-select">
+                <option value="reduced_balance">Reducing balance (interest on what is still owed)</option>
+                <option value="flat_rate">Flat rate (interest on the original amount, every month)</option>
+              </select>
+              <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: var(--bn-space-3); margin-top: var(--bn-space-3);">
+                <div>
+                  <label class="form-label" for="loanInterestMonth1Input">Month 1 (%)</label>
+                  <input type="number" id="loanInterestMonth1Input" class="form-input" min="0" step="0.01" inputmode="decimal">
+                </div>
+                <div>
+                  <label class="form-label" for="loanInterestMonth2Input">Month 2 (%)</label>
+                  <input type="number" id="loanInterestMonth2Input" class="form-input" min="0" step="0.01" inputmode="decimal">
+                </div>
+                <div>
+                  <label class="form-label" for="loanInterestMonth3Input">Month 3 and later (%)</label>
+                  <input type="number" id="loanInterestMonth3Input" class="form-input" min="0" step="0.01" inputmode="decimal">
+                </div>
+              </div>
+              <small class="help-text">Flat rate charges the Month 1 rate on the full loan every month, so it costs more. Loans already given keep the terms they were approved on.</small>
+            </div>
+
             <!-- Loan Booking Deadline -->
             <div class="form-group" style="margin-bottom: var(--bn-space-5);">
               <label class="form-label" for="loanBookingDayInput">Loan Booking Deadline (Day of Month)</label>
@@ -751,8 +797,9 @@
               <small class="help-text">Days after the due date before any penalty starts accruing (0 = none).</small>
             </div>
 
+            <p class="help-text" id="governanceReadOnlyNote" hidden>Only the chair can change rates, late fees and loan rules. Admins and treasurers can change maximum members and role titles.</p>
             <div class="btn-group" style="margin-top: var(--bn-space-6);">
-              <button class="btn btn-primary" id="saveGovernanceBtn">
+              <button class="btn btn-primary" id="saveGovernanceBtn" disabled>
                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                   <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/>
                   <polyline points="17 21 17 13 7 13 7 21"/>
@@ -862,6 +909,6 @@
 
 
   <script type="module" src="../scripts/page-bootstrap.js?v=20261204"></script>
-  <script type="module" src="../scripts/manage_rules_sql.js?v=20261209"></script>
+  <script type="module" src="../scripts/manage_rules_sql.js?v=20261211"></script>
 </body>
 </html>

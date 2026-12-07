@@ -513,82 +513,6 @@
     </div>
   </div>
 
-  <!-- Payment Settings Modal -->
-  <div class="modal-overlay hidden" id="paymentSettingsModal" style="display: none;">
-    <div class="modal-content" style="max-width: 520px;">
-      <div class="modal-header">
-        <h2 class="modal-title">Payment settings</h2>
-        <button class="modal-close" id="closePaymentSettingsModal" aria-label="Close">&times;</button>
-      </div>
-      <div class="modal-body">
-        <div style="padding: var(--bn-space-3); background: var(--bn-warning-light); border-radius: var(--bn-radius-md); margin-bottom: var(--bn-space-4); border-left: 4px solid var(--bn-warning);">
-          <div style="font-size: var(--bn-text-sm); font-weight: 700; color: var(--bn-warning); margin-bottom: var(--bn-space-1);">Crucial settings</div>
-          <div style="font-size: var(--bn-text-xs); color: var(--bn-gray); line-height: 1.5;">
-            Changes to these settings will affect all members and payment calculations. You will be warned before saving.
-          </div>
-        </div>
-        
-        <div id="cycleInfoDisplay"></div>
-        
-        <form id="paymentSettingsForm">
-          <div class="form-section" style="margin-bottom: var(--bn-space-6);">
-            <h4 class="modal-subhead">Contribution amounts</h4>
-            <div class="form-row">
-              <div class="form-group">
-                <label class="form-label">Seed money (MWK) <span style="color: var(--bn-danger);">*</span></label>
-                <input type="number" class="form-input" id="settingsSeedMoney" min="0" step="1000" required>
-                <small style="color: var(--bn-gray); font-size: var(--bn-text-xs);">Amount each member must pay as seed money</small>
-              </div>
-              <div class="form-group">
-                <label class="form-label">Monthly contribution (MWK) <span style="color: var(--bn-danger);">*</span></label>
-                <input type="number" class="form-input" id="settingsMonthlyContribution" min="0" step="1000" required>
-                <small style="color: var(--bn-gray); font-size: var(--bn-text-xs);">Amount due each month during the cycle</small>
-              </div>
-            </div>
-            <div class="form-group">
-              <label class="form-label">Seed money due date <span style="color: var(--bn-danger);">*</span></label>
-              <input type="date" class="form-input" id="settingsSeedMoneyDueDate" required>
-              <small style="color: var(--bn-gray); font-size: var(--bn-text-xs);">Date by which seed money must be paid</small>
-            </div>
-          </div>
-          <div class="form-section" style="margin-bottom: var(--bn-space-6);">
-            <h4 class="modal-subhead">Penalty settings</h4>
-            <div class="form-row">
-              <div class="form-group">
-                <label class="form-label">Monthly penalty rate (%)</label>
-                <input type="number" class="form-input" id="settingsMonthlyPenalty" min="0" max="100" step="0.5">
-                <small style="color: var(--bn-gray); font-size: var(--bn-text-xs);">Percentage penalty for late payments</small>
-              </div>
-              <div class="form-group">
-                <label class="form-label">Grace period (days)</label>
-                <input type="number" class="form-input" id="settingsMonthlyGracePeriod" min="0" max="30">
-                <small style="color: var(--bn-gray); font-size: var(--bn-text-xs);">Days after due date before penalty applies</small>
-              </div>
-            </div>
-          </div>
-          <div class="form-section" style="margin-bottom: var(--bn-space-6);">
-            <h4 class="modal-subhead">Cycle & due dates</h4>
-            <div class="form-group">
-              <label class="form-label">Day of month for contributions <span style="color: var(--bn-danger);">*</span></label>
-              <input type="number" class="form-input" id="settingsMonthlyDueDay" min="1" max="28" required>
-              <small style="color: var(--bn-gray); font-size: var(--bn-text-xs);">Day of each month when monthly contributions are due (1-28)</small>
-            </div>
-            <div class="form-group">
-              <label class="form-label">Cycle length (months)</label>
-              <input type="number" class="form-input" id="settingsCycleLength" min="1" max="36" value="12">
-              <small style="color: var(--bn-gray); font-size: var(--bn-text-xs);">How long the payment cycle lasts in months</small>
-            </div>
-          </div>
-        </form>
-      </div>
-      <div class="modal-footer">
-        <button type="button" class="btn btn-ghost" id="cancelPaymentSettings">Cancel</button>
-        <button type="submit" form="paymentSettingsForm" class="btn btn-accent">Save settings</button>
-      </div>
-    </div>
-  </div>
-
-
   <!-- Approve Payment with POP Modal -->
   <div class="modal-overlay hidden" id="approvePaymentModal" style="display: none;">
     <div class="modal-content" style="max-width: 600px;">
@@ -774,6 +698,6 @@ Thank you for your cooperation.</textarea>
 
   <script src="../scripts/modal-utils.js"></script>
   <script type="module" src="../scripts/page-bootstrap.js?v=20261204"></script>
-  <script type="module" src="../scripts/manage_payments_sql.js?v=20261210"></script>
+  <script type="module" src="../scripts/manage_payments_sql.js?v=20261211"></script>
 </body>
 </html>

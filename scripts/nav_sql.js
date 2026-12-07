@@ -81,7 +81,6 @@ const ADMIN_NAV_ITEMS = [
   {nav: "loans", label: "Loans", href: "manage_loans.html", icon: ICONS.loans},
   {nav: "contributions", label: "Contributions", href: "contributions_overview.html", icon: ICONS.payments},
   {nav: "seed-money", label: "Seed money", href: "seed_money_overview.html", icon: ICONS.payments},
-  {nav: "penalties", label: "Interest and penalties", href: "interest_penalties.html", icon: ICONS.loans},
   {nav: "reports", label: "Reports", href: "financial_reports.html", icon: ICONS.analytics},
 
   {section: "Admin"},
