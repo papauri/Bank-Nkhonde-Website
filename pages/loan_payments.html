@@ -305,7 +305,7 @@
     <!-- Loans Section -->
     <section class="content-section">
       <div class="content-section-header content-section-header-flex">
-        <h2 class="content-section-title" id="loansSectionTitle">My Loans</h2>
+        <h2 class="content-section-title" id="loansSectionTitle">My loans</h2>
       </div>
       <div class="table-container">
         <table class="table table-responsive">
@@ -317,7 +317,7 @@
                <th class="cell-right">Remaining</th>
                <th class="cell-right">Paid</th>
                <th class="cell-right">Interest</th>
-               <th>Next Payment</th>
+               <th>Next payment</th>
                <th>Actions</th>
             </tr>
           </thead>
@@ -333,7 +333,7 @@
     <!-- Pending Payments Section -->
     <section class="content-section content-section-spaced" id="pendingPaymentsSection" hidden>
       <div class="content-section-header">
-        <h2 class="content-section-title">Pending Payments</h2>
+        <h2 class="content-section-title">Pending payments</h2>
         <span class="badge badge-warning" id="pendingPaymentsCount">0</span>
       </div>
       <div class="content-section-body" id="pendingPaymentsList">
@@ -347,7 +347,7 @@
     <!-- Payment History Section -->
     <section class="content-section content-section-spaced" id="paymentHistorySection" hidden>
       <div class="content-section-header">
-        <h2 class="content-section-title">Payment History (Approved)</h2>
+        <h2 class="content-section-title">Payment history (approved)</h2>
       </div>
       <div class="content-section-body" id="paymentHistoryList">
         <div class="empty-state">
@@ -363,20 +363,20 @@
   <div class="modal-overlay hidden" id="paymentModal">
     <div class="modal-content modal-wide">
       <div class="modal-header">
-        <h2 class="modal-title">Make Loan Payment</h2>
+        <h2 class="modal-title">Make loan payment</h2>
         <button class="modal-close" id="closePaymentModal" aria-label="Close">&times;</button>
       </div>
       <div class="modal-body">
         <form id="loanPaymentForm">
           <input type="hidden" id="paymentLoanId">
           <div class="form-group">
-            <label class="form-label">Loan Reference</label>
+            <label class="form-label">Loan reference</label>
             <input type="text" id="loanReference" class="form-input" readonly>
           </div>
 
           <!-- Next Payment Breakdown -->
           <div id="nextPaymentBreakdown" class="payment-breakdown-box">
-            <div class="payment-breakdown-label">Next Payment Due</div>
+            <div class="payment-breakdown-label">Next payment due</div>
             <div class="payment-breakdown-grid">
               <div>
                 <div class="payment-breakdown-item-label">Principal</div>
@@ -387,13 +387,13 @@
                 <div class="payment-value-lg" style="color: var(--bn-warning);" id="nextPaymentInterest">MWK 0</div>
               </div>
               <div>
-                <div class="payment-breakdown-item-label">Total Due</div>
+                <div class="payment-breakdown-item-label">Total due</div>
                 <div class="payment-value-lg" style="color: var(--bn-accent);" id="nextPaymentTotal">MWK 0</div>
               </div>
             </div>
             <div class="payment-breakdown-footer">
               <div>
-                <div class="payment-breakdown-item-label">Due Date</div>
+                <div class="payment-breakdown-item-label">Due date</div>
                 <div class="payment-value-sm" id="nextPaymentDueDate">-</div>
               </div>
               <div class="payment-breakdown-footer-right">
@@ -406,21 +406,21 @@
           <!-- Remaining Payments Summary -->
           <div id="remainingPaymentsSummary" class="payment-summary-box">
             <div class="payment-summary-header">
-              <div class="payment-summary-title">Loan Summary</div>
+              <div class="payment-summary-title">Loan summary</div>
               <span class="badge badge-info" id="remainingPaymentsCount">0 payments left</span>
             </div>
             <div class="payment-summary-grid">
               <div>
-                <div class="payment-breakdown-item-label">Outstanding Balance</div>
+                <div class="payment-breakdown-item-label">Outstanding balance</div>
                 <div class="payment-value-md" style="color: var(--bn-danger);" id="outstandingBalance">MWK 0</div>
               </div>
               <div>
-                <div class="payment-breakdown-item-label">Total Paid</div>
+                <div class="payment-breakdown-item-label">Total paid</div>
                 <div class="payment-value-md" style="color: var(--bn-success);" id="totalPaidAmount">MWK 0</div>
               </div>
             </div>
             <div class="payment-summary-total">
-              <div class="payment-breakdown-item-label">Total Loan Amount</div>
+              <div class="payment-breakdown-item-label">Total loan amount</div>
               <div class="payment-value-md" style="color: var(--bn-dark);" id="totalLoanAmount">MWK 0</div>
             </div>
             <!-- How the total was arrived at: borrowed + interest, with the
@@ -433,31 +433,31 @@
           <div class="form-group">
             <div id="paymentQuickAmounts" hidden></div>
             <div id="paymentUpcoming" hidden></div>
-            <label class="form-label">Payment Amount (MWK) *</label>
+            <label class="form-label">Payment amount (MWK) *</label>
             <input type="number" id="paymentAmount" class="form-input" placeholder="Enter amount" required min="1" step="0.01">
             <small style="color: var(--bn-gray); font-size: var(--bn-text-xs); margin-top: 4px; display: block;" id="paymentAmountHint">Minimum payment: MWK 0</small>
           </div>
           <div class="form-group">
-            <label class="form-label">Payment Date *</label>
+            <label class="form-label">Payment date *</label>
             <input type="date" id="paymentDate" class="form-input" required>
           </div>
           <div class="form-group">
-            <label class="form-label" for="paymentMethod">Payment Method *</label>
+            <label class="form-label" for="paymentMethod">Payment method *</label>
             <select id="paymentMethod" class="form-input" required>
               <option value="cash">Cash</option>
-              <option value="bank_transfer">Bank Transfer</option>
-              <option value="mobile_money">Mobile Money</option>
+              <option value="bank_transfer">Bank transfer</option>
+              <option value="mobile_money">Mobile money</option>
             </select>
           </div>
           <div class="form-group">
-            <label class="form-label">Proof of Payment *</label>
+            <label class="form-label">Proof of payment *</label>
             <input type="file" id="paymentProof" class="form-input" accept="image/*,.pdf" required>
           </div>
           <div class="form-group">
-            <label class="form-label">Notes (Optional)</label>
+            <label class="form-label">Notes (optional)</label>
             <textarea id="paymentNotes" class="form-textarea" rows="3" placeholder="Any additional notes..."></textarea>
           </div>
-          <button type="submit" class="btn btn-accent btn-block btn-lg">Submit Payment</button>
+          <button type="submit" class="btn btn-accent btn-block btn-lg">Submit payment</button>
         </form>
       </div>
     </div>
@@ -467,7 +467,7 @@
   <div class="modal-overlay hidden" id="loanHistoryModal">
     <div class="modal-content" style="max-width: 520px; max-height: 70vh;">
       <div class="modal-header">
-        <h2 class="modal-title" id="loanHistoryTitle">Payment History</h2>
+        <h2 class="modal-title" id="loanHistoryTitle">Payment history</h2>
         <button class="modal-close" aria-label="Close" onclick="document.getElementById('loanHistoryModal').classList.add('hidden');document.getElementById('loanHistoryModal').style.display='none';">&times;</button>
       </div>
       <div class="modal-body" id="loanHistoryBody" style="padding: var(--bn-space-4); max-height: 60vh; overflow-y: auto;">

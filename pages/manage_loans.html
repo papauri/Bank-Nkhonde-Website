@@ -525,7 +525,7 @@
       border: 1px solid var(--bn-warning-light);
     }
     .acct-totals { margin-bottom: var(--bn-space-4); }
-    .acct-totals .bn-stat-value { font-size: 1.375rem; }
+    
     .acct-followups-head {
       display: flex;
       align-items: center;
@@ -776,7 +776,7 @@
       <!-- Accounting Summary -->
       <section class="content-section acct-summary" id="accountantSummary" style="display: none;">
         <div class="acct-summary-head">
-          <h2 class="content-section-title">Accounting Summary</h2>
+          <h2 class="content-section-title">Accounting summary</h2>
           <select class="form-select" id="acctPeriodFilter" aria-label="Summary period" style="width: auto; min-width: 170px;">
             <option value="all">All time</option>
             <option value="month" selected>This month</option>
@@ -822,7 +822,7 @@
     <div class="loan-filter-bar">
       <label for="borrowerFilterDropdown" class="loan-filter-label">Borrower</label>
       <select id="borrowerFilterDropdown" class="form-select loan-filter-select">
-        <option value="all">All Borrowers</option>
+        <option value="all">All borrowers</option>
       </select>
       <button type="button" class="btn btn-ghost btn-sm" id="clearLoanFiltersBtn" hidden>
         Clear filter
@@ -901,7 +901,7 @@
       <summary class="admin-tool-summary">
         <span class="admin-tool-summary-icon" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg></span>
         <span class="admin-tool-summary-text">
-          <span class="admin-tool-summary-title">Forced Loans</span>
+          <span class="admin-tool-summary-title">Forced loans</span>
           <span class="admin-tool-summary-desc">Automatic loans for members with interest payment deficits</span>
         </span>
         <span class="admin-tool-summary-state" id="forcedLoansSummaryState">Advanced</span>
@@ -915,9 +915,9 @@
         <div style="display: flex; gap: var(--bn-space-2); align-items: center;">
           <div style="display: flex; align-items: center; gap: var(--bn-space-2); padding: var(--bn-space-2) var(--bn-space-3); background: var(--bn-gray-50); border-radius: var(--bn-radius-lg);">
             <span style="font-size: var(--bn-text-sm); color: var(--bn-gray);" id="forcedLoansStatus">Disabled</span>
-            <label class="switch" style="position: relative; display: inline-block; width: 48px; height: 24px;">
-              <input type="checkbox" id="forcedLoansToggle" style="opacity: 0; width: 0; height: 0;">
-              <span style="position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0; background-color: #ccc; transition: .4s; border-radius: 24px;"></span>
+            <label class="switch bn-switch">
+              <input type="checkbox" id="forcedLoansToggle" aria-label="Forced loans on or off">
+              <span class="bn-switch-track" aria-hidden="true"></span>
             </label>
           </div>
           <button class="btn btn-ghost btn-sm" id="configForcedLoansBtn" style="display: none;">
@@ -941,14 +941,14 @@
         <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: var(--bn-space-4);">
           <div>
             <div style="font-size: var(--bn-text-xs); color: var(--bn-gray); margin-bottom: 4px;">Method</div>
-            <div style="font-size: var(--bn-text-sm); font-weight: 600; color: var(--bn-dark);" id="configMethod">Match Highest Payer</div>
+            <div style="font-size: var(--bn-text-sm); font-weight: 600; color: var(--bn-dark);" id="configMethod">Match highest payer</div>
           </div>
           <div>
             <div style="font-size: var(--bn-text-xs); color: var(--bn-gray); margin-bottom: 4px;">Period</div>
             <div style="font-size: var(--bn-text-sm); font-weight: 600; color: var(--bn-dark);" id="configPeriod">Monthly</div>
           </div>
           <div>
-            <div style="font-size: var(--bn-text-xs); color: var(--bn-gray); margin-bottom: 4px;">Min. Deficit</div>
+            <div style="font-size: var(--bn-text-xs); color: var(--bn-gray); margin-bottom: 4px;">Min. deficit</div>
             <div style="font-size: var(--bn-text-sm); font-weight: 600; color: var(--bn-dark);" id="configMinDeficit">MWK 1,000</div>
           </div>
         </div>
@@ -959,15 +959,15 @@
         <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: var(--bn-space-3); margin-bottom: var(--bn-space-4);">
           <div style="text-align: center; padding: var(--bn-space-3); background: var(--bn-gray-50); border-radius: var(--bn-radius-lg);">
             <div style="font-size: var(--bn-text-2xl); font-weight: 700; color: var(--bn-danger);" id="totalForcedLoans">0</div>
-            <div style="font-size: var(--bn-text-xs); color: var(--bn-gray); margin-top: 4px;">Forced Loans</div>
+            <div style="font-size: var(--bn-text-xs); color: var(--bn-gray); margin-top: 4px;">Forced loans</div>
           </div>
           <div style="text-align: center; padding: var(--bn-space-3); background: var(--bn-gray-50); border-radius: var(--bn-radius-lg);">
             <div style="font-size: var(--bn-text-2xl); font-weight: 700; color: var(--bn-warning);" id="totalDeficitAmount">MWK 0</div>
-            <div style="font-size: var(--bn-text-xs); color: var(--bn-gray); margin-top: 4px;">Total Deficit</div>
+            <div style="font-size: var(--bn-text-xs); color: var(--bn-gray); margin-top: 4px;">Total deficit</div>
           </div>
           <div style="text-align: center; padding: var(--bn-space-3); background: var(--bn-gray-50); border-radius: var(--bn-radius-lg);">
             <div style="font-size: var(--bn-text-2xl); font-weight: 700; color: var(--bn-primary);" id="highestInterestPaid">MWK 0</div>
-            <div style="font-size: var(--bn-text-xs); color: var(--bn-gray); margin-top: 4px;">Highest Interest</div>
+            <div style="font-size: var(--bn-text-xs); color: var(--bn-gray); margin-top: 4px;">Highest interest</div>
           </div>
           <div style="text-align: center; padding: var(--bn-space-3); background: var(--bn-gray-50); border-radius: var(--bn-radius-lg);">
             <div style="font-size: var(--bn-text-2xl); font-weight: 700; color: var(--bn-gray);" id="membersAffected">0</div>
@@ -995,24 +995,24 @@
   <div class="modal-overlay hidden" id="newLoanModal" style="display: none;">
     <div class="modal-content" style="max-width: 560px;">
       <div class="modal-header">
-        <h2 class="modal-title">Disburse New Loan</h2>
+        <h2 class="modal-title">Disburse new loan</h2>
         <button class="modal-close" id="closeNewLoanModal" aria-label="Close">&times;</button>
       </div>
       <div class="modal-body">
         <form id="newLoanForm">
           <div class="form-group">
-            <label class="form-label">Select Member *</label>
+            <label class="form-label">Select member *</label>
             <select class="form-select" id="loanMember" required>
               <option value="">Choose a member...</option>
             </select>
           </div>
           <div class="form-row">
             <div class="form-group">
-              <label class="form-label">Loan Amount (MWK) *</label>
+              <label class="form-label">Loan amount (MWK) *</label>
               <input type="number" class="form-input" id="loanAmount" required min="1000" step="100" placeholder="Enter amount">
             </div>
             <div class="form-group">
-              <label class="form-label">Repayment Period *</label>
+              <label class="form-label">Repayment period *</label>
               <select class="form-select" id="loanPeriod" required>
                 <option value="1">1 Month</option>
                 <option value="2">2 Months</option>
@@ -1022,23 +1022,23 @@
           </div>
           <div class="form-row">
             <div class="form-group">
-              <label class="form-label">Interest Rate (%)</label>
+              <label class="form-label">Interest rate (%)</label>
               <input type="number" class="form-input" id="loanInterestRate" step="0.5" placeholder="Auto from settings">
             </div>
             <div class="form-group">
-              <label class="form-label">Disbursement Date *</label>
+              <label class="form-label">Disbursement date *</label>
               <input type="date" class="form-input" id="loanDisbursementDate" required>
             </div>
           </div>
           <div class="form-group">
-            <label class="form-label" for="loanType">Loan Type *</label>
+            <label class="form-label" for="loanType">Loan type *</label>
             <select class="form-select" id="loanType">
               <option value="Business">Business</option>
               <option value="Education">Education</option>
               <option value="Medical">Medical</option>
               <option value="Emergency">Emergency</option>
               <option value="Agriculture">Agriculture</option>
-              <option value="Home Improvement">Home Improvement</option>
+              <option value="Home Improvement">Home improvement</option>
               <option value="Other">Other</option>
             </select>
             <span class="field-hint">Categorises the loan so it can be tracked by type.</span>
@@ -1049,11 +1049,11 @@
           </div>
           <div class="form-group" style="background: var(--bn-gray-100); padding: var(--bn-space-4); border-radius: var(--bn-radius-lg);">
             <div style="display: flex; justify-content: space-between; margin-bottom: var(--bn-space-2);">
-              <span class="form-label" style="margin: 0;">Total Interest:</span>
+              <span class="form-label" style="margin: 0;">Total interest:</span>
               <span id="calculatedInterest" style="font-weight: 600;">MWK 0</span>
             </div>
             <div style="display: flex; justify-content: space-between;">
-              <span class="form-label" style="margin: 0;">Total Repayable:</span>
+              <span class="form-label" style="margin: 0;">Total repayable:</span>
               <span id="calculatedTotal" style="font-weight: 700; color: var(--bn-primary);">MWK 0</span>
             </div>
           </div>
@@ -1061,7 +1061,7 @@
       </div>
       <div class="modal-footer">
         <button type="button" class="btn btn-ghost" id="cancelNewLoan">Cancel</button>
-        <button type="submit" form="newLoanForm" class="btn btn-accent">Disburse Loan</button>
+        <button type="submit" form="newLoanForm" class="btn btn-accent">Disburse loan</button>
       </div>
     </div>
   </div>
@@ -1070,21 +1070,21 @@
   <div class="modal-overlay hidden" id="recordPaymentModal" style="display: none;">
     <div class="modal-content" style="max-width: 480px;">
       <div class="modal-header">
-        <h2 class="modal-title">Record Loan Payment</h2>
+        <h2 class="modal-title">Record loan payment</h2>
         <button class="modal-close" id="closeRecordPaymentModal" aria-label="Close">&times;</button>
       </div>
       <div class="modal-body">
         <form id="recordPaymentForm">
           <input type="hidden" id="paymentLoanId">
           <div class="form-group">
-            <label class="form-label">Select Loan *</label>
+            <label class="form-label">Select loan *</label>
             <select class="form-select" id="paymentLoanSelect" required>
               <option value="">Choose an active loan...</option>
             </select>
           </div>
           <div class="form-row">
             <div class="form-group">
-              <label class="form-label">Payment Amount (MWK) *</label>
+              <label class="form-label">Payment amount (MWK) *</label>
               <div id="paymentQuickAmounts" hidden></div>
               <div id="paymentUpcoming" hidden></div>
               <!-- What this borrower has already paid, and when. Populated by
@@ -1093,21 +1093,21 @@
               <input type="number" class="form-input" id="paymentAmount" required min="0.01" step="0.01">
             </div>
             <div class="form-group">
-              <label class="form-label">Payment Date *</label>
+              <label class="form-label">Payment date *</label>
               <input type="date" class="form-input" id="paymentDate" required>
             </div>
           </div>
           <div class="form-group">
-            <label class="form-label">Proof of Payment (optional)</label>
+            <label class="form-label">Proof of payment (optional)</label>
             <input type="file" class="form-input" id="paymentProof" accept="image/*,.pdf">
             <small style="color: var(--bn-gray); font-size: var(--bn-text-xs); margin-top: 4px; display: block;">Attach a receipt or transfer screenshot if you have one. Cash taken in person does not need it.</small>
           </div>
           <div class="form-group">
-            <label class="form-label">Payment Method</label>
+            <label class="form-label">Payment method</label>
             <select class="form-select" id="paymentMethod">
               <option value="cash">Cash</option>
-              <option value="bank_transfer">Bank Transfer</option>
-              <option value="mobile_money">Mobile Money</option>
+              <option value="bank_transfer">Bank transfer</option>
+              <option value="mobile_money">Mobile money</option>
             </select>
           </div>
           <div class="form-group">
@@ -1118,7 +1118,7 @@
       </div>
       <div class="modal-footer">
         <button type="button" class="btn btn-ghost" id="cancelRecordPayment">Cancel</button>
-        <button type="submit" form="recordPaymentForm" class="btn btn-accent">Record Payment</button>
+        <button type="submit" form="recordPaymentForm" class="btn btn-accent">Record payment</button>
       </div>
     </div>
   </div>
@@ -1127,25 +1127,25 @@
   <div class="modal-overlay hidden" id="loanSettingsModal" style="display: none;">
     <div class="modal-content" style="max-width: 560px;">
       <div class="modal-header">
-        <h2 class="modal-title">Loan Settings</h2>
+        <h2 class="modal-title">Loan settings</h2>
         <button class="modal-close" id="closeLoanSettingsModal" aria-label="Close">&times;</button>
       </div>
       <div class="modal-body">
         <form id="loanSettingsForm">
           <div class="form-section" style="margin-bottom: var(--bn-space-6);">
-            <h4 class="modal-subhead">Interest Rates</h4>
+            <h4 class="modal-subhead">Interest rates</h4>
             <div class="form-row">
               <div class="form-group">
-                <label class="form-label">Month 1 Interest (%)</label>
+                <label class="form-label">Month 1 interest (%)</label>
                 <input type="number" class="form-input" id="interestMonth1" step="0.5" min="0" max="100">
               </div>
               <div class="form-group">
-                <label class="form-label">Month 2 Interest (%)</label>
+                <label class="form-label">Month 2 interest (%)</label>
                 <input type="number" class="form-input" id="interestMonth2" step="0.5" min="0" max="100">
               </div>
             </div>
             <div class="form-group">
-              <label class="form-label">Month 3+ Interest (%)</label>
+              <label class="form-label">Month 3+ interest (%)</label>
               <input type="number" class="form-input" id="interestMonth3" step="0.5" min="0" max="100">
             </div>
           </div>
@@ -1153,46 +1153,52 @@
             <h4 class="modal-subhead">Penalties</h4>
             <div class="form-row">
               <div class="form-group">
-                <label class="form-label">Late Payment Penalty (%)</label>
+                <label class="form-label">Late payment penalty (%)</label>
                 <input type="number" class="form-input" id="loanPenaltyRate" step="0.5" min="0" max="100">
               </div>
               <div class="form-group">
-                <label class="form-label">Grace Period (days)</label>
+                <label class="form-label">Grace period (days)</label>
                 <input type="number" class="form-input" id="gracePeriod" min="0" max="30">
               </div>
             </div>
           </div>
           <div class="form-section">
-            <h4 class="modal-subhead">Loan Limits</h4>
+            <h4 class="modal-subhead">Loan limits</h4>
             <div class="form-row">
               <div class="form-group">
-                <label class="form-label">Minimum Loan (MWK)</label>
+                <label class="form-label">Minimum loan (MWK)</label>
                 <input type="number" class="form-input" id="minLoanAmount" min="0" step="1000">
               </div>
               <div class="form-group">
-                <label class="form-label">Maximum Loan (MWK)</label>
+                <label class="form-label">Maximum loan (MWK)</label>
                 <input type="number" class="form-input" id="maxLoanAmount" min="0" step="1000">
               </div>
             </div>
           </div>
           <div class="form-section">
-            <h4 class="modal-subhead">Loan Eligibility</h4>
+            <h4 class="modal-subhead">Loan eligibility</h4>
             <div class="form-group">
               <label class="form-label">Max active loans per member</label>
               <input type="number" class="form-input" id="maxActiveLoans" min="1" step="1">
             </div>
-            <div class="form-group" style="display: flex; justify-content: space-between; align-items: center;">
-              <label class="form-label" style="margin: 0;">Require arrears cleared before a new loan</label>
-              <label class="switch" style="position: relative; display: inline-block; width: 48px; height: 24px;">
-                <input type="checkbox" id="requireArrearsClearedBeforeLoan" style="opacity: 0; width: 0; height: 0;">
-                <span style="position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0; background-color: #ccc; transition: .4s; border-radius: 24px;"></span>
+            <div class="form-group" style="display: flex; justify-content: space-between; align-items: center; gap: var(--bn-space-3);">
+              <div>
+                <label class="form-label" style="margin: 0;" for="requireArrearsClearedBeforeLoan">Block a new loan while the member owes overdue contributions</label>
+                <span class="form-hint">On: a member cannot request a loan while a monthly contribution is past its due date. Months not yet due do not count; unpaid seed money and service fee count once their due date has passed, or at once if no due date is set.</span>
+              </div>
+              <label class="switch bn-switch">
+                <input type="checkbox" id="requireArrearsClearedBeforeLoan">
+                <span class="bn-switch-track" aria-hidden="true"></span>
               </label>
             </div>
-            <div class="form-group" style="display: flex; justify-content: space-between; align-items: center;">
-              <label class="form-label" style="margin: 0;">Require penalties cleared before a new loan</label>
-              <label class="switch" style="position: relative; display: inline-block; width: 48px; height: 24px;">
-                <input type="checkbox" id="requirePenaltiesClearedBeforeLoan" style="opacity: 0; width: 0; height: 0;">
-                <span style="position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0; background-color: #ccc; transition: .4s; border-radius: 24px;"></span>
+            <div class="form-group" style="display: flex; justify-content: space-between; align-items: center; gap: var(--bn-space-3);">
+              <div>
+                <label class="form-label" style="margin: 0;" for="requirePenaltiesClearedBeforeLoan">Block a new loan while the member owes unpaid penalties</label>
+                <span class="form-hint">On: a member cannot request a loan while they owe late-payment penalties on their contributions.</span>
+              </div>
+              <label class="switch bn-switch">
+                <input type="checkbox" id="requirePenaltiesClearedBeforeLoan">
+                <span class="bn-switch-track" aria-hidden="true"></span>
               </label>
             </div>
           </div>
@@ -1200,7 +1206,7 @@
       </div>
       <div class="modal-footer">
         <button type="button" class="btn btn-ghost" id="cancelLoanSettings">Cancel</button>
-        <button type="submit" form="loanSettingsForm" class="btn btn-accent">Save Settings</button>
+        <button type="submit" form="loanSettingsForm" class="btn btn-accent">Save settings</button>
       </div>
     </div>
   </div>
@@ -1209,32 +1215,32 @@
   <div class="modal-overlay hidden" id="communicationsModal" style="display: none;">
     <div class="modal-content" style="max-width: 520px;">
       <div class="modal-header">
-        <h2 class="modal-title">Send Loan Reminder</h2>
+        <h2 class="modal-title">Send loan reminder</h2>
         <button class="modal-close" id="closeCommunicationsModal" aria-label="Close">&times;</button>
       </div>
       <div class="modal-body">
         <form id="communicationsForm">
           <div class="form-group">
-            <label class="form-label">Send To *</label>
+            <label class="form-label">Send to *</label>
             <select class="form-select" id="reminderRecipient" required>
-              <option value="all_overdue">All Overdue Borrowers</option>
-              <option value="all_active">All Active Borrowers</option>
-              <option value="specific">Specific Member</option>
+              <option value="all_overdue">All overdue borrowers</option>
+              <option value="all_active">All active borrowers</option>
+              <option value="specific">Specific member</option>
             </select>
           </div>
           <div class="form-group" id="specificMemberGroup" style="display: none;">
-            <label class="form-label">Select Member</label>
+            <label class="form-label">Select member</label>
             <select class="form-select" id="specificMember">
               <option value="">Choose member...</option>
             </select>
           </div>
           <div class="form-group">
-            <label class="form-label">Message Type *</label>
+            <label class="form-label">Message type *</label>
             <select class="form-select" id="messageType" required>
-              <option value="payment_reminder">Payment Reminder</option>
-              <option value="overdue_notice">Overdue Notice</option>
-              <option value="penalty_warning">Penalty Warning</option>
-              <option value="custom">Custom Message</option>
+              <option value="payment_reminder">Payment reminder</option>
+              <option value="overdue_notice">Overdue notice</option>
+              <option value="penalty_warning">Penalty warning</option>
+              <option value="custom">Custom message</option>
             </select>
           </div>
           <div class="form-group">
@@ -1245,7 +1251,7 @@
       </div>
       <div class="modal-footer">
         <button type="button" class="btn btn-ghost" id="cancelCommunications">Cancel</button>
-        <button type="submit" form="communicationsForm" class="btn btn-accent">Send Reminder</button>
+        <button type="submit" form="communicationsForm" class="btn btn-accent">Send reminder</button>
       </div>
     </div>
   </div>
@@ -1260,11 +1266,11 @@
       <div class="modal-body">
         <form id="forcedLoansConfigForm">
           <div class="form-group">
-            <label class="form-label">Calculation Method *</label>
+            <label class="form-label">Calculation method *</label>
             <select class="form-select" id="forcedLoansMethod" required>
-              <option value="match_highest">Match Highest Interest Payer</option>
-              <option value="match_average">Match Average Interest</option>
-              <option value="percentage_of_highest">Percentage of Highest (e.g., 80%)</option>
+              <option value="match_highest">Match highest interest payer</option>
+              <option value="match_average">Match average interest</option>
+              <option value="percentage_of_highest">Percentage of highest (e.g., 80%)</option>
             </select>
             <small style="color: var(--bn-gray); font-size: var(--bn-text-xs); margin-top: 4px; display: block;">
               Determines how the deficit is calculated for each member
@@ -1272,7 +1278,7 @@
           </div>
 
           <div class="form-group" id="percentageThresholdGroup" style="display: none;">
-            <label class="form-label">Percentage Threshold (%) *</label>
+            <label class="form-label">Percentage threshold (%) *</label>
             <input type="number" class="form-input" id="percentageThreshold" min="1" max="100" value="80" placeholder="80">
             <small style="color: var(--bn-gray); font-size: var(--bn-text-xs); margin-top: 4px; display: block;">
               Members must pay at least this percentage of the highest interest
@@ -1280,7 +1286,7 @@
           </div>
 
           <div class="form-group">
-            <label class="form-label">Calculation Period *</label>
+            <label class="form-label">Calculation period *</label>
             <select class="form-select" id="forcedLoansPeriod" required>
               <option value="monthly">Monthly</option>
               <option value="quarterly">Quarterly</option>
@@ -1290,7 +1296,7 @@
           </div>
 
           <div class="form-group">
-            <label class="form-label">Minimum Deficit Amount (MWK) *</label>
+            <label class="form-label">Minimum deficit amount (MWK) *</label>
             <input type="number" class="form-input" id="minDeficitAmount" required min="0" step="100" value="1000" placeholder="1000">
             <small style="color: var(--bn-gray); font-size: var(--bn-text-xs); margin-top: 4px; display: block;">
               Only create loans if deficit is above this amount
@@ -1316,7 +1322,7 @@
 
           <div class="form-actions">
             <button type="button" class="btn btn-ghost" id="cancelForcedLoansConfig">Cancel</button>
-            <button type="submit" class="btn btn-primary">Save Configuration</button>
+            <button type="submit" class="btn btn-primary">Save configuration</button>
           </div>
         </form>
       </div>

@@ -45,6 +45,7 @@ import {
 import { getParam, setParam, bindCardLinks, setTabCount, markTabSelected } from "./bn_list_ui.js";
 import { pageStatInfo } from "./card_info.js";
 import { attachColumnHelp } from "./column_help.js";
+import { enhanceTable } from "./bn_table_grid.js?v=20261208";
 // The exit panels show money, and a bare "100000.00" is not a figure anyone
 // should be asked to authorise a payout against.
 import { formatCurrency } from "./utils_financial.js";
@@ -72,6 +73,9 @@ function selectedGroupRole() {
  */
 export async function init() {
   setupEventListeners();
+  // Spreadsheet view of the roster; this page has no pager of its own, so the grid pages it.
+  const rosterTable = document.getElementById("membersList")?.closest("table");
+  if (rosterTable) enhanceTable(rosterTable, { label: "Members" });
   try {
     currentUser = await requireSession(); // redirects to login on 401
   } catch (error) {

@@ -28,6 +28,7 @@ import { formatCurrency } from "./utils_financial.js";
 import { getParam, setParam, bindCardLinks, setTabCount, markTabSelected } from "./bn_list_ui.js";
 import { pageStatInfo } from "./card_info.js";
 import { attachColumnHelp } from "./column_help.js";
+import { enhanceTable } from "./bn_table_grid.js?v=20261208";
 
 const SEED_MONEY_ADMIN_ROLES = ["admin", "senior_admin", "treasurer"];
 
@@ -59,6 +60,9 @@ export async function init() {
     "Progress": "Paid as a share of required.",
     "Details": "Shows the live penalty accrued on late seed money, when there is one.",
   });
+  // Spreadsheet view of the member list. This page has no pager of its own, so the grid pages it.
+  const seedTable = document.getElementById("seedMoneyTable");
+  if (seedTable) enhanceTable(seedTable, { label: "Seed money by member" });
   // Headline figures and tabs: select the matching filter, keep ?tab= in step, scroll to the list.
   const selectFilter = (filter) => {
     const tabs = Array.from(document.querySelectorAll(".bn-tab[data-filter]"));

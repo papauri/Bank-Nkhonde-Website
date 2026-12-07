@@ -31,6 +31,7 @@ import { attachCardInfo, infoContent } from "./card_info.js";
 import { renderQuickAmounts } from "./ui.js";
 import { formatCurrency } from "./utils_financial.js";
 import { owedMonths, cycleMonths, isCycleMonth, isOutOfCycleMonth } from "./obligation_months.js";
+import { enhanceTable } from "./bn_table_grid.js?v=20261208";
 
 // Admin-equivalent roles: decide the admin toggle and the admin-switch button.
 const ADMIN_ROLES = ["admin", "senior_admin", "treasurer"];
@@ -1229,6 +1230,9 @@ function renderGroupLending(data) {
   table.appendChild(tbody);
   wrap.appendChild(table);
   body.appendChild(wrap);
+  // Spreadsheet view of the members' loans (rebuilt on every render, so enhanced after each one). No pager of its
+  // own here, so the grid pages it.
+  enhanceTable(table, { label: "Members' loans", key: "members-loans" });
 }
 
 function renderGroupMembers(members) {
@@ -1378,6 +1382,8 @@ function overdueObligationItems(ob) {
   const consider = (label, month, obl) => {
     if (!obl) return;
     if (toMinor(obl.arrears) <= 0) return;
+    // Seed money / service fee: not late before their due date (server flag).
+    if (obl.overdue === false) return;
     items.push({
       type: label,
       month,

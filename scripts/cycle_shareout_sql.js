@@ -51,6 +51,7 @@ import {apiGet, apiPost, requireSession, listMyGroups, ApiError, redirectToLogin
 import {formatCurrency} from "./utils_financial.js";
 import {attachCardInfo, infoContent} from "./card_info.js";
 import {attachColumnHelp} from "./column_help.js";
+import {enhanceTable} from "./bn_table_grid.js?v=20261208";
 
 const SHAREOUT_ADMIN_ROLES = ["admin", "senior_admin", "treasurer"];
 
@@ -71,7 +72,7 @@ let adminGroups = [];
 /** The summary object currently backing the settle confirm panel (preview mode only). */
 let pendingSettleSummary = null;
 // Heading for the interest column — depends on the group's sharing method.
-let interestColumnLabel = "Interest Share";
+let interestColumnLabel = "Interest share";
 // Whether the payout includes members' own savings coming back.
 let showsCapital = false;
 // Whether any resigned member's loan is deducted from their payout (D3).
@@ -100,6 +101,10 @@ const cancelConfirmBtnEl = () => document.getElementById("cancelConfirmBtn");
  */
 export async function init() {
   setupEventListeners();
+  // Spreadsheet view of the payouts: the box scrolls sideways on its own, so the page no longer does. This page
+  // has no pager of its own, so the grid pages it.
+  const payoutTable = document.getElementById("payoutTable");
+  if (payoutTable) enhanceTable(payoutTable, { label: "Per-member payouts" });
 
   try {
     currentUser = await requireSession(); // redirects to login on 401
@@ -260,7 +265,7 @@ function renderPage(mode, data) {
 }
 
 /**
- * "Interest Refund" is only the truth under refund_to_payer. Under either split
+ * "Interest refund" is only the truth under refund_to_payer. Under either split
  * method the money is a share of the pool, not a refund of what that member
  * paid, and calling it a refund would misdescribe a money column.
  *
@@ -271,8 +276,8 @@ function renderPage(mode, data) {
 function renderInterestHeading(mode, summary) {
   const method = summary && summary.shareOutInterestMethod;
   interestColumnLabel = (mode === "preview" && method === "refund_to_payer")
-    ? "Interest Refund"
-    : "Interest Share";
+    ? "Interest refund"
+    : "Interest share";
   const heading = document.getElementById("interestShareHeading");
   if (heading) heading.textContent = interestColumnLabel;
 
@@ -345,13 +350,13 @@ function renderMemberTable(rows) {
 
     tr.appendChild(moneyTd("Contributed", member.totalContributed));
     tr.appendChild(moneyTd("Borrowed", member.totalBorrowed));
-    tr.appendChild(moneyTd("Interest Paid", member.totalInterestPaid));
-    tr.appendChild(moneyTd("Penalties Paid", member.totalPenaltiesPaid));
+    tr.appendChild(moneyTd("Interest paid", member.totalInterestPaid));
+    tr.appendChild(moneyTd("Penalties paid", member.totalPenaltiesPaid));
     if (showsCapital) {
-      tr.appendChild(moneyTd("Savings Returned", member.capitalReturn, "cell-payout"));
+      tr.appendChild(moneyTd("Savings returned", member.capitalReturn, "cell-payout"));
     }
     tr.appendChild(moneyTd(interestColumnLabel, member.interestRefund, "cell-payout"));
-    tr.appendChild(moneyTd("Penalty Share", member.penaltyShare, "cell-payout"));
+    tr.appendChild(moneyTd("Penalty share", member.penaltyShare, "cell-payout"));
     tr.appendChild(moneyTd("Payout", member.payoutAmount, "cell-payout cell-success"));
     if (showsLoanOffset) {
       const hasOffset = member.loanOffset != null && Number(member.loanOffset) > 0;
@@ -427,11 +432,11 @@ function renderPoolSummary(summary, mode) {
   attachColumnHelp("#payoutTable", {
     "Contributed": "Everything this member has paid in this cycle (seed money, monthly contributions and fees), from the server.",
     "Borrowed": "Loan principal paid out to this member this cycle.",
-    "Interest Paid": "Interest this member paid on their own loans this cycle.",
-    "Penalties Paid": "Penalties this member has paid this cycle.",
-    "Interest Refund": "The interest this member personally paid, returned to them at share-out.",
-    "Penalty Share": "An equal slice of the penalty pool, only when the group's rules share penalties out.",
-    "Savings Returned": "The member's contributed capital, returned only when the group's rules say so.",
+    "Interest paid": "Interest this member paid on their own loans this cycle.",
+    "Penalties paid": "Penalties this member has paid this cycle.",
+    "Interest refund": "The interest this member personally paid, returned to them at share-out.",
+    "Penalty share": "An equal slice of the penalty pool, only when the group's rules share penalties out.",
+    "Savings returned": "The member's contributed capital, returned only when the group's rules say so.",
     "Payout": "What this member receives at share-out, as worked out by the server.",
   });
 }

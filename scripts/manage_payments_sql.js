@@ -81,6 +81,7 @@ import { isOutOfCycleMonth } from "./obligation_months.js";
 import { attachCardInfo, infoContent, pageStatInfo } from "./card_info.js";
 import { setTabCount, markTabSelected, setParam } from "./bn_list_ui.js";
 import { emptyState, skeletonRows, renderQuickAmounts } from "./ui.js";
+import { enhanceTable, revealRow } from "./bn_table_grid.js?v=20261208";
 
 // ── Global state ────────────────────────────────────────────────────────────
 let currentUser = null;
@@ -115,6 +116,9 @@ const spinner = () => document.getElementById("spinner");
 // ── Init ─────────────────────────────────────────────────────────────────────
 export async function init() {
   setupEventListeners();
+  // Spreadsheet view of the payments list. This page has no pager of its own, so the grid pages it (10/25/50/All).
+  const paymentsTable = pendingPaymentsList()?.closest("table");
+  if (paymentsTable) enhanceTable(paymentsTable, { label: "Payments" });
   try {
     currentUser = await requireSession(); // redirects to login on 401
   } catch (error) {
@@ -1731,6 +1735,7 @@ function focusPaymentRow(paymentId) {
   const rows = pendingPaymentsList()?.querySelectorAll("tr[data-payment-id]") || [];
   const row = Array.from(rows).find((r) => r.dataset.paymentId === paymentId);
   if (!row) return;
+  revealRow(row); // the grid may have paged it out of view
   row.classList.add("row-focus");
   row.setAttribute("tabindex", "-1");
   row.scrollIntoView({behavior: "smooth", block: "center"});

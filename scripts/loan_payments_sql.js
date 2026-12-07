@@ -21,6 +21,7 @@ import {apiGet, apiPost, requireSession, listMyGroups, ApiError, redirectToLogin
 import { emptyState as uiEmptyState, skeletonRows, renderQuickAmounts, renderUpcomingInstalments } from "./ui.js";
 import { formatCurrency } from "./utils_financial.js";
 import { getParam, setParam, setTabCount, markTabSelected } from "./bn_list_ui.js";
+import { enhanceTable } from "./bn_table_grid.js?v=20261208";
 
 let currentUser = null;
 let currentGroupId = null;
@@ -74,6 +75,9 @@ function isLoanActive(loan) {
 
 export async function init() {
   setupEventListeners();
+  // Spreadsheet view of the loans list. This page has no pager of its own, so the grid pages it.
+  const loansTable = document.getElementById("loansList")?.closest("table");
+  if (loansTable) enhanceTable(loansTable, { label: "Loans" });
 
   try {
     currentUser = await requireSession(); // redirects to login on 401

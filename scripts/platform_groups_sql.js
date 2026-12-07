@@ -21,6 +21,7 @@
  */
 
 import {apiGet, apiPost, requireSession, ApiError} from "./api.js";
+import {enhanceTable} from "./bn_table_grid.js?v=20261208";
 
 // Column headings and what each "?" says (what it counts, from where, for
 // which period).
@@ -510,6 +511,9 @@ function wireEvents() {
 async function init() {
   buildHead();
   wireEvents();
+  // Spreadsheet view. This page already pages its own list (#pager, 10/25/50/All), so the grid's pager is off
+  // (pager: false): it only sorts, filters and copies the rows the page has put on screen.
+  enhanceTable($("groupsTable"), { label: "Groups", pager: false });
   try {
     await requireSession(); // redirects to login on 401
   } catch (error) {

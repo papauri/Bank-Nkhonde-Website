@@ -51,6 +51,7 @@ import { formatCurrency } from "./utils_financial.js";
 import { owedMonths } from "./obligation_months.js";
 import { mountAccountingDownload } from "./accounting_download.js";
 import { attachCardInfo, infoContent } from "./card_info.js";
+import { enhanceTable } from "./bn_table_grid.js?v=20261208";
 
 const REPORT_ADMIN_ROLES = ["admin", "senior_admin", "treasurer"];
 const SETTLED_STATUSES = ["approved", "completed"];
@@ -438,8 +439,17 @@ function renderDetailedReport() {
   container.textContent = "";
 
   container.appendChild(reportHeader());
-  container.appendChild(memberContributionsSection());
-  container.appendChild(loanSummarySection());
+  const contributionsSection = memberContributionsSection();
+  const loansSection = loanSummarySection();
+  container.appendChild(contributionsSection);
+  container.appendChild(loansSection);
+  // Spreadsheet view of the two report tables (rebuilt on every render, so enhanced after each one). Neither has a
+  // pager of its own, so the grid pages them. The statement ledgers and the key/value accounting table stay as they
+  // are: their order is the story (running balances) and they end in total rows.
+  const contributionsTable = contributionsSection.querySelector("table");
+  if (contributionsTable) enhanceTable(contributionsTable, { label: "Member contributions", key: "report-members" });
+  const loansTable = loansSection.querySelector("table");
+  if (loansTable) enhanceTable(loansTable, { label: "Loan summary", key: "report-loans" });
 }
 
 function reportHeader() {

@@ -842,6 +842,29 @@ if (!function_exists('payment_overdue_months')) {
     }
 }
 
+if (!function_exists('payment_one_off_is_late')) {
+    /**
+     * Is a one-off obligation (seed money, service fee) LATE, given its due date?
+     *
+     * Same clock and the same comparison as payment_overdue_months(): late once
+     * the due DAY is before today (due today = owed, not late). Unlike a month,
+     * a one-off with NO due date is due from the moment the cycle opens, so null
+     * means late (the long-standing behaviour). An unparseable date is treated
+     * the same way (rules.update validates dates, so this cannot normally occur).
+     */
+    function payment_one_off_is_late(?string $dueDate): bool
+    {
+        if ($dueDate === null || trim($dueDate) === '') {
+            return true;
+        }
+        try {
+            return payment_day($dueDate) < payment_day(date('Y-m-d'));
+        } catch (InvalidArgumentException $e) {
+            return true;
+        }
+    }
+}
+
 if (!function_exists('payment_penalty_due_date')) {
     /**
      * The due date a PENALTY may be charged from for one obligation, or null when
@@ -1202,11 +1225,12 @@ if (!function_exists('payment_obligations_summary_minor')) {
         $monthlyContributedMinor = 0;
         $feeContributedMinor = 0;
 
-        // Seed money is a cycle-entry obligation with no future due date, so
-        // outstanding seed is always also overdue.
+        // Seed money is owed from the moment the cycle opens, but LATE only once
+        // its due date has passed (payment_one_off_is_late). Absent key means
+        // overdue, so a caller that does not say keeps the old behaviour.
         $seedArrearsMinor = money_to_minor(trim((string) $seed['arrears']));
         $arrearsMinor = $seedArrearsMinor;
-        $overdueMinor = $seedArrearsMinor;
+        $overdueMinor = ($seed['overdue'] ?? true) === true ? $seedArrearsMinor : 0;
 
         foreach ($months as $monthRow) {
             $paidMinor = money_to_minor(trim((string) $monthRow['amountPaid']));
@@ -1235,7 +1259,10 @@ if (!function_exists('payment_obligations_summary_minor')) {
             $feeArrearsMinor = money_to_minor(trim((string) $serviceFee['arrears']));
             $contributedMinor += money_to_minor(trim((string) $serviceFee['amountPaid']));
             $arrearsMinor += $feeArrearsMinor;
-            $overdueMinor += $feeArrearsMinor;
+            // Same rule as seed money: owed always, overdue once its due date passed.
+            if (($serviceFee['overdue'] ?? true) === true) {
+                $overdueMinor += $feeArrearsMinor;
+            }
             $penaltyAccruedMinor += money_to_minor(trim((string) $serviceFee['penalty']['amountOutstanding']));
             $feeContributedMinor = money_to_minor(trim((string) $serviceFee['amountPaid']));
         }
@@ -1283,6 +1310,7 @@ if (!function_exists('member_arrears_penalties_minor')) {
         $seedRow = payment_fetch_row($pdo, $groupId, $uid, 'seed_money', $year, null);
 
         $seed = [
+            'overdue' => payment_one_off_is_late($seedDueDate),
             'amountPaid' => money_from_minor($seedPaidMinor),
             'arrears' => money_from_minor($seedArrearsMinor),
             // BL-6(b): the percentage basis is the payment type's rule cost —
@@ -1343,6 +1371,7 @@ if (!function_exists('member_arrears_penalties_minor')) {
             $feeRow = payment_fetch_row($pdo, $groupId, $uid, 'service_fee', $year, null);
 
             $serviceFee = [
+                'overdue' => payment_one_off_is_late($feeDueDate),
                 'amountPaid' => money_from_minor($feePaidMinor),
                 'arrears' => money_from_minor($feeArrearsMinor),
                 // BL-6(b): full obligation basis = $feeDueMinor, same source as
@@ -1440,6 +1469,7 @@ if (!function_exists('my_obligations')) {
             'amountPaid' => money_from_minor($seedPaidMinor),
             'arrears' => money_from_minor($seedArrearsMinor),
             'dueDate' => $seedDueDate,
+            'overdue' => payment_one_off_is_late($seedDueDate),
             // BL-6(b): obligation basis = $seedDueMinor, same source as
             // $seedArrearsMinor above.
             'penalty' => payment_penalty_or_501(
@@ -1530,6 +1560,7 @@ if (!function_exists('my_obligations')) {
                 'amountPaid' => money_from_minor($feePaidMinor),
                 'arrears' => money_from_minor($feeArrearsMinor),
                 'dueDate' => $feeDueDate,
+                'overdue' => payment_one_off_is_late($feeDueDate),
                 // BL-6(b): obligation basis = $feeDueMinor, same source as
                 // $feeArrearsMinor above.
                 'penalty' => payment_penalty_or_501(
@@ -1747,6 +1778,10 @@ if (!function_exists('group_member_breakdown')) {
             $seedDueDate = payment_due_date($rules, 'seed_money', null, $year);
             $feeDueDate = $feeRequired ? payment_due_date($rules, 'service_fee', null, $year) : null;
             $overdueMonths = payment_overdue_months($rules, $year);
+            // Seed / fee principal is arrears (late) only once its due date has
+            // passed — the same rule as the card (group_live_contribution_penalty_minor).
+            $seedLate = payment_one_off_is_late($seedDueDate);
+            $feeLate = payment_one_off_is_late($feeDueDate);
 
             foreach ($memStmt->fetchAll() as $member) {
                 $uid = (string) $member['uid'];
@@ -1764,7 +1799,7 @@ if (!function_exists('group_member_breakdown')) {
                         $seedDueMinor,
                         $row === null ? null : (string) $row['paymentId']
                     );
-                    $add($byMember, $totalMinor, $uid, $name, 'Seed Money', $a, null, 'seed_money', null, payment_due_date($rules, 'seed_money', null, $year));
+                    $add($byMember, $totalMinor, $uid, $name, 'Seed Money', $seedLate ? $a : 0, null, 'seed_money', null, payment_due_date($rules, 'seed_money', null, $year));
                     $add($byMember, $totalMinor, $uid, $name, 'Seed Money penalty', money_to_minor($pen['amountOutstanding']), $pen, 'seed_money', null, payment_due_date($rules, 'seed_money', null, $year));
                 }
 
@@ -1796,7 +1831,7 @@ if (!function_exists('group_member_breakdown')) {
                         $feeDueMinor,
                         $row === null ? null : (string) $row['paymentId']
                     );
-                    $add($byMember, $totalMinor, $uid, $name, 'Service Fee', $a, null, 'service_fee');
+                    $add($byMember, $totalMinor, $uid, $name, 'Service Fee', $feeLate ? $a : 0, null, 'service_fee');
                     $add($byMember, $totalMinor, $uid, $name, 'Service Fee penalty', money_to_minor($pen['amountOutstanding']), $pen, 'service_fee');
                 }
             }
@@ -1854,8 +1889,9 @@ if (!function_exists('group_live_contribution_penalty_minor')) {
      * "Arrears" here means LATE, not merely outstanding. The monthly leg walks
      * payment_overdue_months() — the cycle's months that have passed their due
      * date — not all twelve months of the calendar year. Seed money and the
-     * service fee are cycle-entry obligations with no future due date, so they
-     * count as owed from the moment the cycle opens (unchanged).
+     * service fee count once THEIR due date has passed (payment_one_off_is_late);
+     * with no due date set they count from the moment the cycle opens.
+     * Penalties are untouched: the penalty engine applies its own due-date rule.
      *
      * This is the EXACT per-obligation loop group_arrears_summary()'s
      * "Arrears" tile has always used (payment_settled_minor / payment_due_date
@@ -1887,6 +1923,8 @@ if (!function_exists('group_live_contribution_penalty_minor')) {
 
         // Computed ONCE, outside the member loop — it depends only on the rules.
         $overdueMonths = payment_overdue_months($rules, $year);
+        $seedLate = payment_one_off_is_late($seedDueDate);
+        $feeLate = payment_one_off_is_late($feeDueDate);
 
         $arrearsMinor = 0;
         $penaltyMinor = 0;
@@ -1907,7 +1945,9 @@ if (!function_exists('group_live_contribution_penalty_minor')) {
             if ($seedDueMinor !== null) {
                 $paid = payment_settled_minor($pdo, $groupId, $uid, 'seed_money');
                 $a = max(0, $seedDueMinor - $paid);
-                $arrearsMinor += $a;
+                if ($seedLate) {
+                    $arrearsMinor += $a;
+                }
                 $row = payment_fetch_row($pdo, $groupId, $uid, 'seed_money', $year, null);
                 // BL-6(b): obligation basis = $seedDueMinor (guaranteed non-null
                 // in this branch), same source as $a (arrears) above.
@@ -1958,7 +1998,9 @@ if (!function_exists('group_live_contribution_penalty_minor')) {
             if ($feeRequired && $feeDueMinor !== null) {
                 $paid = payment_settled_minor($pdo, $groupId, $uid, 'service_fee', $year);
                 $a = max(0, $feeDueMinor - $paid);
-                $arrearsMinor += $a;
+                if ($feeLate) {
+                    $arrearsMinor += $a;
+                }
                 $row = payment_fetch_row($pdo, $groupId, $uid, 'service_fee', $year, null);
                 // BL-6(b): obligation basis = $feeDueMinor (guaranteed non-null
                 // in this branch), same source as $a (arrears) above.
@@ -2089,7 +2131,7 @@ if (!function_exists('group_compliance_summary')) {
      * OUTSTANDING vs OVERDUE. Outstanding is money not yet received; overdue is
      * money that is also late. `membersOverdue` — not `membersOwing` — is the
      * follow-up count, and it matches group_arrears_summary()'s arrears basis
-     * (unpaid seed + overdue months), so the two endpoints agree.
+     * (seed / fee past their due date + overdue months), so the two endpoints agree.
      *
      * Expected figures come from the group's configured rule amounts and the
      * ACTIVE member count — the same scope group_arrears_summary() uses. Every
@@ -2148,6 +2190,9 @@ if (!function_exists('group_compliance_summary')) {
         $overdueMonths = payment_overdue_months($rules, $year);
         $monthIsDue = in_array($month, $overdueMonths, true);
         $monthDueDate = payment_due_date($rules, 'monthly_contribution', $month, $year);
+        // Seed / fee: owed from the cycle's start, LATE once their due date passed.
+        $seedLate = payment_one_off_is_late(payment_due_date($rules, 'seed_money', null, $year));
+        $feeLate = payment_one_off_is_late($feeRequired ? payment_due_date($rules, 'service_fee', null, $year) : null);
 
         // The selected month, on its own.
         $monthCollectedMinor = 0;
@@ -2172,8 +2217,8 @@ if (!function_exists('group_compliance_summary')) {
             $items = [];
 
             // Seed money — a once-per-cycle entry obligation, not per-month. It
-            // has no future due date, so it is owed from the moment the cycle
-            // opens: outstanding seed is always also overdue. Same basis as
+            // is owed from the moment the cycle opens, and overdue once its due
+            // date has passed (no due date = due at once). Same basis as
             // group_arrears_summary()'s seed leg, so the totals agree.
             if ($seedDueMinor !== null) {
                 $paid = payment_settled_minor($pdo, $groupId, $uid, 'seed_money');
@@ -2181,16 +2226,18 @@ if (!function_exists('group_compliance_summary')) {
                 $short = max(0, $seedDueMinor - $paid);
                 if ($short > 0) {
                     $missing[] = 'Seed money';
-                    $overdueLabels[] = 'Seed money';
                     $owedMinor += $short;
-                    $overdueMinor += $short;
+                    if ($seedLate) {
+                        $overdueLabels[] = 'Seed money';
+                        $overdueMinor += $short;
+                    }
                     $items[] = payment_debt_item(
                         'seed_money',
                         'Seed money',
                         null,
                         $short,
                         payment_due_date($rules, 'seed_money', null, $year),
-                        true
+                        $seedLate
                     );
                 }
             }
@@ -2252,16 +2299,18 @@ if (!function_exists('group_compliance_summary')) {
                 $short = max(0, $feeDueMinor - $paid);
                 if ($short > 0) {
                     $missing[] = 'Service fee';
-                    $overdueLabels[] = 'Service fee';
                     $owedMinor += $short;
-                    $overdueMinor += $short;
+                    if ($feeLate) {
+                        $overdueLabels[] = 'Service fee';
+                        $overdueMinor += $short;
+                    }
                     $items[] = payment_debt_item(
                         'service_fee',
                         'Service fee',
                         null,
                         $short,
                         payment_due_date($rules, 'service_fee', null, $year),
-                        true
+                        $feeLate
                     );
                 }
             }

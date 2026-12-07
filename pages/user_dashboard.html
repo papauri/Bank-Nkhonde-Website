@@ -740,26 +740,26 @@
   <div class="modal-overlay hidden" id="loanModal">
     <div class="modal-content">
       <div class="modal-header">
-        <h2 class="modal-title">Book a Loan</h2>
+        <h2 class="modal-title">Book a loan</h2>
         <button class="modal-close" id="closeLoanModal" aria-label="Close">&times;</button>
       </div>
       <div class="modal-body">
         <form id="loanRequestForm">
           <div id="loanStandingPanel"></div>
           <div class="form-group">
-            <label class="form-label">Select Group *</label>
+            <label class="form-label">Select group *</label>
             <select id="loanGroup" class="form-select" required>
               <option value="">Choose a group...</option>
             </select>
           </div>
           <div class="form-group">
-            <label class="form-label">Loan Amount (MWK) *</label>
+            <label class="form-label">Loan amount (MWK) *</label>
             <input type="number" id="loanAmount" class="form-input" placeholder="Enter amount" required min="1000" step="1000">
             <p id="loanAmountHelper" style="font-size: 12px; color: var(--bn-gray); margin-top: 4px;"></p>
           </div>
           <div class="loan-form-row" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: var(--bn-space-4);">
             <div class="form-group">
-              <label class="form-label">Repayment Period *</label>
+              <label class="form-label">Repayment period *</label>
               <select id="loanRepaymentPeriod" class="form-select" required>
                 <option value="1">1 Month</option>
                 <option value="2">2 Months</option>
@@ -767,7 +767,7 @@
               </select>
             </div>
             <div class="form-group">
-              <label class="form-label">Target Month *</label>
+              <label class="form-label">Target month *</label>
               <select id="loanTargetMonth" class="form-select" required>
                 <!-- Populated dynamically -->
               </select>
@@ -782,12 +782,12 @@
               <option value="medical">Medical</option>
               <option value="emergency">Emergency</option>
               <option value="agriculture">Agriculture</option>
-              <option value="home_improvement">Home Improvement</option>
+              <option value="home_improvement">Home improvement</option>
               <option value="other">Other</option>
             </select>
           </div>
           <div class="form-group">
-            <label class="form-label">Description (Optional)</label>
+            <label class="form-label">Description (optional)</label>
             <textarea id="loanDescription" class="form-textarea" rows="2" placeholder="Brief description of loan purpose..."></textarea>
           </div>
 
@@ -831,15 +831,15 @@
           <!-- Loan Calculation Summary -->
           <div id="loanCalculationSummary" style="background: var(--bn-gray-100); padding: var(--bn-space-4); border-radius: var(--bn-radius-lg); margin-bottom: var(--bn-space-4);">
             <div style="display: flex; justify-content: space-between; margin-bottom: var(--bn-space-2);">
-              <span style="color: var(--bn-gray);">Principal Amount:</span>
+              <span style="color: var(--bn-gray);">Principal amount:</span>
               <span id="loanPrincipalDisplay" style="font-weight: 600;">MWK 0</span>
             </div>
             <div style="display: flex; justify-content: space-between; margin-bottom: var(--bn-space-2);">
-              <span style="color: var(--bn-gray);">Estimated Interest:</span>
+              <span style="color: var(--bn-gray);">Estimated interest:</span>
               <span id="loanInterestDisplay" style="font-weight: 600; color: var(--bn-warning);">MWK 0</span>
             </div>
             <div style="display: flex; justify-content: space-between; padding-top: var(--bn-space-2); border-top: 1px solid var(--bn-gray-lighter); margin-bottom: var(--bn-space-4);">
-              <span style="font-weight: 600;">Total Repayable:</span>
+              <span style="font-weight: 600;">Total repayable:</span>
               <span id="loanTotalDisplay" style="font-weight: 700; color: var(--bn-primary);">MWK 0</span>
             </div>
             
@@ -857,7 +857,7 @@
               * Interest is calculated using reduced balance method. Final amount may vary based on group settings.
             </p>
           </div>
-          <button type="submit" class="btn btn-accent btn-block btn-lg">Submit Loan Booking</button>
+          <button type="submit" class="btn btn-accent btn-block btn-lg">Submit loan booking</button>
         </form>
       </div>
     </div>
@@ -867,27 +867,27 @@
   <div class="modal-overlay hidden" id="paymentModal">
     <div class="modal-content">
       <div class="modal-header">
-        <h2 class="modal-title">Upload Payment Proof</h2>
+        <h2 class="modal-title">Upload payment proof</h2>
         <button class="modal-close" id="closePaymentModal" aria-label="Close">&times;</button>
       </div>
       <div class="modal-body">
         <form id="paymentUploadForm">
           <div class="form-group">
-            <label class="form-label">Select Group</label>
+            <label class="form-label">Select group</label>
             <select id="paymentGroup" class="form-select" required>
               <option value="">Choose a group...</option>
             </select>
           </div>
           <div class="form-group">
-            <label class="form-label">Payment Type *</label>
+            <label class="form-label">Payment type *</label>
             <select id="paymentType" class="form-select" required>
               <option value="">Select type...</option>
-              <option value="seed_money">Seed Money</option>
-              <option value="monthly_contribution">Monthly Contribution</option>
-              <option value="service_fee">Service Fee</option>
+              <option value="seed_money">Seed money</option>
+              <option value="monthly_contribution">Monthly contribution</option>
+              <option value="service_fee">Service fee</option>
             </select>
             <small style="color: var(--bn-gray); font-size: var(--bn-text-xs); display: block; margin-top: 4px;">
-              Paying back a loan? Use the <a href="loan_payments.html" style="color: var(--bn-accent); font-weight: 600;">Loan Payments</a> page instead.
+              Paying back a loan? Use the <a href="loan_payments.html" style="color: var(--bn-accent); font-weight: 600;">Loan payments</a> page instead.
             </small>
           </div>
           <div class="form-group" id="paymentMonthGroup" style="display: none;">
@@ -910,36 +910,36 @@
           </div>
           <div id="paymentDueInfo" class="payment-due-info"></div>
           <div class="form-group">
-            <label class="form-label">Amount Paid (MWK) *</label>
+            <label class="form-label">Amount paid (MWK) *</label>
             <div id="paymentQuickAmounts" hidden></div>
             <input type="number" id="paymentAmount" class="form-input" placeholder="Enter amount" required min="1" step="0.01">
           </div>
           <div class="form-group">
-            <label class="form-label" for="paymentMethod">Payment Method *</label>
+            <label class="form-label" for="paymentMethod">Payment method *</label>
             <select id="paymentMethod" class="form-select" required>
               <option value="cash">Cash</option>
-              <option value="bank_transfer">Bank Transfer</option>
-              <option value="mobile_money">Mobile Money</option>
+              <option value="bank_transfer">Bank transfer</option>
+              <option value="mobile_money">Mobile money</option>
             </select>
           </div>
           <div class="form-group" id="advancedPaymentGroup" style="display: none;">
             <label style="display: flex; align-items: center; gap: var(--bn-space-2); cursor: pointer;">
               <input type="checkbox" id="isAdvancedPayment" style="width: 18px; height: 18px; cursor: pointer;">
-              <span style="font-weight: 600;">This is an Advanced Payment</span>
+              <span style="font-weight: 600;">This is an advanced payment</span>
             </label>
             <small style="color: var(--bn-gray); font-size: var(--bn-text-xs); display: block; margin-top: 4px; margin-left: 26px;">
               Advanced payments are for paying a FUTURE month that is not yet due. Not available for a payment that is already due or overdue. Requires admin approval before calculations update.
             </small>
           </div>
           <div class="form-group">
-            <label class="form-label">Proof of Payment *</label>
+            <label class="form-label">Proof of payment *</label>
             <input type="file" id="paymentProof" class="form-input" accept="image/*,.pdf" required>
           </div>
           <div class="form-group">
-            <label class="form-label">Notes (Optional)</label>
+            <label class="form-label">Notes (optional)</label>
             <textarea id="paymentNotes" class="form-textarea" rows="2" placeholder="Any additional notes..."></textarea>
           </div>
-          <button type="submit" class="btn btn-accent btn-block btn-lg">Submit Payment</button>
+          <button type="submit" class="btn btn-accent btn-block btn-lg">Submit payment</button>
         </form>
       </div>
     </div>
@@ -949,21 +949,21 @@
   <div class="modal-overlay hidden" id="upcomingPaymentsModal">
     <div class="modal-content" style="max-width: 800px; max-height: 90vh;">
       <div class="modal-header">
-        <h2 class="modal-title">Upcoming Payments</h2>
+        <h2 class="modal-title">Upcoming payments</h2>
         <button class="modal-close" id="closeUpcomingPaymentsModal" aria-label="Close">&times;</button>
       </div>
       <div class="modal-body">
         <div style="margin-bottom: var(--bn-space-4); padding: var(--bn-space-3); background: var(--bn-gray-100); border-radius: var(--bn-radius-lg);">
           <p style="font-size: var(--bn-text-sm); color: var(--bn-gray); margin: 0;">
-            <strong>View Period:</strong> Next 12 months from today. This list updates automatically when new loans, penalties, or payments are added.
+            <strong>View period:</strong> Next 12 months from today. This list updates automatically when new loans, penalties, or payments are added.
           </p>
         </div>
         
         <div style="display: flex; gap: var(--bn-space-2); margin-bottom: var(--bn-space-4); flex-wrap: wrap;">
           <button class="btn btn-ghost btn-sm active" data-payment-filter="all">All</button>
-          <button class="btn btn-ghost btn-sm" data-payment-filter="seed">Seed Money</button>
+          <button class="btn btn-ghost btn-sm" data-payment-filter="seed">Seed money</button>
           <button class="btn btn-ghost btn-sm" data-payment-filter="monthly">Monthly</button>
-          <button class="btn btn-ghost btn-sm" data-payment-filter="servicefee">Service Fee</button>
+          <button class="btn btn-ghost btn-sm" data-payment-filter="servicefee">Service fee</button>
           <button class="btn btn-ghost btn-sm" data-payment-filter="loan">Loans</button>
           <button class="btn btn-ghost btn-sm" data-payment-filter="penalty">Penalties</button>
         </div>
@@ -992,7 +992,7 @@
           </div>
           <span class="group-selection-logo-text">Bank Nkhonde</span>
         </div>
-        <h1 class="group-selection-title">Your Groups</h1>
+        <h1 class="group-selection-title">Your groups</h1>
         <p class="group-selection-subtitle">Select a group to view your dashboard</p>
       </div>
       
@@ -1225,7 +1225,7 @@
       <div class="modal-header">
         <!-- No longer approved-only: the table now carries due and pending rows
              too, so the old title would have misdescribed it. -->
-        <h2 class="modal-title">My Payments</h2>
+        <h2 class="modal-title">My payments</h2>
         <button class="modal-close" aria-label="Close" onclick="document.getElementById('allPaymentsModal').classList.add('hidden')">&times;</button>
       </div>
       <div class="modal-body" style="padding: var(--bn-space-4);">
@@ -1265,7 +1265,7 @@
   <div class="modal-overlay hidden" id="paymentDetailsModal">
     <div class="modal-content payment-details-modal">
       <div class="modal-header">
-        <h2 class="modal-title">Payment Details</h2>
+        <h2 class="modal-title">Payment details</h2>
         <button class="modal-close" id="closePaymentDetailsModal" aria-label="Close">&times;</button>
       </div>
       <div class="modal-body" style="padding: 0;">
@@ -1357,7 +1357,7 @@
         <div style="padding: var(--bn-space-5); background: var(--bn-gray-50); border-top: 1px solid var(--bn-gray-lighter);">
           <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--bn-space-3);">
             <div>
-              <h4 style="font-size: var(--bn-text-sm); font-weight: 700; color: var(--bn-dark); margin: 0 0 var(--bn-space-2) 0;">Pay Your Arrears</h4>
+              <h4 style="font-size: var(--bn-text-sm); font-weight: 700; color: var(--bn-dark); margin: 0 0 var(--bn-space-2) 0;">Pay your arrears</h4>
               <p style="font-size: var(--bn-text-xs); color: var(--bn-gray); margin: 0; max-width: 400px;">
                 Select any arrear item from the table above or use the button below to upload a payment proof. 
                 <strong style="color: var(--bn-danger);">Proof of payment is mandatory</strong> for all user-initiated payments.
@@ -1370,7 +1370,7 @@
                   <polyline points="17 8 12 3 7 8"/>
                   <line x1="12" y1="3" x2="12" y2="15"/>
                 </svg>
-                <span>Upload Payment Proof</span>
+                <span>Upload payment proof</span>
               </button>
               <button id="closeArrearsModalFooter" class="btn btn-ghost">Close</button>
             </div>

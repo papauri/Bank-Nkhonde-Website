@@ -22,12 +22,12 @@
     /* Accounting position: one figure card per number; a heading spans the grid. */
     #accountingFiguresBlock {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      grid-auto-rows: 1fr;
       gap: var(--bn-space-3);
     }
     /* The section title already says it; the script also writes a heading into the grid. */
     #accountingFiguresBlock h3 { display: none; }
-    #accountingFiguresBlock .bn-stat-value { font-size: 1.375rem; white-space: nowrap; }
     #accountingFiguresBlock .bn-stat-link { text-align: left; }
 
     /* Chart: solid bars. */
@@ -42,7 +42,7 @@
     /* Group health figures: shared figure cards, each a link to the rows behind it. */
     .group-health-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--bn-space-3); }
     .health-card-label { order: 0; }
-    .health-card-value { order: 1; font-size: 1.75rem; font-weight: 600; line-height: 1.2; color: var(--bn-dark); white-space: nowrap; }
+    .health-card-value { order: 1; font-size: 1.25rem; font-weight: 600; line-height: 1.25; color: var(--bn-dark); font-variant-numeric: tabular-nums; }
     .health-card-sub { order: 2; font-size: var(--bn-text-sm); color: var(--bn-gray-700); }
     .health-card-value.pos { color: var(--bn-success-dark); }
     .health-card-value.warn { color: var(--bn-warning-dark); }
@@ -333,8 +333,8 @@
                 <th>Member</th>
                 <th class="cell-right">Contributed</th>
                 <th class="cell-right">Borrowed</th>
-                <th class="cell-right">Interest Paid</th>
-                <th class="cell-right">Interest Owed</th>
+                <th class="cell-right">Interest paid</th>
+                <th class="cell-right">Interest owed</th>
                 <th>Status</th>
               </tr>
             </thead>

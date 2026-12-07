@@ -31,6 +31,7 @@ import {
 import {statusPill} from "./ui.js";
 import {getParam, setParam, bindCardLinks, setTabCount, markTabSelected} from "./bn_list_ui.js";
 import {pageStatInfo} from "./card_info.js";
+import {enhanceTable} from "./bn_table_grid.js?v=20261208";
 
 // ── Global state ────────────────────────────────────────────────────────────
 let currentUser = null;
@@ -61,6 +62,10 @@ export async function init() {
   }
   setupEventListeners();
   setupHelpers();
+  // Spreadsheet view of the invitations. This page already pages its own list (#pager, 10/25/50/All), so the grid's
+  // pager is off (pager: false): it only sorts, filters and copies the rows the page has put on screen.
+  const invitationsTable = $("pendingList")?.closest("table");
+  if (invitationsTable) enhanceTable(invitationsTable, { label: "Invitations", pager: false });
   await loadAdminGroups();
 }
 

@@ -56,6 +56,7 @@ import {apiGet, requireSession, listMyGroups, ApiError, redirectToLogin} from ".
 import { formatCurrency } from "./utils_financial.js";
 import { attachCardInfo, infoContent } from "./card_info.js";
 import { attachColumnHelp } from "./column_help.js";
+import { enhanceTable } from "./bn_table_grid.js?v=20261208";
 
 const ANALYTICS_ADMIN_ROLES = ["admin", "senior_admin", "treasurer"];
 const MONTH_NAMES = [
@@ -114,6 +115,9 @@ export async function init() {
   initStaticStatPopovers();
   initHealthHelp();
   attachColumnHelp("#memberPerformanceTable", MEMBER_COLUMN_HELP);
+  // Spreadsheet view of the member performance table. This page has no pager of its own, so the grid pages it.
+  const performanceTable = document.getElementById("memberPerformanceTable");
+  if (performanceTable) enhanceTable(performanceTable, { label: "Member performance" });
 
   try {
     currentUser = await requireSession(); // redirects to login on 401
@@ -333,8 +337,14 @@ async function loadLiveArrears() {
       let overdueTotal = 0;
       let upcomingTotal = 0;
 
-      overdueTotal += numberOf(obligations.seedMoney?.arrears);
-      overdueTotal += numberOf(obligations.serviceFee?.arrears);
+      // Seed money and the service fee are late only once their due date has
+      // passed (server flag `overdue`, payment_one_off_is_late); before that
+      // they are owed but upcoming, as the Arrears card counts them.
+      for (const one of [obligations.seedMoney, obligations.serviceFee]) {
+        if (!one) continue;
+        if (one.overdue === false) upcomingTotal += numberOf(one.arrears);
+        else overdueTotal += numberOf(one.arrears);
+      }
 
       const months = obligations.monthlyContributions?.months;
       if (Array.isArray(months)) {
@@ -441,7 +451,7 @@ function renderMonthlyTrendChart() {
   const kpis = el("div", "fin-kpis");
   [
     ["Total Collected", formatCurrency(totalCollected), "pos"],
-    ["Total Disbursed", formatCurrency(totalDisbursed), ""],
+    ["Total disbursed", formatCurrency(totalDisbursed), ""],
     ["Net Flow", formatCurrency(net), net >= 0 ? "pos" : "neg"],
   ].forEach(([label, value, cls]) => {
     const kpi = el("div", "fin-kpi");
@@ -660,23 +670,23 @@ function getAccountingFigureDescription(field) {
 // ten already-server-computed money STRINGS, no client arithmetic. ───────────
 const ACCOUNTING_FIGURES = [
   // Contributions — blended total first, then broken down by source
-  ["totalContributed", "Total Contributed", "All settled contributions combined — seed money, monthly dues and service fees."],
-  ["seedMoneyContributed", "Seed Money Contributed", "One-off joining contributions paid by members when they enter the group."],
-  ["monthlyContributionContributed", "Monthly Contributions", "Recurring monthly dues collected from members."],
-  ["serviceFeeContributed", "Service Fees Contributed", "Service fees collected from members."],
+  ["totalContributed", "Total contributed", "All settled contributions combined — seed money, monthly dues and service fees."],
+  ["seedMoneyContributed", "Seed money contributed", "One-off joining contributions paid by members when they enter the group."],
+  ["monthlyContributionContributed", "Monthly contributions", "Recurring monthly dues collected from members."],
+  ["serviceFeeContributed", "Service fees contributed", "Service fees collected from members."],
   // Loans
-  ["totalDisbursed", "Total Disbursed", "Total loan principal paid out to members."],
-  ["outstandingLoanPrincipal", "Outstanding Loan Principal", "Loan principal still owed and not yet repaid."],
+  ["totalDisbursed", "Total disbursed", "Total loan principal paid out to members."],
+  ["outstandingLoanPrincipal", "Outstanding loan principal", "Loan principal still owed and not yet repaid."],
   // Interest & repayments
-  ["interestEarned", "Interest Earned", "Interest received from approved loan repayments."],
-  ["loanRepaymentsReceived", "Loan Repayments Received", "Total loan repayments received — principal, interest and penalties combined."],
+  ["interestEarned", "Interest received", "Interest received from approved loan repayments."],
+  ["loanRepaymentsReceived", "Loan repayments received", "Total loan repayments received — principal, interest and penalties combined."],
   // Penalties
-  ["penaltiesCharged", "Penalties Charged", "Total penalties levied on late contributions and loans."],
-  ["penaltiesCollected", "Penalties Collected", "Penalty amounts members have actually paid."],
-  ["penaltiesWaived", "Penalties Waived", "Penalty amounts an admin has cancelled."],
-  ["penaltiesOutstanding", "Penalties Outstanding", "Live outstanding penalties across contributions and loans — accrued and not yet collected or waived."],
+  ["penaltiesCharged", "Penalties charged", "Total penalties levied on late contributions and loans."],
+  ["penaltiesCollected", "Penalties collected", "Penalty amounts members have actually paid."],
+  ["penaltiesWaived", "Penalties waived", "Penalty amounts an admin has cancelled."],
+  ["penaltiesOutstanding", "Penalties outstanding", "Live outstanding penalties across contributions and loans — accrued and not yet collected or waived."],
   // Position
-  ["cashPosition", "Cash Position", "Total contributed and repaid minus loans disbursed and money paid out to members (share-outs, estates) — the group's net cash on hand."],
+  ["cashPosition", "Cash position", "Total contributed and repaid minus loans disbursed and money paid out to members (share-outs, estates) — the group's net cash on hand."],
 ];
 
 /** Where each figure that is not a period drill-down lists its rows. */
@@ -1022,7 +1032,7 @@ function createParticipationRow(row) {
   tr.appendChild(borrowedCell);
 
   const interestPaidCell = el("td", "cell-right");
-  interestPaidCell.dataset.label = "Interest Paid";
+  interestPaidCell.dataset.label = "Interest paid";
   interestPaidCell.textContent = formatCurrency(row.totalInterestPaid);
   tr.appendChild(interestPaidCell);
 
@@ -1030,7 +1040,7 @@ function createParticipationRow(row) {
   // not yet collected. An accountant reads this as "interest receivable".
   const interestOwed = numberOf(row.interestOwed);
   const interestOwedCell = el("td", "cell-right" + (interestOwed > 0 ? " cell-danger" : ""));
-  interestOwedCell.dataset.label = "Interest Owed";
+  interestOwedCell.dataset.label = "Interest owed";
   interestOwedCell.textContent = formatCurrency(row.interestOwed);
   tr.appendChild(interestOwedCell);
 
@@ -1275,13 +1285,13 @@ function liveArrearsForMember(uid) {
    cashPosition of 486,549.97. A tooltip that disagrees with the number beside
    it is worse than no tooltip. */
 const STATIC_TILE_INFO = [
-  ["totalIncome", "Total Contributed",
+  ["totalIncome", "Total contributed",
     "Settled member contributions (seed money, monthly contributions and service fees) paid into the group. This is members' own capital, not group earnings."],
   ["totalExpenses", "Loans Disbursed",
     "Loan principal paid out to members (approved, disbursed, completed and defaulted loans). This money is lent, not spent — it returns with interest."],
-  ["netProfit", "Cash Position",
+  ["netProfit", "Cash position",
     "Money the group is holding right now: contributions, less loans disbursed, plus loan repayments and penalties collected. Most of it is members' capital and is owed back to them — it is NOT profit."],
-  ["loanInterest", "Interest Earned",
+  ["loanInterest", "Interest received",
     "Interest paid into the group's interest pool from loan repayments this cycle. This — with any penalties collected — is what the group has actually earned."],
 ];
 
@@ -1344,8 +1354,8 @@ function initHealthHelp() {
 const MEMBER_COLUMN_HELP = {
   "Contributed": "What this member has paid into the group in the current cycle, from the cycle equity report.",
   "Borrowed": "Loan principal this member has taken in the current cycle.",
-  "Interest Paid": "Loan interest this member has already paid.",
-  "Interest Owed": "Loan interest this member has agreed to pay but not yet paid.",
+  "Interest paid": "Loan interest this member has already paid.",
+  "Interest owed": "Loan interest this member has agreed to pay but not yet paid.",
   "Status": "On target, or needs a forced loan when the member has borrowed less than the group's per-cycle borrowing target.",
 };
 

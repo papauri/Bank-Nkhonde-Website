@@ -57,6 +57,7 @@ import { formatCurrency } from "./utils_financial.js";
 import { attachCardInfo, infoContent, pageStatInfo } from "./card_info.js";
 import { renderQuickAmounts, renderUpcomingInstalments } from "./ui.js";
 import { getParam, setParam, bindCardLinks, setTabCount, markTabSelected, makeRowClickable } from "./bn_list_ui.js";
+import { enhanceTable } from "./bn_table_grid.js?v=20261208";
 
 // ── Global state ────────────────────────────────────────────────────────────
 let currentUser = null;
@@ -117,6 +118,13 @@ const spinner = () => document.getElementById("spinner");
  */
 export async function init() {
   setupEventListeners();
+  // Spreadsheet view of both tables. This page has no pager of its own, so the grid pages them. A plain click on a
+  // loan row only selects it; a double-click opens the loan (the page's own handler, kept); buttons act at once.
+  // The loans table has a detail row under each pending loan, so the grid keeps its order (no sort/filter/paging).
+  const pendingPaymentsTable = document.getElementById("pendingLoanPaymentsTable");
+  if (pendingPaymentsTable) enhanceTable(pendingPaymentsTable, { label: "Pending loan payments" });
+  const loansTable = document.getElementById("loansTable");
+  if (loansTable) enhanceTable(loansTable, { label: "Loans" });
   try {
     currentUser = await requireSession(); // redirects to login on 401
   } catch (error) {

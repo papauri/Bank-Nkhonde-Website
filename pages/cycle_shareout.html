@@ -21,7 +21,7 @@
     #payoutTable th, #payoutTable td { padding-left: var(--bn-space-2); padding-right: var(--bn-space-2); font-size: var(--bn-text-sm); }
     @media (min-width: 769px) { #payoutTable td:first-child { white-space: nowrap; } }
     #poolSummaryGrid { margin-bottom: var(--bn-space-4); }
-    #poolSummaryGrid .bn-stat-value { font-size: 1.375rem; }
+    
   </style>
 </head>
 <body data-nav-variant="admin" data-nav-active-page="shareout" data-nav-page-title="Cycle Share-Out">
@@ -46,7 +46,7 @@
            to load state, so no member misreads how a payout is worked out. -->
       <section class="content-section">
         <div class="content-section-header">
-          <h2 class="content-section-title">How a Payout Is Worked Out</h2>
+          <h2 class="content-section-title">How a payout is worked out</h2>
         </div>
         <div class="content-section-body">
           <p id="payoutRuleNote">
@@ -93,8 +93,8 @@
                     <th rowspan="2">Member</th>
                     <th rowspan="2" class="cell-right">Contributed</th>
                     <th rowspan="2" class="cell-right">Borrowed</th>
-                    <th rowspan="2" class="cell-right">Interest Paid</th>
-                    <th rowspan="2" class="cell-right">Penalties Paid</th>
+                    <th rowspan="2" class="cell-right">Interest paid</th>
+                    <th rowspan="2" class="cell-right">Penalties paid</th>
                     <!-- colspan is set by renderInterestHeading(): the capital
                          column only exists when the group returns capital. -->
                     <!-- Spans the four payout columns, so it is centred over the
@@ -102,9 +102,9 @@
                     <th colspan="4" class="payout-group-header cell-center" id="payoutGroupHeader">Payout</th>
                   </tr>
                   <tr>
-                    <th class="cell-payout cell-right" id="capitalReturnHeading" hidden>Savings Returned</th>
-                    <th class="cell-payout cell-right" id="interestShareHeading">Interest Refund</th>
-                    <th class="cell-payout cell-right">Penalty Share</th>
+                    <th class="cell-payout cell-right" id="capitalReturnHeading" hidden>Savings returned</th>
+                    <th class="cell-payout cell-right" id="interestShareHeading">Interest refund</th>
+                    <th class="cell-payout cell-right">Penalty share</th>
                     <th class="cell-payout cell-right">Payout</th>
                     <!-- Shown only when a resigned member's loan is deducted from
                          their payout (renderInterestHeading). -->
@@ -121,7 +121,7 @@
         <!-- Pool summary + explicit reconciliation line -->
         <section class="content-section">
           <div class="content-section-header">
-            <h2 class="content-section-title">Pool Summary</h2>
+            <h2 class="content-section-title">Pool summary</h2>
           </div>
           <div class="content-section-body">
             <div class="bn-stat-grid" id="poolSummaryGrid"></div>
@@ -133,7 +133,7 @@
              the real gate; this section is UX only. -->
         <section class="content-section" id="settleSection" hidden>
           <div class="content-section-header">
-            <h2 class="content-section-title">Settle This Cycle</h2>
+            <h2 class="content-section-title">Settle this cycle</h2>
           </div>
           <div class="content-section-body">
             <p class="cell-muted">

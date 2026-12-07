@@ -57,6 +57,7 @@ import { isOwedMonth, isCycleMonth } from "./obligation_months.js";
 import { emptyState as uiEmptyState } from "./ui.js";
 import { attachCardInfo, infoContent } from "./card_info.js";
 import { mountAccountingDownload } from "./accounting_download.js";
+import { enhanceTable } from "./bn_table_grid.js?v=20261208";
 
 /**
  * Loan statuses where the loan was actually ISSUED (money left the box).
@@ -79,7 +80,10 @@ let myLendingRow = null;
  * a plain member's loans.list call only ever returns their own rows. */
 let myLoansSummary = null;
 let myRepayments = [];
-let showAllRepayments = false;
+/* The member's settled contributions from an UNFILTERED statement.get, for the
+   Recent activity card. Kept apart from the statement's year filter so the card
+   does not silently follow it. null = not loaded for this group yet. */
+let recentContributionLines = null;
 let showAllChartMonths = false;
 let statementYear = "";
 
@@ -161,7 +165,6 @@ function setupStatementView() {
 function setupEventListeners() {
   groupSelectorEl()?.addEventListener("change", async (e) => {
     currentGroupId = e.target.value;
-    showAllRepayments = false;
     showAllChartMonths = false;
     if (currentGroupId) {
       sessionStorage.setItem("selectedGroupId", currentGroupId);
@@ -170,6 +173,7 @@ function setupEventListeners() {
       obligations = null;
       myLoans = [];
       myRepayments = [];
+      recentContributionLines = null;
       const section = groupStatsSectionEl();
       if (section) section.style.display = "none";
       const container = chartContainerEl();
@@ -256,7 +260,10 @@ async function loadGroupData() {
      card's "next instalment due" would silently keep its placeholder. Both
      halves are only knowable once both loaders have finished. */
   renderWhenDetails();
+  recentContributionLines = null;
   await loadAccountStatement();
+  await ensureRecentContributions();
+  renderRecentActivity();
   await loadGroupStats();
 }
 
@@ -700,8 +707,6 @@ async function loadLoans() {
     const repayData = await apiGet("repayments.mine", {groupId: currentGroupId});
     myRepayments = Array.isArray(repayData && repayData.payments) ? repayData.payments : [];
 
-    renderRepaymentHistory();
-
     // Re-derive the top stats now that loans are loaded (totalBorrowed,
     // outstanding, userActiveLoans depend on myLoans).
     renderTopStats();
@@ -715,7 +720,40 @@ async function loadLoans() {
   }
 }
 
-function renderRepaymentHistory() {
+/** Status chip per loan_payments.status. */
+const REPAYMENT_STATUS_CHIPS = {
+  pending: ["Waiting for approval", "badge-warning"],
+  approved: ["Approved", "badge-success"],
+  rejected: ["Rejected", "badge-danger"],
+};
+const RECENT_CAP = 10;
+
+/**
+ * The statement's contributions for the Recent activity card, unfiltered by year.
+ * loadAccountStatement() fills recentContributionLines when no year is picked;
+ * otherwise one statement.get for the caller's own records (no uid override).
+ */
+async function ensureRecentContributions() {
+  if (!currentGroupId || recentContributionLines !== null) return;
+  try {
+    const data = await apiGet("statement.get", {groupId: currentGroupId});
+    recentContributionLines = Array.isArray(data?.contributions?.lines) ? data.contributions.lines : [];
+  } catch (error) {
+    recentContributionLines = [];
+  }
+}
+
+/** "Monthly contribution (November 2026)" -> "Monthly contribution - November 2026". */
+function contributionLabel(description) {
+  return String(description || "Contribution").replace(/\s*\(([^()]+)\)$/, " - $1");
+}
+
+/**
+ * Recent activity: the member's settled contributions (statement.get, approved or
+ * completed only) and their loan repayments (repayments.mine, any status), newest
+ * first, at most 10. Amounts are the server's strings; nothing is added up here.
+ */
+function renderRecentActivity() {
   const container = document.getElementById("recentActivity");
   if (!container) return;
   container.textContent = "";
@@ -725,58 +763,76 @@ function renderRepaymentHistory() {
     return;
   }
 
-  /* This card lists LOAN REPAYMENTS only (repayments.mine). It used to say
-     "No activity yet ... your payments and loan repayments will appear here"
-     to a member whose contributions fill the statement below. */
-  if (myRepayments.length === 0) {
+  const items = [];
+  (recentContributionLines || []).forEach((line) => {
+    items.push({
+      when: line.date || "",
+      what: contributionLabel(line.description),
+      amount: line.amount,
+      chip: ["Approved", "badge-success"],
+    });
+  });
+  myRepayments.forEach((payment) => {
+    items.push({
+      when: payment.paidAt || payment.createdAt || "",
+      what: `Loan repayment${payment.loanNumber ? ` - ${payment.loanNumber}` : ""}`,
+      amount: payment.amount,
+      chip: REPAYMENT_STATUS_CHIPS[payment.status] || [String(payment.status || "Unknown"), "badge-neutral"],
+    });
+  });
+
+  if (items.length === 0) {
     container.appendChild(uiEmptyState({
-      title: "No loan repayments yet",
-      description: "Repayments you make on a loan will appear here. Your contributions are listed in the account statement below.",
+      title: "No payments yet",
+      description: "Contributions and loan repayments you make in this group will appear here.",
     }));
     return;
   }
 
-  const REPAY_CAP = 10;
-  const rows = showAllRepayments ? myRepayments : myRepayments.slice(0, REPAY_CAP);
-  rows.forEach((payment) => {
+  // Newest first. Dates are the server's 'Y-m-d H:i:s' strings, so they sort as
+  // text; a row without a date goes last.
+  items.sort((a, b) => {
+    if (a.when === b.when) return 0;
+    if (!a.when) return 1;
+    if (!b.when) return -1;
+    return a.when < b.when ? 1 : -1;
+  });
+
+  items.slice(0, RECENT_CAP).forEach((item) => {
     const div = el("div", "list-item");
 
     const info = el("div");
     info.style.flex = "1";
     const title = el("div", "list-item-title");
-    title.textContent = `Loan Payment${payment.loanNumber ? ` — ${payment.loanNumber}` : ""}`;
+    title.textContent = item.what;
     info.appendChild(title);
-
-    const when = payment.paidAt || payment.createdAt;
-    const dateLabel = when ? new Date(when).toLocaleDateString() : "N/A";
     const subtitle = el("div", "list-item-subtitle");
-    subtitle.textContent = `${dateLabel} • ${payment.status}`;
+    subtitle.textContent = formatDateLabel(item.when);
     info.appendChild(subtitle);
-
     div.appendChild(info);
 
-    const amountWrap = el("div");
-    const amountSpan = document.createElement("span");
+    const right = el("div");
+    right.style.cssText = "display:flex; flex-direction:column; align-items:flex-end; gap:var(--bn-space-1);";
+    const amountSpan = el("span", "cell-nowrap");
     amountSpan.style.cssText = "font-size:1.125rem; font-weight:700; color: var(--bn-accent);";
-    amountSpan.textContent = formatCurrency(payment.amount);
-    amountWrap.appendChild(amountSpan);
-    div.appendChild(amountWrap);
+    amountSpan.textContent = formatCurrency(item.amount);
+    const chip = el("span", `badge ${item.chip[1]}`);
+    chip.textContent = item.chip[0];
+    right.append(amountSpan, chip);
+    div.appendChild(right);
 
     container.appendChild(div);
   });
 
-  if (myRepayments.length > REPAY_CAP) {
-    const t = el("button", "btn btn-secondary");
-    t.type = "button";
-    t.style.marginTop = "var(--bn-space-3)";
-    t.setAttribute("aria-expanded", String(showAllRepayments));
-    t.textContent = showAllRepayments ? "Show less" : ("Show all (" + myRepayments.length + ")");
-    t.addEventListener("click", () => {
-      showAllRepayments = !showAllRepayments;
-      renderRepaymentHistory();
-    });
-    container.appendChild(t);
-  }
+  const viewAll = el("a", "btn btn-secondary");
+  viewAll.href = "#statement";
+  viewAll.style.marginTop = "var(--bn-space-3)";
+  viewAll.textContent = "View all in your statement";
+  viewAll.addEventListener("click", (e) => {
+    e.preventDefault();
+    setStatementView("all", true);
+  });
+  container.appendChild(viewAll);
 }
 
 // ── Account statement ───────────────────────────────────────────────────────
@@ -790,6 +846,9 @@ async function loadAccountStatement() {
     const params = {groupId: currentGroupId};
     if (statementYear) params.year = statementYear;
     const data = await apiGet("statement.get", params);
+    if (!statementYear) {
+      recentContributionLines = Array.isArray(data?.contributions?.lines) ? data.contributions.lines : [];
+    }
 
     renderContributionsLedger(data?.contributions);
     renderLoanAccountLedger(data?.loanAccount);
@@ -910,6 +969,9 @@ function renderContributionsLedger(contributions) {
   }
 
   container.appendChild(wrapper);
+  // Spreadsheet look, select/copy and Expand for the statement. It ends in a totals row, so the grid keeps the
+  // order (running balances) and does not sort, filter or page it; the page has no pager either.
+  enhanceTable(wrapper.querySelector("table"), { label: "Contributions statement", key: "contributions" });
 }
 
 function renderLoanAccountLedger(loanAccount) {
@@ -945,6 +1007,9 @@ function renderLoanAccountLedger(loanAccount) {
   }
 
   container.appendChild(wrapper);
+  // Spreadsheet look, select/copy and Expand for the statement. It ends in a totals row, so the grid keeps the
+  // order (running balances) and does not sort, filter or page it; the page has no pager either.
+  enhanceTable(wrapper.querySelector("table"), { label: "Loan account statement", key: "loan-account" });
 }
 
 function renderPenaltiesLedger(penalties) {
@@ -971,6 +1036,7 @@ function renderPenaltiesLedger(penalties) {
       tbody.appendChild(row);
     });
     const footerRow = el("tr");
+    footerRow.setAttribute("data-bntg-skip", ""); // totals row: the grid leaves it where it is
     footerRow.appendChild(ledgerCell("Charged", `Charged: ${formatCurrency(penalties?.totalCharged)}`));
     footerRow.appendChild(ledgerCell("Waived", `Waived: ${formatCurrency(penalties?.totalWaived)}`));
     footerRow.appendChild(ledgerCell("Net", `Net: ${formatCurrency(penalties?.net)}`));
@@ -980,6 +1046,9 @@ function renderPenaltiesLedger(penalties) {
   }
 
   container.appendChild(wrapper);
+  // Spreadsheet look, select/copy and Expand for the statement. It ends in a totals row, so the grid keeps the
+  // order (running balances) and does not sort, filter or page it; the page has no pager either.
+  enhanceTable(wrapper.querySelector("table"), { label: "Penalties statement", key: "penalties" });
 }
 
 function formatDateLabel(value) {

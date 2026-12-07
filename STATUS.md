@@ -138,6 +138,35 @@ Plan detail and progress live in `.claude/LAUNCH_PLAN.md` (created by the planne
     3. **UI v2 (owner 2026-12-07: "not compelling enough... not interactive... complete shake down... change colors
        and fonts autonomously")**: spec .claude/UI_V2_PLAN.md (petrol teal + stone, IBM Plex Sans, white sidebar,
        every figure card clickable to its rows, decided removals). SHIPPED 2026-12-07 as one commit (see git log): reviewer-critical found the members page buttons unwired; fixed + click-checked. ui_shots every page clean; full_pass 61/0. LATER lines at the bottom of .claude/UI_V2_PLAN.md.
+    - **Owner answers 2026-12-07:** (1) overdue contributions blocking a loan = a per-group admin switch (it exists:
+      requireArrearsClearedBeforeLoan, Manage Loans > Loan settings; its switch never showed on/off: fixed with
+      .bn-switch; builder-critical adding an on/off DB test). (2) keep out-of-cycle months off admin forms. (3) yes:
+      member "Recent activity" shows contributions + loan repayments (builder-critical building).
+    - **Owner 2026-12-07:** figure cards "too big, not uniform, ? not uniform": fixed in shared CSS (one card size,
+      equal heights per grid, 20px figure, "?" right after the label; page overrides removed; analytics labels
+      sentence case). UNCOMMITTED, ships with the table view.
+    - **Owner FEATURE 2026-12-07:** "an amazing excel table view like our HMS" on most pages: spec
+      .claude/TABLE_VIEW_PLAN.md; ui-builder building scripts/bn_table_grid.js + wiring (manage_loans and
+      user_analytics wired after the builder-critical above finishes).
+    - **Owner FEATURE 2026-12-07: share-out "to perfection" + live dividend pool (admin can hide it).** Owner
+      answers: own savings back + EQUAL share of interest and penalties; unpaid loans deducted from the payout
+      (share-out held if not enough); service fees kept by the group. Spec .claude/SHAREOUT_PLAN.md; spec-check
+      RUNNING; then builder-critical -> reviewer-critical -> final-review -> UI.
+    - Seed/fee "overdue before due date" fix built (payments.php payment_one_off_is_late, 249/0/0): in review.
+      Table view built (scripts/bn_table_grid.js, Expand full screen): round 1 review PASS; round 2 wired manage_loans
+      + user_analytics.
+    - **Resumed 2026-12-07 evening (Claude, after the session died):** suite 249/0/0. Two reviewer-critical passes
+      on the uncommitted tree, each found one blocker, both fixed + re-checked, then committed as ONE commit:
+      (a) the loan-block switch hint still said seed/fee "always count" (now: once their due date has passed);
+      (b) the grid moved loan rows away from their "Borrower standing" detail rows on Manage Loans (wrong borrower's
+      standing shown next to Approve): a table with detail/totals rows is now never reordered (browser-proven).
+      LATER: Title Case labels still written by JS (manage_loans_sql.js ~395/1399-1405, manage_payments_sql.js
+      ~477/519, contributions_overview_sql.js ~159); payment_recompute_member_flags (payments.php ~1039) sets
+      eligibleForLoan=0 for any unpaid seed, not matching the gate; stale comments user_dashboard_sql.js ~1371,
+      analytics_sql.js ~305; a failed statement.get shows "No payments yet"; CLAUDE.md's --bn-gray hole note is
+      out of date (the tokens now exist).
+    - **NEXT:** the share-out build (SHAREOUT_PLAN.md: spec-check corrections C1-C12 + D8 owner override done;
+      builder-critical NOT started) -> reviewer-critical -> final-review -> UI -> browser proof.
     - Money-figure fixes SHIPPED e2f57ce (reviewer-critical PASS, 237/0). Owner questions from it: should overdue
       contributions block a loan (demo group requireArrearsClearedBeforeLoan = 0)? Admin record forms now hide
       out-of-cycle months (server still accepts them) - keep? Add contributions to the member's recent-activity card?

@@ -18,7 +18,7 @@
     .payment-tabs { max-width: 100%; }
     .pay-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--bn-space-3); margin-bottom: var(--bn-space-5); }
     .pay-head .group-select { flex: 0 1 260px; }
-    .acct-totals .bn-stat-value { font-size: 1.375rem; }
+    
     .pay-head .pay-actions { display: flex; flex-wrap: wrap; gap: var(--bn-space-2); margin-left: auto; }
     @media (max-width: 640px) { .pay-head .group-select { max-width: none; flex-basis: 100%; } .pay-head .pay-actions { margin-left: 0; width: 100%; } .pay-head .pay-actions .btn { flex: 1 1 auto; } }
 
@@ -412,7 +412,7 @@
       <!-- Accounting Summary -->
       <section class="content-section acct-summary" id="accountantSummary" style="display: none;">
         <div class="acct-summary-head">
-          <h2 class="content-section-title">Accounting Summary</h2>
+          <h2 class="content-section-title">Accounting summary</h2>
           <select class="form-select" id="acctPeriodFilter" aria-label="Summary period" style="width: auto; min-width: 170px;">
             <option value="all">All time</option>
             <option value="month" selected>This month</option>
@@ -451,7 +451,7 @@
             <line x1="12" y1="5" x2="12" y2="19"/>
             <line x1="5" y1="12" x2="19" y2="12"/>
           </svg>
-          Record Payment
+          Record payment
         </button>
       </div>
       
@@ -459,23 +459,23 @@
       <div id="paymentFiltersContainer" style="display: none; padding: var(--bn-space-4) var(--bn-space-6); background: var(--bn-gray-50); border-radius: var(--bn-radius-lg); margin-bottom: var(--bn-space-4); border: 1px solid var(--bn-gray-lighter);">
         <div style="display: flex; align-items: center; gap: var(--bn-space-4); flex-wrap: wrap;">
           <div style="flex: 1; min-width: 200px;">
-            <label class="form-label">Filter by Member</label>
+            <label class="form-label">Filter by member</label>
             <select class="form-select" id="filterByMember" style="width: 100%;">
-              <option value="">All Members</option>
+              <option value="">All members</option>
             </select>
           </div>
           <div style="flex: 1; min-width: 200px;">
-            <label class="form-label">Filter by Payment Type</label>
+            <label class="form-label">Filter by payment type</label>
             <select class="form-select" id="filterByPaymentType" style="width: 100%;">
-              <option value="">All Types</option>
-              <option value="Seed Money">Seed Money</option>
-              <option value="Monthly Contribution">Monthly Contribution</option>
+              <option value="">All types</option>
+              <option value="Seed Money">Seed money</option>
+              <option value="Monthly Contribution">Monthly contribution</option>
             </select>
           </div>
           <div id="monthFilterContainer" style="flex: 1; min-width: 200px; display: none;">
-            <label class="form-label">Filter by Month (Current Cycle)</label>
+            <label class="form-label">Filter by month (current cycle)</label>
             <select class="form-select" id="filterByMonth" style="width: 100%;">
-              <option value="">All Months</option>
+              <option value="">All months</option>
             </select>
           </div>
           <div style="display: flex; align-items: flex-end; gap: var(--bn-space-2);">
@@ -484,7 +484,7 @@
                 <line x1="18" y1="6" x2="6" y2="18"/>
                 <line x1="6" y1="6" x2="18" y2="18"/>
               </svg>
-              Clear Filters
+              Clear filters
             </button>
           </div>
         </div>
@@ -518,22 +518,22 @@
   <div class="modal-overlay hidden" id="recordPaymentModal" style="display: none;">
     <div class="modal-content" style="max-width: 720px;">
       <div class="modal-header">
-        <h2 class="modal-title">Record Manual Payment</h2>
+        <h2 class="modal-title">Record manual payment</h2>
         <button class="modal-close" id="closeRecordPaymentModal" aria-label="Close">&times;</button>
       </div>
       <div class="modal-body">
         <form id="recordPaymentForm">
           <div class="form-group">
-            <label class="form-label">Select Member *</label>
+            <label class="form-label">Select member *</label>
             <select class="form-select" id="memberSelect" required>
               <option value="">Choose a member...</option>
             </select>
           </div>
           <div class="form-group">
-            <label class="form-label">Payment Type *</label>
+            <label class="form-label">Payment type *</label>
             <select class="form-select" id="paymentType" required>
-              <option value="seed_money">Seed Money</option>
-              <option value="monthly_contribution">Monthly Contribution</option>
+              <option value="seed_money">Seed money</option>
+              <option value="monthly_contribution">Monthly contribution</option>
             </select>
           </div>
           <div class="form-group" id="monthSelectGroup" style="display: none;">
@@ -553,7 +553,7 @@
           <div class="form-group" id="advancedPaymentGroup" style="display: none;">
             <label class="form-label">
               <input type="checkbox" id="isAdvancedPayment" style="margin-right: var(--bn-space-2);">
-              This is an Advanced Payment
+              This is an advanced payment
             </label>
             <small style="color: var(--bn-gray); font-size: var(--bn-text-xs); display: block; margin-top: 4px;">
               Advanced payments allow paying for future months/cycles. Admin payments are auto-approved.
@@ -561,15 +561,15 @@
           </div>
           <div class="form-row">
             <div class="form-group">
-              <label class="form-label">Payment Date *</label>
+              <label class="form-label">Payment date *</label>
               <input type="date" class="form-input" id="paymentDate" required>
             </div>
             <div class="form-group">
-              <label class="form-label">Payment Method</label>
+              <label class="form-label">Payment method</label>
               <select class="form-select" id="paymentMethod">
                 <option value="cash">Cash</option>
-                <option value="bank_transfer">Bank Transfer</option>
-                <option value="mobile_money">Mobile Money</option>
+                <option value="bank_transfer">Bank transfer</option>
+                <option value="mobile_money">Mobile money</option>
               </select>
             </div>
           </div>
@@ -584,7 +584,7 @@
               </div>
               <div style="font-size: var(--bn-text-sm);">
                 <div style="display: flex; justify-content: space-between; margin-bottom: 4px;">
-                  <span>Base Amount:</span>
+                  <span>Base amount:</span>
                   <span id="interestBaseAmount" style="font-weight: 600;">MWK 0</span>
                 </div>
                 <div style="display: flex; justify-content: space-between; margin-bottom: 4px;">
@@ -599,7 +599,7 @@
             </div>
           </div>
           <div class="form-group">
-            <label class="form-label">Proof of Payment (POP) <span style="color: var(--bn-gray); font-weight: 400;">(Optional)</span></label>
+            <label class="form-label">Proof of payment (POP) <span style="color: var(--bn-gray); font-weight: 400;">(Optional)</span></label>
             <input type="file" class="form-input" id="recordPaymentPOP" accept="image/*,.pdf" />
             <small style="color: var(--bn-gray); font-size: var(--bn-text-xs); margin-top: 4px; display: block;">
               Upload proof of payment document (image or PDF). This will be linked to the payment record.
@@ -620,7 +620,7 @@
       </div>
       <div class="modal-footer">
         <button type="button" class="btn btn-ghost" id="cancelRecordPayment">Cancel</button>
-        <button type="submit" form="recordPaymentForm" class="btn btn-accent">Record Payment</button>
+        <button type="submit" form="recordPaymentForm" class="btn btn-accent">Record payment</button>
       </div>
     </div>
   </div>
@@ -629,12 +629,12 @@
   <div class="modal-overlay hidden" id="paymentSettingsModal" style="display: none;">
     <div class="modal-content" style="max-width: 520px;">
       <div class="modal-header">
-        <h2 class="modal-title">Payment Settings</h2>
+        <h2 class="modal-title">Payment settings</h2>
         <button class="modal-close" id="closePaymentSettingsModal" aria-label="Close">&times;</button>
       </div>
       <div class="modal-body">
         <div style="padding: var(--bn-space-3); background: var(--bn-warning-light); border-radius: var(--bn-radius-md); margin-bottom: var(--bn-space-4); border-left: 4px solid var(--bn-warning);">
-          <div style="font-size: var(--bn-text-sm); font-weight: 700; color: var(--bn-warning); margin-bottom: var(--bn-space-1);">Crucial Settings</div>
+          <div style="font-size: var(--bn-text-sm); font-weight: 700; color: var(--bn-warning); margin-bottom: var(--bn-space-1);">Crucial settings</div>
           <div style="font-size: var(--bn-text-xs); color: var(--bn-gray); line-height: 1.5;">
             Changes to these settings will affect all members and payment calculations. You will be warned before saving.
           </div>
@@ -644,49 +644,49 @@
         
         <form id="paymentSettingsForm">
           <div class="form-section" style="margin-bottom: var(--bn-space-6);">
-            <h4 class="modal-subhead">Contribution Amounts</h4>
+            <h4 class="modal-subhead">Contribution amounts</h4>
             <div class="form-row">
               <div class="form-group">
-                <label class="form-label">Seed Money (MWK) <span style="color: var(--bn-danger);">*</span></label>
+                <label class="form-label">Seed money (MWK) <span style="color: var(--bn-danger);">*</span></label>
                 <input type="number" class="form-input" id="settingsSeedMoney" min="0" step="1000" required>
                 <small style="color: var(--bn-gray); font-size: var(--bn-text-xs);">Amount each member must pay as seed money</small>
               </div>
               <div class="form-group">
-                <label class="form-label">Monthly Contribution (MWK) <span style="color: var(--bn-danger);">*</span></label>
+                <label class="form-label">Monthly contribution (MWK) <span style="color: var(--bn-danger);">*</span></label>
                 <input type="number" class="form-input" id="settingsMonthlyContribution" min="0" step="1000" required>
                 <small style="color: var(--bn-gray); font-size: var(--bn-text-xs);">Amount due each month during the cycle</small>
               </div>
             </div>
             <div class="form-group">
-              <label class="form-label">Seed Money Due Date <span style="color: var(--bn-danger);">*</span></label>
+              <label class="form-label">Seed money due date <span style="color: var(--bn-danger);">*</span></label>
               <input type="date" class="form-input" id="settingsSeedMoneyDueDate" required>
               <small style="color: var(--bn-gray); font-size: var(--bn-text-xs);">Date by which seed money must be paid</small>
             </div>
           </div>
           <div class="form-section" style="margin-bottom: var(--bn-space-6);">
-            <h4 class="modal-subhead">Penalty Settings</h4>
+            <h4 class="modal-subhead">Penalty settings</h4>
             <div class="form-row">
               <div class="form-group">
-                <label class="form-label">Monthly Penalty Rate (%)</label>
+                <label class="form-label">Monthly penalty rate (%)</label>
                 <input type="number" class="form-input" id="settingsMonthlyPenalty" min="0" max="100" step="0.5">
                 <small style="color: var(--bn-gray); font-size: var(--bn-text-xs);">Percentage penalty for late payments</small>
               </div>
               <div class="form-group">
-                <label class="form-label">Grace Period (days)</label>
+                <label class="form-label">Grace period (days)</label>
                 <input type="number" class="form-input" id="settingsMonthlyGracePeriod" min="0" max="30">
                 <small style="color: var(--bn-gray); font-size: var(--bn-text-xs);">Days after due date before penalty applies</small>
               </div>
             </div>
           </div>
           <div class="form-section" style="margin-bottom: var(--bn-space-6);">
-            <h4 class="modal-subhead">Cycle & Due Dates</h4>
+            <h4 class="modal-subhead">Cycle & due dates</h4>
             <div class="form-group">
-              <label class="form-label">Day of Month for Contributions <span style="color: var(--bn-danger);">*</span></label>
+              <label class="form-label">Day of month for contributions <span style="color: var(--bn-danger);">*</span></label>
               <input type="number" class="form-input" id="settingsMonthlyDueDay" min="1" max="28" required>
               <small style="color: var(--bn-gray); font-size: var(--bn-text-xs);">Day of each month when monthly contributions are due (1-28)</small>
             </div>
             <div class="form-group">
-              <label class="form-label">Cycle Length (months)</label>
+              <label class="form-label">Cycle length (months)</label>
               <input type="number" class="form-input" id="settingsCycleLength" min="1" max="36" value="12">
               <small style="color: var(--bn-gray); font-size: var(--bn-text-xs);">How long the payment cycle lasts in months</small>
             </div>
@@ -695,7 +695,7 @@
       </div>
       <div class="modal-footer">
         <button type="button" class="btn btn-ghost" id="cancelPaymentSettings">Cancel</button>
-        <button type="submit" form="paymentSettingsForm" class="btn btn-accent">Save Settings</button>
+        <button type="submit" form="paymentSettingsForm" class="btn btn-accent">Save settings</button>
       </div>
     </div>
   </div>
@@ -705,7 +705,7 @@
   <div class="modal-overlay hidden" id="approvePaymentModal" style="display: none;">
     <div class="modal-content" style="max-width: 600px;">
       <div class="modal-header">
-        <h2 class="modal-title">Approve Payment & Upload POP</h2>
+        <h2 class="modal-title">Approve payment & upload POP</h2>
         <button class="modal-close" id="closeApprovePaymentModal" aria-label="Close">&times;</button>
       </div>
       <div class="modal-body">
@@ -718,34 +718,34 @@
           </div>
           
           <div class="form-group">
-            <label class="form-label">Payment Type</label>
+            <label class="form-label">Payment type</label>
             <input type="text" class="form-input" id="approvePaymentType" readonly style="background: var(--bn-gray-100);">
           </div>
           
           <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--bn-space-4); margin-bottom: var(--bn-space-4);">
             <div class="form-group">
-              <label class="form-label">Total Amount Due</label>
+              <label class="form-label">Total amount due</label>
               <div style="padding: var(--bn-space-3); background: var(--bn-gray-100); border-radius: var(--bn-radius-md); font-size: var(--bn-text-lg); font-weight: 700; color: var(--bn-dark);" id="approvePaymentTotalAmount">MWK 0</div>
             </div>
             <div class="form-group">
-              <label class="form-label">Amount Paid</label>
+              <label class="form-label">Amount paid</label>
               <div style="padding: var(--bn-space-3); background: var(--bn-success-light); border-radius: var(--bn-radius-md); font-size: var(--bn-text-lg); font-weight: 700; color: var(--bn-success);" id="approvePaymentAmount">MWK 0</div>
             </div>
           </div>
           
           <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: var(--bn-space-4); margin-bottom: var(--bn-space-4);">
             <div class="form-group">
-              <label class="form-label">Remaining Arrears</label>
+              <label class="form-label">Remaining arrears</label>
               <div style="padding: var(--bn-space-3); background: var(--bn-danger-light); border-radius: var(--bn-radius-md); font-size: var(--bn-text-lg); font-weight: 700; color: var(--bn-danger);" id="approvePaymentArrears">MWK 0</div>
             </div>
           <div class="form-group">
-              <label class="form-label">Payment Status</label>
+              <label class="form-label">Payment status</label>
               <div style="padding: var(--bn-space-3); background: var(--bn-gray-100); border-radius: var(--bn-radius-md); font-size: var(--bn-text-sm); font-weight: 600; color: var(--bn-dark);" id="approvePaymentStatus">Pending</div>
             </div>
           </div>
           
           <div class="form-group">
-            <label class="form-label">Proof of Payment (Optional)</label>
+            <label class="form-label">Proof of payment (optional)</label>
             <input type="file" class="form-input" id="approvePaymentPOP" accept="image/*,.pdf" />
             <small style="color: var(--bn-gray); font-size: var(--bn-text-xs); margin-top: 4px; display: block;">
               Upload POP if you have it. This will be attached to the payment record.
@@ -753,14 +753,14 @@
           </div>
           
           <div class="form-group">
-            <label class="form-label">Notes (Optional)</label>
+            <label class="form-label">Notes (optional)</label>
             <textarea class="form-textarea" id="approvePaymentNotes" rows="2" placeholder="Add any notes about this approval..."></textarea>
           </div>
         </form>
       </div>
       <div class="modal-footer">
         <button type="button" class="btn btn-ghost" id="cancelApprovePayment">Cancel</button>
-        <button type="submit" form="approvePaymentForm" class="btn btn-accent">Approve Payment</button>
+        <button type="submit" form="approvePaymentForm" class="btn btn-accent">Approve payment</button>
       </div>
     </div>
   </div>
@@ -769,7 +769,7 @@
   <div class="modal-overlay hidden" id="paymentDetailsModal" style="display: none;">
     <div class="modal-content" style="max-width: 800px; max-height: 90vh;">
       <div class="modal-header">
-        <h2 class="modal-title" id="paymentDetailsModalTitle">Payment Details</h2>
+        <h2 class="modal-title" id="paymentDetailsModalTitle">Payment details</h2>
         <button class="modal-close" id="closePaymentDetailsModal" aria-label="Close">&times;</button>
       </div>
       <div class="modal-body" id="paymentDetailsContent" style="overflow-y: auto; max-height: calc(90vh - 150px);">
@@ -786,42 +786,42 @@
   <div class="modal-overlay hidden" id="sendRemindersModal" style="display: none;">
     <div class="modal-content" style="max-width: 620px;">
       <div class="modal-header">
-        <h2 class="modal-title">Send Payment Reminders</h2>
+        <h2 class="modal-title">Send payment reminders</h2>
         <button class="modal-close" id="closeSendRemindersModal" aria-label="Close">&times;</button>
       </div>
       <div class="modal-body">
         <form id="sendRemindersForm">
           <div class="form-group">
-            <label class="form-label">Send To</label>
+            <label class="form-label">Send to</label>
             <select class="form-select" id="reminderRecipient" required>
-              <option value="all">All Members with Arrears</option>
-              <option value="specific">Specific Member</option>
+              <option value="all">All members with arrears</option>
+              <option value="specific">Specific member</option>
             </select>
           </div>
 
           <div class="form-group" id="specificMemberGroup" style="display: none;">
-            <label class="form-label">Select Member</label>
+            <label class="form-label">Select member</label>
             <select class="form-select" id="specificMemberSelect">
               <option value="">Choose a member...</option>
             </select>
           </div>
 
           <div class="form-group">
-            <label class="form-label">Payment Type</label>
+            <label class="form-label">Payment type</label>
             <select class="form-select" id="reminderPaymentType" required>
-              <option value="all">All Payment Types</option>
-              <option value="seed_money">Seed Money Only</option>
-              <option value="monthly_contribution">Monthly Contributions Only</option>
-              <option value="service_fee">Service Fee Only</option>
+              <option value="all">All payment types</option>
+              <option value="seed_money">Seed money only</option>
+              <option value="monthly_contribution">Monthly contributions only</option>
+              <option value="service_fee">Service fee only</option>
             </select>
           </div>
 
           <div class="form-group">
-            <label class="form-label">Message Template</label>
+            <label class="form-label">Message template</label>
             <select class="form-select" id="reminderMessageTemplate">
-              <option value="gentle">Gentle Reminder</option>
-              <option value="urgent">Urgent Reminder</option>
-              <option value="custom">Custom Message</option>
+              <option value="gentle">Gentle reminder</option>
+              <option value="urgent">Urgent reminder</option>
+              <option value="custom">Custom message</option>
             </select>
           </div>
 
@@ -851,7 +851,7 @@ Thank you for your cooperation.</textarea>
       </div>
       <div class="modal-footer">
         <button type="button" class="btn btn-ghost" id="cancelSendReminders">Cancel</button>
-        <button type="submit" form="sendRemindersForm" class="btn btn-accent">Send Reminders</button>
+        <button type="submit" form="sendRemindersForm" class="btn btn-accent">Send reminders</button>
       </div>
     </div>
   </div>
@@ -860,20 +860,20 @@ Thank you for your cooperation.</textarea>
   <div class="modal-overlay hidden" id="allPaymentDetailsModal" style="display: none;">
     <div class="modal-content" style="max-width: 1400px; max-height: 90vh;">
       <div class="modal-header">
-        <h2 class="modal-title">All Payment Details</h2>
+        <h2 class="modal-title">All payment details</h2>
         <button class="modal-close" id="closeAllPaymentDetailsModal" aria-label="Close">&times;</button>
       </div>
       <div class="modal-body" style="padding: 0;">
         <div style="padding: var(--bn-space-4); border-bottom: 1px solid var(--bn-gray-lighter);">
           <div style="display: flex; gap: var(--bn-space-3); align-items: center; flex-wrap: wrap;">
             <div style="flex: 1; min-width: 200px;">
-              <label class="form-label">Filter by Member</label>
+              <label class="form-label">Filter by member</label>
               <select class="form-select" id="paymentDetailsMemberFilter" style="width: 100%;">
-                <option value="">All Members</option>
+                <option value="">All members</option>
               </select>
             </div>
             <button class="btn btn-ghost btn-sm" id="paymentDetailsClearFilterBtn" style="white-space: nowrap; margin-top: 24px;">
-              Clear Filter
+              Clear filter
             </button>
           </div>
         </div>
