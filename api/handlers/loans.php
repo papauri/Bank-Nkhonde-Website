@@ -1955,6 +1955,11 @@ if (!function_exists('approve_loan')) {
                 json_error('Only a pending loan can be approved.', 409);
             }
 
+            // C13: who approved what, in the same transaction as the approval.
+            payment_write_audit($pdo, $caller, (string) $loan['groupId'], 'loan-approve:' . bin2hex(random_bytes(16)),
+                'loans.approve', 'loan', $loanId, ['status' => 'pending'],
+                ['status' => 'approved', 'approvedAmount' => money_from_minor($approvedMinor)]);
+
             $scheduleStmt = $pdo->prepare(
                 'INSERT INTO loan_repayment_schedule '
                 . '(loanId, month, dueDate, principalDue, interestDue, totalDue, '
@@ -2022,19 +2027,35 @@ if (!function_exists('reject_loan')) {
             json_error('Only a pending loan can be rejected.', 409);
         }
 
-        $stmt = $pdo->prepare(
-            "UPDATE loans SET status = 'rejected', rejectedBy = :rejectedBy, rejectedAt = NOW(), "
-            . 'rejectionReason = :rejectionReason, updatedAt = NOW() '
-            . "WHERE loanId = :loanId AND status = 'pending'"
-        );
-        $stmt->execute([
-            ':rejectedBy' => $caller['uid'],
-            ':rejectionReason' => $reason,
-            ':loanId' => $loanId,
-        ]);
+        // C13: the refusal and its audit row land together, or neither does.
+        $pdo->beginTransaction();
+        try {
+            $stmt = $pdo->prepare(
+                "UPDATE loans SET status = 'rejected', rejectedBy = :rejectedBy, rejectedAt = NOW(), "
+                . 'rejectionReason = :rejectionReason, updatedAt = NOW() '
+                . "WHERE loanId = :loanId AND status = 'pending'"
+            );
+            $stmt->execute([
+                ':rejectedBy' => $caller['uid'],
+                ':rejectionReason' => $reason,
+                ':loanId' => $loanId,
+            ]);
 
-        if ($stmt->rowCount() !== 1) {
-            json_error('Only a pending loan can be rejected.', 409);
+            if ($stmt->rowCount() !== 1) {
+                $pdo->rollBack();
+                json_error('Only a pending loan can be rejected.', 409);
+            }
+
+            payment_write_audit($pdo, $caller, (string) $loan['groupId'], 'loan-reject:' . bin2hex(random_bytes(16)),
+                'loans.reject', 'loan', $loanId, ['status' => 'pending'],
+                ['status' => 'rejected', 'rejectionReason' => $reason]);
+
+            $pdo->commit();
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
         }
 
         json_response(['loan' => loan_fetch_row($pdo, $loanId)]);

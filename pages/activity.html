@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Activity - Bank Nkhonde">
+  <meta name="theme-color" content="#0A1628">
+  <title>Activity - Bank Nkhonde</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../styles/design-system.css">
+  <link rel="stylesheet" href="../styles/pages.css">
+  <link rel="stylesheet" href="../styles/admin-layout.css">
+  <link rel="icon" type="image/png" href="../assets/favicon.png">
+  <style>
+    /* Activity (SIMPLIFY_PLAN C13): one compact table, the filters in one row. */
+    .activity-filters { display: flex; flex-wrap: wrap; gap: var(--bn-space-2); align-items: flex-end; }
+    .activity-filters .form-group { margin: 0; min-width: 130px; flex: 1 1 130px; max-width: 220px; }
+    .activity-filters .form-label { font-size: var(--bn-text-xs); margin-bottom: 2px; }
+    .activity-filters .form-select, .activity-filters .form-input { height: 36px; }
+    .activity-note { font-size: var(--bn-text-xs); color: var(--bn-gray-700); margin: 0 0 var(--bn-space-3); }
+    .activity-pager { display: flex; flex-wrap: wrap; gap: var(--bn-space-2); align-items: center; justify-content: space-between;
+      padding: var(--bn-space-3) 0 0; font-size: var(--bn-text-sm); color: var(--bn-gray-700); }
+    .activity-pager .pager-buttons { display: flex; gap: var(--bn-space-2); align-items: center; }
+    .activity-pager select { height: 32px; width: auto; }
+    #activityTable td.cell-when { white-space: nowrap; }
+    #activityTable td.cell-right, #activityTable th.cell-right { text-align: right; }
+    @media (max-width: 480px) {
+      .activity-filters .form-group { max-width: none; flex: 1 1 45%; }
+    }
+  </style>
+</head>
+<body data-nav-variant="auto" data-nav-active-page="activity" data-nav-page-title="Activity">
+  <!-- Sidebar, topbar, and mobile nav injected by nav_sql.js -->
+  <main class="main-content" id="mainContent">
+   <div class="dashboard-content">
+    <section class="content-section">
+      <div class="content-section-header">
+        <h2 class="content-section-title">Activity</h2>
+      </div>
+      <div class="content-section-body" style="padding: var(--bn-space-4);">
+        <p class="activity-note" id="activityScopeNote"></p>
+        <div class="activity-filters" role="group" aria-label="Filters">
+          <div class="form-group" id="activityGroupWrap">
+            <label class="form-label" for="groupSelector">Group</label>
+            <select id="groupSelector" class="form-select"></select>
+          </div>
+          <div class="form-group" id="activityMemberWrap" hidden>
+            <label class="form-label" for="activityMember">Member</label>
+            <select id="activityMember" class="form-select">
+              <option value="">Everyone</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="activityType">Type</label>
+            <select id="activityType" class="form-select">
+              <option value="">All types</option>
+              <option value="payment">Payments</option>
+              <option value="repayment">Loan repayments</option>
+              <option value="loan">Loans</option>
+              <option value="member">Members</option>
+              <option value="shareout">Share-out</option>
+              <option value="rules">Rules</option>
+              <option value="expense">Group expenses</option>
+              <option value="reversal">Reversals</option>
+            </select>
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="activityFrom">From</label>
+            <input type="date" id="activityFrom" class="form-input">
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="activityTo">To</label>
+            <input type="date" id="activityTo" class="form-input">
+          </div>
+          <button type="button" class="btn btn-ghost btn-sm" id="activityClear">Clear filters</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="content-section">
+      <div class="content-section-body" style="padding: var(--bn-space-4);">
+        <div class="table-container">
+          <table class="table table-responsive" id="activityTable">
+            <thead>
+              <tr>
+                <th>When</th>
+                <th>What</th>
+                <th>For</th>
+                <th>By</th>
+                <th class="cell-right">Amount</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody id="activityBody"></tbody>
+          </table>
+        </div>
+        <div id="activityEmpty" hidden></div>
+        <div class="activity-pager" id="activityPager">
+          <span id="activityCount" aria-live="polite"></span>
+          <div class="pager-buttons">
+            <select id="activityPerPage" class="form-select" aria-label="Lines per page">
+              <option value="10">10</option>
+              <option value="25">25</option>
+              <option value="50">50</option>
+              <option value="all">All</option>
+            </select>
+            <button type="button" class="btn btn-secondary btn-sm" id="activityPrev">Previous</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="activityNext">Next</button>
+          </div>
+        </div>
+      </div>
+    </section>
+   </div>
+  </main>
+
+  <script type="module" src="../scripts/page-bootstrap.js?v=20261219"></script>
+  <script type="module" src="../scripts/activity_sql.js?v=20261219"></script>
+</body>
+</html>

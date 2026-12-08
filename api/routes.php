@@ -41,6 +41,7 @@ require_once __DIR__ . '/handlers/dashboard.php';
 require_once __DIR__ . '/handlers/invitations.php';
 require_once __DIR__ . '/handlers/exports.php';
 require_once __DIR__ . '/handlers/statement.php';
+require_once __DIR__ . '/handlers/activity.php';
 require_once __DIR__ . '/lib/licence.php';
 require_once __DIR__ . '/handlers/platform.php';
 
@@ -117,6 +118,9 @@ const ROUTES = [
     'sheet.saveMembers' => ['POST', 'sheet_save_members'],
 
     'statement.get' => ['GET', 'get_statement'],
+
+    // SIMPLIFY_PLAN C13: the Activity feed (any member; members see own + group-wide rows only).
+    'activity.list' => ['GET', 'activity_list'],
 
     'rules.get'    => ['GET', 'get_rules'],
     'rules.update' => ['POST', 'update_rules'],

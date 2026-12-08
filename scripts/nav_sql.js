@@ -31,7 +31,7 @@ import {
   redirectToLogin,
 } from "./api.js";
 import {imageProblem, postImageForm, safeLocalPath} from "./image_upload.js?v=20261204";
-import {initSpaRouter} from "./spa-router.js?v=20261217";
+import {initSpaRouter} from "./spa-router.js?v=20261219";
 import {formatDate} from "./ui.js?v=20261217";
 import {initializeNotifications, cleanupNotifications} from "./notifications-handler_sql.js";
 
@@ -56,6 +56,7 @@ const ICONS = {
   analytics: `<line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/>`,
   switchUser: `<path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>`,
   messages: `<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>`,
+  activity: `<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>`,
   rules: `<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="16" y2="17"/><line x1="8" y1="9" x2="10" y2="9"/>`,
 };
 
@@ -85,6 +86,7 @@ const ADMIN_NAV_ITEMS = [
 
   {section: "Admin"},
   {nav: "members", label: "Members", href: "manage_members.html", icon: ICONS.members},
+  {nav: "activity", label: "Activity", href: "activity.html", icon: ICONS.activity},
   {nav: "approvals", label: "Invite members", href: "approve_registrations.html", icon: ICONS.members},
   {nav: "rules", label: "Rules", href: "manage_rules.html", icon: ICONS.rules},
   {nav: "broadcast", label: "Broadcast", href: "broadcast_notifications.html", icon: ICONS.messages},
@@ -116,6 +118,7 @@ const USER_SIDEBAR_NAV_ITEMS = [
   {nav: "user_analytics", label: "Analytics", href: "user_analytics.html", icon: ICONS.analytics},
   {nav: "loan_payments", label: "Loan payments", href: "loan_payments.html", icon: ICONS.payments},
   {nav: "contacts", label: "Contacts", href: "contacts.html", icon: ICONS.members},
+  {nav: "activity", label: "Activity", href: "activity.html", icon: ICONS.activity},
   {nav: "messages", label: "Messages", href: "messages.html", icon: ICONS.messages},
   {nav: "view_rules", label: "Rules", href: "view_rules.html", icon: ICONS.rules},
   {nav: "settings", label: "Settings", href: "settings.html", icon: ICONS.settings},

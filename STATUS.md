@@ -296,6 +296,17 @@ Plan detail and progress live in `.claude/LAUNCH_PLAN.md` (created by the planne
       the two C13 hunks in loans.php (they stay uncommitted for C13). LIVE DB needs `loans.targetMonth CHAR(7) NULL DEFAULT NULL`
       before this code is deployed. LATER: a form opened just before midnight on the last day of a month and sent after it gets
       a 422 (pick again).
+    - 2026-12-09: C13 ACTIVITY finished: ActivityTest expected counts were wrong (Bob has 2 payment rows: 18 not 17), code
+      unchanged; client built (NEW pages/activity.html + scripts/activity_sql.js, "Activity" in both sidebars: admin under
+      Admin, member after Contacts so the 4-link phone bars are unchanged; page-bootstrap/nav cache keys -> 20261219).
+      Proof: DB suite 226/0; unit+static 77/0; browser check member + admin 11/11 PASS (member never sees another
+      member's loan; filters; 375px). The page starts itself on DOMContentLoaded (the router sets window.__bnSpa).
+      REMAINING QUEUE (SIMPLIFY_PLAN, in order): C14 My statement (saved vs borrowed + "if the cycle ended today") ->
+      C12 money in the group for members -> C2b reverse entry API -> C3 expenses API -> C4 + C16 share-out expenses and
+      leftover service fees (spec-check first) -> S3 + C5 meeting sheet read -> C6 + C11 Take payment + mixed methods ->
+      C7 Give loan / expense modules -> C10 preview line -> U5 meeting sheet screen -> B1 fold Contributions/Seed ->
+      C9 Invite/Broadcast move -> U7 one Reports page -> B2 sidebar 10 -> U11 Rules compact redesign -> U13 follow-up
+      table. One task per session, /clear between.
     - C1a-c root causes found (SIMPLIFY_PLAN "C1 root causes"); fixes BUILT, reviewer-critical RUNNING (builder-critical; payments.php,
       loans.php, dashboard/analytics/payments/interest pages, ContributionsTest).
     - Table fix BUILT (uncommitted: styles/design-system.css "TABLE v3" block at the end, scripts/bn_table_grid.js):

@@ -393,7 +393,7 @@ if (!function_exists('update_rules')) {
             json_error('groupId is required.', 422);
         }
 
-        require_role($groupId, ['senior_admin']);
+        $caller = require_role($groupId, ['senior_admin']);
 
         $pdo = getDbConnection();
 
@@ -1098,6 +1098,7 @@ if (!function_exists('update_rules')) {
             );
             $lock->execute([':groupId' => $groupId]);
             $effective = $lock->fetch() ?: [];
+            $lockedRow = $effective;
             foreach (
                 [
                     'loanPenaltyEnabled', 'loanPenaltyType', 'loanPenaltyPeriod', 'loanPenaltyDailyAmount',
@@ -1122,6 +1123,18 @@ if (!function_exists('update_rules')) {
             $sql = 'UPDATE group_rules SET ' . implode(', ', $updates) . ' WHERE groupId = :groupId';
             $stmt = $pdo->prepare($sql);
             $stmt->execute($params);
+
+            // C13: "who changed what" for the Activity feed, in the same transaction as the change.
+            $auditBefore = [];
+            $auditAfter = [];
+            foreach ($updates as $fragment) {
+                $col = trim((string) strstr($fragment, '=', true));
+                $auditBefore[$col] = $lockedRow[$col] ?? null;
+                $auditAfter[$col] = array_key_exists(':' . $col, $params) ? $params[':' . $col] : null;
+            }
+            payment_write_audit($pdo, $caller, $groupId, 'rules-update:' . bin2hex(random_bytes(16)),
+                'rules.update', 'group', $groupId, $auditBefore, $auditAfter);
+
             $pdo->commit();
         } catch (Throwable $e) {
             if ($pdo->inTransaction()) {
