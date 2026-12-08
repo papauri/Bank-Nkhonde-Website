@@ -25,6 +25,7 @@ import {formatCurrency} from "./utils_financial.js";
 import {attachCardInfo, infoContent} from "./card_info.js";
 import {attachColumnHelp} from "./column_help.js";
 import {enhanceTable} from "./bn_table_grid.js?v=20261209";
+import {attachAmountInput, setAmountValue, plainAmountText} from "./amount_input.js?v=20261213";
 import {emptyState, sectionHead, formatDate, hideIfSingleGroup} from "./ui.js?v=20261209";
 
 const SHAREOUT_ADMIN_ROLES = ["admin", "senior_admin", "treasurer"];
@@ -108,7 +109,7 @@ function setupSections() {
     clear.type = "button";
     clear.id = "clearAdjBtn";
     clear.className = "so-linkbtn";
-    clear.textContent = "Clear adjustments";
+    clear.textContent = "Discard changes";
     clear.hidden = true;
     pay.insertBefore(sectionHead({title: "Payouts", actions: [clear]}), pay.firstChild);
   }
@@ -147,6 +148,7 @@ function setupEventListeners() {
   byId("adjCancel")?.addEventListener("click", closeAdjustPanel);
   byId("adjApply")?.addEventListener("click", applyAdjustment);
   byId("clearAdjBtn")?.addEventListener("click", clearAdjustments);
+  attachAmountInput(byId("adjAmount"));   // thousands commas as you type
 }
 
 async function loadAdminGroups() {
@@ -520,7 +522,7 @@ function openAdjustPanel(uid) {
   if (title) title.textContent = `Set payout for ${m.fullName || "this member"}`;
   const existing = adjustments.find((a) => a.uid === uid);
   const amount = byId("adjAmount");
-  if (amount) amount.value = existing ? existing.amount : String(m.payoutAmount ?? "");
+  if (amount) setAmountValue(amount, existing ? existing.amount : String(m.payoutAmount ?? ""));
   const reason = byId("adjReason");
   if (reason) reason.value = existing ? existing.reason : "";
   setAdjError("");
@@ -540,7 +542,7 @@ function closeAdjustPanel() {
 
 async function applyAdjustment() {
   if (!editingUid || adjustInFlight) return;
-  const amount = (byId("adjAmount")?.value || "").trim().replace(/,/g, "");
+  const amount = plainAmountText(byId("adjAmount")?.value || "");   // commas are display only
   const reason = (byId("adjReason")?.value || "").trim();
   // UX checks only; the server applies the same rules (and more) and answers 422.
   if (!AMOUNT_RE.test(amount)) {
@@ -556,8 +558,11 @@ async function applyAdjustment() {
   if (ok) closeAdjustPanel();
 }
 
+/** "Discard changes": drops every payout you set (they are only a preview until you settle) and shows the plain figures again. */
 async function clearAdjustments() {
   if (adjustInFlight) return;
+  const n = adjustments.length;
+  if (n > 0 && !window.confirm(`Discard ${n} unsaved ${n === 1 ? "change" : "changes"}?`)) return;
   closeAdjustPanel();
   await sendAdjustments([]);
 }

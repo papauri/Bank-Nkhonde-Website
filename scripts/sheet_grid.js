@@ -38,6 +38,11 @@
  *   grid.setTotals(totals) replace the footer row
  *   grid.setViewOnly(bool) / grid.isViewOnly()
  *   grid.undo()            undo the last edit or paste (also Ctrl+Z)
+ *   grid.discard()         drop ALL unsaved edits after a confirm ("Discard N unsaved changes?"), restore the
+ *                          loaded values, clear undo; sends nothing. The toolbar's "Discard changes" button
+ *                          (disabled with no changes) calls it. Returns true when it discarded.
+ *   Amount cells show plain amounts with thousands commas ("5000.00" -> "5,000.00") and the editor adds commas
+ *   as you type (scripts/amount_input.js); getChanges() still returns plain "5000.00" strings.
  *   grid.paste(text)       -> {applied, unchanged, outside, skipped:[{rowId,colKey,reason:'locked'|'invalid'|'rejected',message}]}
  *                            (plus viewOnly:true and nothing applied when View only is on)
  *   grid.destroy()
@@ -47,6 +52,8 @@
  * Esc cancels; Ctrl+Z undoes; Ctrl+V pastes a block starting at the selected cell.
  * DOM is built with createElement/textContent only. CSS is injected once, every class starts "bnsg-".
  */
+
+import { attachAmountInput, formatAmountText } from './amount_input.js?v=20261213';
 
 // ---------------------------------------------------------------------------------------------
 // Pure helpers (no DOM)
@@ -212,8 +219,11 @@ export function createSheetGrid(container, options = {}) {
   }
   const undoBtn = doc.createElement('button'); undoBtn.type = 'button'; undoBtn.className = 'bnsg-btn';
   undoBtn.textContent = 'Undo'; undoBtn.disabled = true;
+  const discardBtn = doc.createElement('button'); discardBtn.type = 'button'; discardBtn.className = 'bnsg-btn';
+  discardBtn.textContent = 'Discard changes'; discardBtn.disabled = true;
+  discardBtn.title = 'Drop every unsaved change and go back to the loaded values. Nothing is sent.';
   const countEl = doc.createElement('span'); countEl.className = 'bnsg-count';
-  if (!forcedReadOnly) bar.append(undoBtn, countEl);
+  if (!forcedReadOnly) bar.append(undoBtn, discardBtn, countEl);
   const note = doc.createElement('div'); note.className = 'bnsg-note'; note.setAttribute('role', 'status'); note.setAttribute('aria-live', 'polite');
   const scroll = doc.createElement('div'); scroll.className = 'bnsg-scroll';
   const table = doc.createElement('table'); table.className = 'bnsg-table'; table.setAttribute('role', 'grid');
@@ -259,6 +269,7 @@ export function createSheetGrid(container, options = {}) {
     const n = pending.size;
     countEl.textContent = n === 0 ? 'No unsaved changes' : (n === 1 ? '1 unsaved change' : n + ' unsaved changes');
     undoBtn.disabled = undoStack.length === 0;
+    discardBtn.disabled = n === 0;
     if (n !== lastCount) { lastCount = n; if (typeof options.onChange === 'function') options.onChange(n); }
   }
 
@@ -274,6 +285,7 @@ export function createSheetGrid(container, options = {}) {
   function check(entry, col, raw, source) {
     let v = String(raw == null ? '' : raw);
     if (col.type === 'amount') {
+      if (v.charAt(v.length - 1) === '.') v = v.slice(0, -1);   // "50." typed or pasted: the point is dropped, not an error
       const p = parseAmountText(v);
       if (!p.ok) return { ok: false, reason: 'invalid', message: p.error };
       v = p.value;
@@ -430,7 +442,8 @@ export function createSheetGrid(container, options = {}) {
     if (v.className) cls.push(String(v.className));
     td.className = cls.join(' ');
     td.tabIndex = -1;
-    td.textContent = v.text;
+    // A plain committed amount ("50000.00") is shown with commas; status words from cellView are left as they are.
+    td.textContent = col.type === 'amount' && /^\d+(\.\d+)?$/.test(v.text) ? formatAmountText(v.text) : v.text;
     if (v.title) td.title = v.title; else td.removeAttribute('title');
   }
 
@@ -489,9 +502,9 @@ export function createSheetGrid(container, options = {}) {
     }
     const td = tdGrid[p.r][p.c];
     const input = doc.createElement('input'); input.type = 'text'; input.className = 'bnsg-editor';
-    if (col.type === 'amount') input.inputMode = 'decimal';
     input.setAttribute('aria-label', 'Edit ' + (col.label == null ? col.key : col.label));
     input.value = initial != null ? initial : (entry.values[col.key] == null ? '' : String(entry.values[col.key]));
+    if (col.type === 'amount') attachAmountInput(input);   // commas as you type; added before the grid's own blur handler
     td.replaceChildren(input);
     editing = { entry, c: p.c, td, input };
     input.addEventListener('keydown', (e) => {
@@ -549,6 +562,20 @@ export function createSheetGrid(container, options = {}) {
     sel = { entry: last.entry, c: columns.indexOf(last.col) };
     renderBody(true);
     say(batch.length === 1 ? 'Undid 1 change.' : 'Undid ' + batch.length + ' changes.', false);
+    return true;
+  }
+
+  // ---- discard (U9): drop every unsaved edit, back to the loaded values; nothing is sent ----
+  function discard() {
+    const n = pending.size;
+    if (n === 0 || forcedReadOnly) return false;
+    const ask = doc.defaultView && typeof doc.defaultView.confirm === 'function' ? doc.defaultView.confirm : null;
+    const question = 'Discard ' + n + ' unsaved ' + (n === 1 ? 'change' : 'changes') + '?';
+    if (ask && !ask.call(doc.defaultView, question)) return false;
+    entries.forEach((e) => { Object.keys(e.values).forEach((key) => { delete e.values[key]; }); Object.assign(e.values, e.orig); });
+    pending.clear(); undoStack = []; editing = null;
+    renderBody(false);
+    say('Discarded ' + n + (n === 1 ? ' change' : ' changes') + '. The loaded values are back.', false);
     return true;
   }
 
@@ -664,6 +691,7 @@ export function createSheetGrid(container, options = {}) {
   root.addEventListener('keydown', onKey);
   root.addEventListener('paste', onPaste);
   undoBtn.addEventListener('click', () => { undo(); const p = selPos(); if (p && tdGrid[p.r]) tdGrid[p.r][p.c].focus(); });
+  discardBtn.addEventListener('click', discard);
   if (toggleBox) toggleBox.addEventListener('change', () => api.setViewOnly(toggleBox.checked));
 
   // ---- public API ----
@@ -684,6 +712,7 @@ export function createSheetGrid(container, options = {}) {
     },
     isViewOnly() { return viewOnly; },
     undo,
+    discard,
     paste,
     destroy() {
       root.removeEventListener('click', onClick);

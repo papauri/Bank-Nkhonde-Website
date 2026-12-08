@@ -42,6 +42,7 @@ import { requireSession, apiGet, apiPost, logout, ApiError, redirectToLogin } fr
 import { formatCurrency } from "./utils_financial.js";
 import { cycleMonths } from "./obligation_months.js";
 import { emptyState } from "./ui.js?v=20261210";
+import { attachAmountInput, setAmountValue, plainAmountText } from "./amount_input.js?v=20261213";
 import { attachCardInfo, infoContent, closeInfoPanel } from "./card_info.js";
 
 // Admin-equivalent roles: who may see the admin dashboard for a group.
@@ -1595,10 +1596,10 @@ function renderRecordPaymentForm(body, data, prefill) {
   // How much? Pre-filled from the server's outstanding figure for that row.
   const amount = document.createElement("input");
   amount.id = "recordPaymentAmount";
-  amount.type = "number";
-  amount.min = "0";
-  amount.step = "0.01";
+  amount.type = "text";
+  amount.inputMode = "decimal";
   amount.style.cssText = inputCss;
+  attachAmountInput(amount);
   body.appendChild(field("Amount received", amount));
 
   // Context line: due date + any live penalty on the selected obligation.
@@ -1610,7 +1611,7 @@ function renderRecordPaymentForm(body, data, prefill) {
   const syncToSelection = () => {
     const o = options[Number(select.value) || 0];
     if (!o) return;
-    amount.value = o.owedStr;
+    setAmountValue(amount, o.owedStr);
     const bits = [];
     if (o.dueDate) bits.push(`Due ${o.dueDate}`);
     if (toMinor(o.penaltyStr) > 0) {
@@ -1680,7 +1681,7 @@ async function submitRecordPayment(options, select, amount, method, notes, submi
   const chosen = options[Number(select.value) || 0];
   if (!chosen || !recordPaymentTarget) return;
 
-  const raw = String(amount.value || "").trim();
+  const raw = plainAmountText(amount.value);   // commas are display only: the server gets the plain text
   if (!raw || !(Number(raw) > 0)) {
     showToast("Enter the amount that was received", "warning");
     amount.focus();

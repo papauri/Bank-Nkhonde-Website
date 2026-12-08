@@ -294,7 +294,7 @@ async function sheetFlow(ctx) {
     const ed2 = await typeCell(ctx, main, '5000');
     await press(ctx, main, 'Enter');
     const a = await cellText(main, CP, chairR, jan), b = await cellText(main, CP, memberR, jan), n = await unsavedText(main, CP);
-    return { ok: t === 'ok' && ed1 === '5000' && ed2 === '5000' && a === '+5,000.00 new' && b === '+5,000.00 new' && n === '2 unsaved changes',
+    return { ok: t === 'ok' && ed1 === '5,000' && ed2 === '5,000' && a === '+5,000.00 new' && b === '+5,000.00 new' && n === '2 unsaved changes',
       detail: `toggle=${t}; editors=${ed1},${ed2}; cells="${a}","${b}"; count="${n}"` };
   });
 
@@ -322,7 +322,7 @@ async function sheetFlow(ctx) {
     const afterEnter = await unsavedText(main, CP);
     await press(ctx, main, 'z', 2);                    // Ctrl+Z
     const afterUndo = { cell: await cellText(main, CP, chairR, apr), n: await unsavedText(main, CP) };
-    return { ok: ed === '1000' && !afterEsc.editor && afterEsc.cell === 'Due 5,000.00' && afterEsc.n === '6 unsaved changes' && afterEnter === '7 unsaved changes' && afterUndo.cell === 'Due 5,000.00' && afterUndo.n === '6 unsaved changes',
+    return { ok: ed === '1,000' && !afterEsc.editor && afterEsc.cell === 'Due 5,000.00' && afterEsc.n === '6 unsaved changes' && afterEnter === '7 unsaved changes' && afterUndo.cell === 'Due 5,000.00' && afterUndo.n === '6 unsaved changes',
       detail: `afterEsc=${JSON.stringify(afterEsc)}; afterEnter="${afterEnter}"; afterUndo=${JSON.stringify(afterUndo)}` };
   });
 
@@ -383,6 +383,85 @@ async function sheetFlow(ctx) {
     const after = await pendingMonthly(main, ctx.gid, [uids.chair, uids.member]);
     const counted = await countedMonthly(main, ctx.gid, [uids.chair, uids.member]);
     return { ok: r === 'MISSING' && after === before && counted - countedBefore === 6, detail: `confirm=${r}; pending ${before}->${after}; counted ${countedBefore}->${counted}` };
+  });
+
+  // ---- U8 (amount typing) + U9 (discard): nothing here is saved through the sheet ----
+  const apr = jan + 3;
+  let reviewBodies = [];
+  await step('sheet', 'U8: typing 50000 in an amount cell shows 50,000 and the cell "+50,000.00 new"; Review sends "50000.00" (server refuses: over the 5,000 due)', async () => {
+    await openSheet(main, CYCLE_YEAR);
+    const t = await editingOn(main, CP);
+    await main.click(`${CP} td.bnsg-cell[data-r="${chairR}"][data-c="${apr}"]`);
+    const ed = await typeCell(ctx, main, '50000');
+    await press(ctx, main, 'Enter');
+    const cell = await cellText(main, CP, chairR, apr);
+    await main.js(`(()=>{window.__bodies=[];const f=window.fetch;window.fetch=function(u,o){try{if(o&&o.body)window.__bodies.push({u:String(u),b:String(o.body)})}catch(e){}return f.apply(this,arguments)};return true})()`);
+    await main.setVal('gsMethod', 'cash');
+    await main.click('#gsReviewBtn');
+    await main.waitFor(`document.querySelectorAll('#gsReview .gs-review-list li').length===1`, 20000, 'review row');
+    reviewBodies = await main.js(`window.__bodies.filter(x=>/sheet\\.saveContributions/.test(x.u)).map(x=>x.b)`);
+    const sent = reviewBodies.length ? JSON.parse(reviewBodies[0]) : null;
+    const row = await main.text('#gsReview .gs-review-list li');
+    await main.click('#gsReview .gs-review-close');
+    return { ok: t === 'ok' && ed === '50,000' && cell === '+50,000.00 new' && !!sent && sent.mode === 'validate' && sent.changes.length === 1 && sent.changes[0].amount === '50000.00' && /Refused/.test(row),
+      detail: `editor="${ed}"; cell="${cell}"; sent=${sent ? sent.mode + ' ' + sent.changes[0].amount : 'none'}; review row="${row.slice(0, 120)}"` };
+  });
+
+  await step('sheet', 'U9: Discard changes with 2 edits -> confirm "Discard 2 unsaved changes?" -> loaded values back, no save call; cancelling the confirm keeps them', async () => {
+    await main.click(`${CP} td.bnsg-cell[data-r="${memberR}"][data-c="${apr}"]`);
+    await typeCell(ctx, main, '1000');
+    await press(ctx, main, 'Enter');
+    const before2 = await unsavedText(main, CP);
+    const btn = () => main.js(`(()=>{const b=[...document.querySelectorAll('${CP} .bnsg-btn')].find(x=>x.textContent==='Discard changes');return b?{disabled:b.disabled}:null})()`);
+    const b1 = await btn();
+    await main.js(`window.__asked=[];window.confirm=(m)=>{window.__asked.push(m);return false};true`);
+    const calls0 = await saveCalls(main, 'sheet\\.saveContributions');
+    await main.js(`[...document.querySelectorAll('${CP} .bnsg-btn')].find(x=>x.textContent==='Discard changes').click();true`);
+    const keptCount = await unsavedText(main, CP);
+    await main.js(`window.confirm=(m)=>{window.__asked.push(m);return true};true`);
+    await main.js(`[...document.querySelectorAll('${CP} .bnsg-btn')].find(x=>x.textContent==='Discard changes').click();true`);
+    await ctx.sleep(300);
+    const asked = await main.js(`window.__asked`);
+    const a = await cellText(main, CP, chairR, apr), m = await cellText(main, CP, memberR, apr), n = await unsavedText(main, CP);
+    const b2 = await btn();
+    const undoOff = await main.js(`[...document.querySelectorAll('${CP} .bnsg-btn')].find(x=>x.textContent==='Undo').disabled`);
+    const reviewOff = await main.js(`document.getElementById('gsReviewBtn').disabled`);
+    const calls1 = await saveCalls(main, 'sheet\\.saveContributions');
+    await main.shot('10_sheet_discard');
+    return { ok: before2 === '2 unsaved changes' && b1 && !b1.disabled && keptCount === '2 unsaved changes' && asked.length === 2 && asked.every(q => q === 'Discard 2 unsaved changes?')
+      && a === 'Due 5,000.00' && m === 'Due 5,000.00' && n === 'No unsaved changes' && b2 && b2.disabled && undoOff && reviewOff && calls1 === calls0,
+      detail: `before="${before2}"; asked=${JSON.stringify(asked)}; afterCancel="${keptCount}"; cells="${a}","${m}"; count="${n}"; discardDisabled=${b2 && b2.disabled}; undoOff=${undoOff}; saveCalls ${calls0}->${calls1}` };
+  });
+
+  await step('sheet', 'U8: Payments > Record payment: typing 50000 shows 50,000; the server records exactly 50000.00 more seed money for the person recorded for', async () => {
+    // The member already has a seed payment awaiting approval (fixture: the member's own upload, kept pending for the Sheet list and the share-out),
+    // and the server allows ONE waiting payment per obligation (409). So this records for the chair, whose seed is counted; as the group's only admin it counts at once.
+    const seedMinor = async () => {
+      const r = await main.js(`fetch('/api/index.php?action=payments.list&groupId='+encodeURIComponent(${JSON.stringify(ctx.gid)}),{credentials:'same-origin'}).then(r=>r.json())`);
+      const list = (r && r.data && r.data.payments) || [];
+      return list.filter(p => p.uid === uids.chair && p.paymentType === 'seed_money').reduce((t, p) => t + BigInt(String(p.amountPaid).replace('.', '')), 0n);
+    };
+    const before = await seedMinor();
+    await main.nav('/pages/manage_payments.html');
+    await main.waitFor(`!!document.querySelector('.bn-actionbar-right .btn-primary')`, 45000, 'payments bar');
+    await ctx.sleep(1500);
+    await main.click('.bn-actionbar-right .btn-primary');
+    await main.waitFor(main.visible('#recordPaymentModal'), 20000, 'record modal');
+    await main.setVal('memberSelect', uids.chair);
+    await main.setVal('paymentType', 'seed_money');
+    await ctx.sleep(2000);
+    await main.js(`(()=>{const e=document.getElementById('paymentAmount');e.focus();e.select();return true})()`);
+    await main.send('Input.insertText', { text: '50000' });
+    await ctx.sleep(200);
+    const shown = await main.js(`document.getElementById('paymentAmount').value`);
+    const typeAttr = await main.js(`document.getElementById('paymentAmount').type`);
+    await main.shot('10_payments_amount_commas');
+    await main.click('#recordPaymentForm button[type="submit"], button[form="recordPaymentForm"]');
+    await main.waitFor(`!${main.visible('#recordPaymentModal')} || !!document.querySelector('#toastContainer .toast-error')`, 30000, 'modal closed or refusal shown');
+    const refusal = await main.js(`(()=>{const t=document.querySelector('#toastContainer .toast-error');return t?t.textContent:null})()`);
+    if (refusal) return { ok: false, detail: `the server refused the payment; the page shows: "${refusal}"; modal still open=${await main.js(main.visible('#recordPaymentModal'))}` };
+    const after = await seedMinor();
+    return { ok: shown === '50,000' && typeAttr === 'text' && after - before === 5000000n, detail: `input="${shown}" type=${typeAttr}; chair seed paid ${before} -> ${after} (minor units)` };
   });
 
   await step('sheet', 'contributions tab at 375px: no page sideways scroll, grid scrolls in its box', async () => {

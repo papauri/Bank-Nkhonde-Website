@@ -255,6 +255,13 @@ Plan detail and progress live in `.claude/LAUNCH_PLAN.md` (created by the planne
       different payment method per line / split of one obligation across methods (U9 + C11, with C6 Take payment).
       Owner 2026-12-08 granted permission to run the DDL tool: ran on p601229, everything present.
       Owner 2026-12-08: review/reporting guardrails added to CLAUDE.md (ba3cef2).
+    - 2026-12-08 COMMITTED: rates in one place 24bae7a; RECORD AND APPROVE b62a2ec (suite 282/0/0 + full_pass 88/0, both
+      checked by the main session; rc FAIL->fixed, fr PASS, client rc PASS). Owner decision 2026-12-08: unpaid
+      contributions of a shared-out cycle are CLOSED (SIMPLIFY_PLAN). RUNNING: C2c close-at-share-out (builder-critical,
+      server readers + CycleClosedTest); U8 amount typing with commas + U9 Discard (ui-builder: NEW scripts/amount_input.js,
+      sheet_grid.js, money modals). QUEUE: C2b reverse entry -> C3 expenses API -> C4 share-out expenses -> S3 + C5
+      meeting sheet read -> C10 preview line -> C11 batch/mixed methods + C6 Take payment -> U5 meeting sheet screen ->
+      B1 fold Contributions/Seed -> C9 Invite/Broadcast -> U7 Reports merge -> B2 sidebar 10.
     - C1a-c root causes found (SIMPLIFY_PLAN "C1 root causes"); fixes BUILT, reviewer-critical RUNNING (builder-critical; payments.php,
       loans.php, dashboard/analytics/payments/interest pages, ContributionsTest).
     - Table fix BUILT (uncommitted: styles/design-system.css "TABLE v3" block at the end, scripts/bn_table_grid.js):

@@ -547,11 +547,11 @@
               <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: var(--bn-space-3);">
                 <div>
                   <label class="form-label" for="seedMoneyAmountInput">Seed money (MWK)</label>
-                  <input type="number" id="seedMoneyAmountInput" class="form-input" min="0" step="0.01" inputmode="decimal">
+                  <input type="text" id="seedMoneyAmountInput" class="form-input" inputmode="decimal" autocomplete="off">
                 </div>
                 <div>
                   <label class="form-label" for="monthlyContributionAmountInput">Monthly contribution (MWK)</label>
-                  <input type="number" id="monthlyContributionAmountInput" class="form-input" min="0" step="0.01" inputmode="decimal">
+                  <input type="text" id="monthlyContributionAmountInput" class="form-input" inputmode="decimal" autocomplete="off">
                 </div>
                 <div>
                   <label class="form-label" for="monthlyContributionDayInput">Due day of the month</label>
@@ -716,13 +716,13 @@
 
             <div class="form-group penalty-field" id="loanPenaltyDailyAmountGroup" style="margin-bottom: var(--bn-space-5);">
               <label class="form-label" for="loanPenaltyDailyAmountInput">Fixed Amount Per Day (MWK)</label>
-              <input type="number" id="loanPenaltyDailyAmountInput" class="form-input" min="0" step="0.01" placeholder="e.g., 500">
+              <input type="text" id="loanPenaltyDailyAmountInput" class="form-input" inputmode="decimal" autocomplete="off" placeholder="e.g., 500">
               <small class="help-text">Charged for each whole day past due, after the grace period.</small>
             </div>
 
             <div class="form-group penalty-field" id="loanPenaltyMonthlyAmountGroup" style="margin-bottom: var(--bn-space-5);">
               <label class="form-label" for="loanPenaltyMonthlyAmountInput">Fixed Amount Per Month (MWK)</label>
-              <input type="number" id="loanPenaltyMonthlyAmountInput" class="form-input" min="0" step="0.01" placeholder="e.g., 2000">
+              <input type="text" id="loanPenaltyMonthlyAmountInput" class="form-input" inputmode="decimal" autocomplete="off" placeholder="e.g., 2000">
               <small class="help-text">Charged for each whole month past due, after the grace period.</small>
             </div>
 
@@ -769,13 +769,13 @@
 
             <div class="form-group penalty-field" id="contributionPenaltyDailyAmountGroup" style="margin-bottom: var(--bn-space-5);">
               <label class="form-label" for="contributionPenaltyDailyAmountInput">Fixed Amount Per Day (MWK)</label>
-              <input type="number" id="contributionPenaltyDailyAmountInput" class="form-input" min="0" step="0.01" placeholder="e.g., 100">
+              <input type="text" id="contributionPenaltyDailyAmountInput" class="form-input" inputmode="decimal" autocomplete="off" placeholder="e.g., 100">
               <small class="help-text">Charged for each whole day late, after the grace period.</small>
             </div>
 
             <div class="form-group penalty-field" id="contributionPenaltyMonthlyAmountGroup" style="margin-bottom: var(--bn-space-5);">
               <label class="form-label" for="contributionPenaltyMonthlyAmountInput">Fixed Amount Per Month (MWK)</label>
-              <input type="number" id="contributionPenaltyMonthlyAmountInput" class="form-input" min="0" step="0.01" placeholder="e.g., 1000">
+              <input type="text" id="contributionPenaltyMonthlyAmountInput" class="form-input" inputmode="decimal" autocomplete="off" placeholder="e.g., 1000">
               <small class="help-text">Charged for each whole month late, after the grace period.</small>
             </div>
 
@@ -909,6 +909,6 @@
 
 
   <script type="module" src="../scripts/page-bootstrap.js?v=20261204"></script>
-  <script type="module" src="../scripts/manage_rules_sql.js?v=20261211"></script>
+  <script type="module" src="../scripts/manage_rules_sql.js?v=20261213"></script>
 </body>
 </html>

@@ -21,6 +21,21 @@
 import {apiGet, apiPost, requireSession, listMyGroups, ApiError, redirectToLogin, apiUrl} from "./api.js";
 import {updateActiveNav} from "./nav_sql.js?v=20261204";
 import {imageProblem, postImageForm, safeLocalPath} from "./image_upload.js?v=20261204";
+import {attachAmountInput, setAmountValue, plainAmountText} from "./amount_input.js?v=20261213";
+
+/** The money boxes of Group settings (amounts, not rates or days): commas on screen, plain text on save. */
+const MONEY_FIELD_IDS = [
+  "seedMoneyAmountInput", "monthlyContributionAmountInput",
+  "loanPenaltyDailyAmountInput", "loanPenaltyMonthlyAmountInput",
+  "contributionPenaltyDailyAmountInput", "contributionPenaltyMonthlyAmountInput",
+];
+/** Show a loaded value (money boxes get commas) / read a box for saving (money boxes lose them). */
+function writeField(el, text) {
+  if (MONEY_FIELD_IDS.includes(el.id)) setAmountValue(el, text); else el.value = text;
+}
+function readMoneyField(el) {
+  return MONEY_FIELD_IDS.includes(el.id) ? plainAmountText(el.value) : el.value.trim();
+}
 
 const MAX_PDF_BYTES = 5 * 1024 * 1024; // matches the server's UPLOAD_MAX_BYTES
 
@@ -91,6 +106,9 @@ function setupEventListeners() {
     text.toggleAttribute("hidden", !open);
     button.setAttribute("aria-expanded", open ? "true" : "false");
   });
+
+  // Money boxes show thousands commas as you type; saving sends the plain text (readMoneyField).
+  MONEY_FIELD_IDS.forEach((id) => attachAmountInput(document.getElementById(id)));
 
   // Penalty period/basis drive which amount or rate input is relevant.
   ["loanPenaltyPeriodInput", "loanPenaltyTypeInput",
@@ -353,7 +371,7 @@ function renderRateSettings(rules) {
     const el = document.getElementById(id);
     if (!el) return;
     const value = rules[RATE_FIELDS[id]];
-    el.value = value === null || value === undefined ? "" : String(value);
+    writeField(el, value === null || value === undefined ? "" : String(value));
   });
   const method = document.getElementById("loanInterestMethodInput");
   if (method) {
@@ -370,7 +388,7 @@ function collectRateSettings(rulesUpdate) {
   Object.keys(RATE_FIELDS).forEach((id) => {
     const el = document.getElementById(id);
     if (!el) return;
-    const raw = el.value.trim();
+    const raw = readMoneyField(el);
     if (raw !== "") rulesUpdate[RATE_FIELDS[id]] = raw;
   });
   const method = document.getElementById("loanInterestMethodInput")?.value;
@@ -424,7 +442,7 @@ function renderPenaltySettings(rules) {
     const el = document.getElementById(id);
     if (!el) return;
     const value = rules[PENALTY_NUMBERS[id].column];
-    el.value = value === null || value === undefined ? "" : String(value);
+    writeField(el, value === null || value === undefined ? "" : String(value));
   });
 
   updatePenaltyFieldVisibility();
@@ -467,7 +485,7 @@ function collectPenaltySettings(rulesUpdate) {
     const el = document.getElementById(id);
     if (!el) return;
     const {column, nullable} = PENALTY_NUMBERS[id];
-    const raw = el.value.trim();
+    const raw = readMoneyField(el);
     if (raw === "") {
       // A cleared nullable column means "unset"; a cleared NOT NULL column
       // means "no penalty", which is 0 — never an empty string, which the

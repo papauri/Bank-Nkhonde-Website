@@ -398,3 +398,113 @@ never block a loan; history shows them as "Not paid - cycle closed". The share-o
   months and reuse it; list every reader changed. Tests: part-paid June + share-out settled 30 June -> not owed, no late fee,
   eligibleForLoan follows the real gate, history status "Not paid - cycle closed"; unpaid obligations of the CURRENT cycle
   unchanged. rc + fr.
+
+## Owner FEATURE 2026-12-08: money available in the group, visible to ALL members (verbatim: "money available in the group should be transparent to all members. It helps when they want to request a loan")
+Decision (main session, recorded; owner may override): always shown to every member of the group (no hide switch - the owner
+asked for transparency); group totals only, never another member's figures.
+- C12 (builder-critical, after the C2c fix lands in payments.php): NEW GET payments.groupMoney (all four roles via require_role;
+  non-member 403) returning, from the SAME function the admin "Cash left" card / accountingSummary.cashPosition uses (so the
+  figures can never disagree; once C3 lands it already excludes expenses): moneyInGroupNow (cash held), lentOutNow (loan balances
+  outstanding), availableToLend (= cash held; label "Money the group can lend now"), asOf. Read-only -> write-gate exempt.
+- Screens: member dashboard card "Money in the group" (with "?": "Cash the group holds now: everything paid in, minus loans given
+  out, payouts and group costs"); the loan request form shows "The group can lend up to MWK X right now" above the amount, and an
+  amount above it shows a plain warning (the server's own loan rules still decide). Admin dashboard already has Cash left.
+- Tests: GroupMoneyTest (member sees totals = admin cashPosition; no other member's uid/figures in the response; non-member 403);
+  full_pass step: member dashboard shows the card = server figure; loan request form shows the line.
+
+## Owner FEATURES 2026-12-08 (verbatim): "just add the activity screen, really important" + "for account statement be able to also show loans as a comparison to contributions and things like how much you would be entitled to at any point even before cycle end"
+Facts (grep 2026-12-08): audit_logs is written only by cycle.php (1), payments.php (1 helper: record/approve entries), sheet.php (2);
+loans, repayments approvals, rules, members, invitations, exits write NO audit row. statement.get (api/handlers/statement.php) already
+builds contributions (statement_build_contributions), a loan account (statement_build_loan_account) and penalties. cycle.pool
+already computes "if the cycle ended today you would receive N" with the same function as the share-out preview.
+Decisions (main session, recorded; owner may override):
+- ACTIVITY: one page pages/activity.html ("Activity" in the sidebar for everyone). Admins (admin/senior_admin/treasurer) see the
+  whole group's activity; a member sees everything on THEIR OWN account plus group-wide events (rules changed, share-out
+  settled, group expenses, member joined/left) - never another member's individual payments. Each line: when, who did it, what,
+  for whom, amount (server string), status (counted / waiting / reversed / refused). Filters: member, type, date range;
+  10/25/50/All paging; newest first.
+- STATEMENT: My statement gains (1) a side-by-side "Saved vs borrowed" summary: total contributed (seed + monthly), total
+  borrowed, repaid, still owed on loans, late fees paid - and the same per month in one compact table; (2) "If the cycle ended
+  today": savings back + share of profit so far - loan to clear = what you would take home, from cycle.pool's own figures (one
+  formula). If the chair has hidden the dividend pool (showDividendPool = 0) this line shows "Hidden by your group admin"
+  (respects the owner's earlier switch).
+- C13 (builder-critical; access + people's data): NEW GET activity.list {groupId, uid?, type?, from?, to?, page, perPage}
+  built as a server-side UNION over the source tables (payments recordedBy/approvedBy/approvedAt/createdAt, loan_payments,
+  loans requested/approved/disbursed, members joined/exit/estate, cycle_payouts settle, group_expenses + voids once C3 exists,
+  money_reversals once C2b exists, rules changes via audit_logs) + audit_logs entries; role scoping enforced in SQL (a member's
+  query can never return another member's individual rows); integer minor -> money_from_minor strings. Plus ADD audit rows for
+  rules.update and loans approve/disburse/reject so "who changed what" is complete going forward. Tests ActivityTest: admin sees
+  all; member sees own + group-wide only (assert no other uid's payment rows); non-member 403; paging; filters.
+- C14 (builder-critical; money display): statement.get gains summary {contributed, borrowed, repaid, loanOwed, lateFeesPaid}
+  + monthly rows {month, contributed, borrowed, repaid} (server sums, integer minor) and includes the cycle.pool "would receive"
+  block (or hidden:true). Client My statement (scripts/user_analytics_sql.js, pages/user_analytics.html): the comparison card +
+  table and the "If the cycle ended today" line. Tests StatementTest additions: sums equal the existing statement lines; would-
+  receive equals cycle.pool for that member; hidden when the switch is off.
+OWNER 2026-12-08 (verbatim): "Simplicity is key. For example user analytics can be more compact tables or charts for recent
+activity." -> binding for C13/C14 screens: My statement (user_analytics) = 3 figure cards + ONE compact chart (saved vs borrowed per
+month, two series, plain colours from the design tokens, labelled axes, "?" helper; numbers from the server only) + ONE compact
+"Recent activity" table (last 10 lines: date | what | amount | status, "See all" -> Activity page) + the "If the cycle ended today"
+line + the existing download. No long lists, no duplicate sections; the full month-by-month table sits behind one "Show by month"
+toggle. Activity page = one compact table with the filters in one row. Builders read the dataviz skill before drawing the chart.
+
+## Owner 2026-12-08 (verbatim): "Loan payments for example don't show dates and times why" + "Rules html complete compact redesign"
+- U10 (ui-builder, NORMAL): cause found by the main session (grep): payment history lists build dates with
+  `new Date(p.paidAt).toLocaleDateString()` - date only, never the time, in each browser's own format, from the server's
+  "YYYY-MM-DD HH:MM:SS" string (loan_payments_sql.js ~540 and ~718; 17 such sites in 13 scripts). Fix: ONE shared
+  formatDateTime(value) in scripts/ui.js ("8 Dec 2026, 10:15", local +02:00, parses "YYYY-MM-DD HH:MM:SS" safely by replacing the
+  space with "T"; "-" when empty) next to formatDate; every payment / repayment / approval / history list shows when it was paid
+  AND when it was counted (approvedAt) where the server returns it; bump ./ui.js?v= in EVERY importer at once (one module
+  instance). Proof: full_pass step "Loan payments history shows date and time".
+- U11 (ui-builder, NORMAL; money fields unchanged): Rules page compact redesign (pages/manage_rules.html + scripts/
+  manage_rules_sql.js; member view pages/view_rules.html + scripts/view_rules_sql.js). Admin page = 3 tabs only: "Group settings",
+  "Written rules", "Rules document". Group settings = short labelled groups in a 2-column grid (Contributions; Loans & interest;
+  Late fees; Share-out; Members & role titles), each field one line with its "?", one sticky Save bar showing "N unsaved changes"
+  + Discard (U9 pattern), no long explanations (one-line help, details behind "?"). Member view = the same rules as a compact
+  read-only summary in plain words ("Monthly contribution: MWK 50,000 by the 5th", "Late fee: MWK 500 a day after 3 days"...),
+  then written rules, then the PDF link. Keep every field, every role gate (C8: chair = rates/rules; admin/treasurer = max
+  members + role titles), the 95b3283 guard and the server field names exactly; amounts keep amount_input.js formatting.
+  Proof: full_pass flow 4 + [rates] steps still PASS; 1280 + 375 shots read.
+- U12 (ui-builder, BROKEN EXISTING FEATURE - do first): owner 2026-12-08 "in user view when I click Settings it takes me to admin
+  view". Cause (main session, grep): pages/settings.html is hard-coded `data-nav-variant="admin"`, while Settings is in BOTH the
+  admin nav and the member nav (scripts/nav_sql.js ~91 and ~121) and the top-bar avatar links to it (~600). So everyone - a
+  plain member too - gets the admin sidebar on Settings. Fix: Settings (a page shared by both shells) renders the shell the
+  person came from: nav_sql.js remembers the current view (sessionStorage viewMode = "user" on every user-sidebar page,
+  "admin" on every admin page; cleared on logout as today) and settings.html uses a new variant "auto" = that view, defaulting to
+  "user", and NEVER "admin" for someone who administers no group. Check spa-router.js PAGE_CONFIG "settings.html" (~107) does not
+  pull admin chrome into the user shell. Proof: full_pass steps "member clicks Settings -> member sidebar", "admin in User View
+  clicks Settings -> member sidebar", "admin in Admin View clicks Settings -> admin sidebar".
+- U13 (ui-builder, NORMAL): owner 2026-12-08 "Who to follow up on can easily also be a table". Payments page "Who to follow up
+  on" (scripts/manage_payments_sql.js, the follow-up rows ~1128-1300) becomes ONE compact table on the shared grid
+  (bn_table_grid.js, 40px rows): Member | Still owed | Overdue | Late fees | What is missing (one line, full text on hover) |
+  Status (Overdue / Not due yet) | Actions (Remind, Detail; "Take payment" once C6 exists). Server figures only (memberBreakdown
+  as today); keep "Remind all"; 10/25/50/All paging; same sort (most owed first). Same treatment for the Dashboard "Members who
+  owe" list if it is still a card list. Proof: full_pass step "follow-up table rows = memberBreakdown rows".
+- U14 (ui-builder, NORMAL): owner 2026-12-08 "Table columns can be expandable and sortable by clicking any column, and as I said
+  dates and times are key. We need to make things powerful but simpler to follow." Today (grep scripts/bn_table_grid.js): click-
+  to-sort exists (asc / desc / page order; numbers and dates sorted as such, ~18) but is OFF for tables with detail/totals rows
+  ("mixed", ~487) and for plain tables never passed to the grid; no column resizing (TABLE v3 caps text at 200px + ellipsis).
+  Build in the shared grid only: (a) every data table in the app goes through the grid, so EVERY column header sorts on click
+  (arrow shows the direction, aria-sort set); tables with detail rows sort by parent row and keep each detail row glued under its
+  parent (never separated - the earlier Manage Loans bug); totals rows stay last; (b) resizable columns: drag the header edge,
+  double-click the edge = fit to content, a cut cell still shows the full text on hover; widths remembered per table in
+  localStorage; 375px card view unchanged; (c) date columns sort by the exact date-time: each date cell carries data-sort =
+  ISO "YYYY-MM-DDTHH:MM:SS" written by U10's formatDateTime helper, and the default sort of every history table is newest first.
+  Do U10 (date + time everywhere) BEFORE U14. Proof: grid unit test + full_pass steps "sort by date column, newest first, detail
+  rows stay under their loan", "drag a column wider -> full text shown, width kept after reload".
+
+## Owner 2026-12-08 (verbatim, with a screenshot of the Payments "Summary" block): "This whole thing has to go, it's very confusing. Condense payments down and make sure money is right. And remember break it down into different types of payments or all."
+- C15 (builder-critical; money display; after the C2c fix and the U8 test fix land - same files): REMOVE the Payments page
+  "Summary" block entirely (the "December contributions paid" bar, the "X% collected / still to come in" line, the "Since the group
+  started this year ..." sentence, and the 3 cards "Money received in <month>", "Waiting for approval - now", "Still owed - today").
+  REPLACE with ONE compact table "Money by type" + a period picker (This month / This year / Whole cycle):
+    Type | Due so far | Paid | Still owed | Overdue | Received in period
+    rows: Seed money, Monthly contributions, Service fee, Late fees, and a bold "All types" row.
+  Every figure from ONE new server read (payments.byType {groupId, period}; integer minor; money_from_minor strings), built from the
+  SAME readers the C1 fix aligned (compliance / memberBreakdown / receivedInPeriod; closed obligations per C2c excluded), so: All
+  row = sum of the type rows exactly; All "Still owed" = the sum of memberBreakdown = Dashboard figure; "Received in period" counts
+  money by pay date (any month owed) and says so in its "?". Clicking a type row filters the payments list below to that type (the
+  existing tabs). Waiting-for-approval stays only as the Pending tab count. Plain words; each column has a "?" saying what it
+  counts, from where, for which period (owner rule).
+  MONEY CHECK (part of the task): reconcile the demo group ("Demo Savings Group") and a fixture by direct read-only SQL on the
+  payments rows vs the table for each type and period, and report the numbers; FiguresAgreeTest gains "byType All = sum of types =
+  memberBreakdown / compliance totals". full_pass step: the table renders, All row = sum, clicking "Seed money" filters the list.

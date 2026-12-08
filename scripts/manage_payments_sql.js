@@ -80,6 +80,7 @@ import { isOutOfCycleMonth } from "./obligation_months.js";
 import { attachCardInfo, infoContent, pageStatInfo } from "./card_info.js";
 import { setTabCount, markTabSelected, setParam } from "./bn_list_ui.js";
 import { emptyState, skeletonRows, renderQuickAmounts, actionBarRight, hideIfSingleGroup } from "./ui.js?v=20261210";
+import { attachAmountInput, plainAmountText } from "./amount_input.js?v=20261213";
 import { enhanceTable, revealRow } from "./bn_table_grid.js?v=20261209";
 
 // ── Global state ────────────────────────────────────────────────────────────
@@ -329,7 +330,9 @@ function setupEventListeners() {
   // "Apply Interest/Penalty" — see updatePenaltyBreakdown() for what it means.
   document.getElementById("applyInterestCheckbox")?.addEventListener("change", updatePenaltyBreakdown);
   // The breakdown's base figure is whatever the admin has typed so far.
-  document.getElementById("paymentAmount")?.addEventListener("input", updatePenaltyBreakdown);
+  const paymentAmountInput = document.getElementById("paymentAmount");
+  if (paymentAmountInput) attachAmountInput(paymentAmountInput);   // thousands commas as you type
+  paymentAmountInput?.addEventListener("input", updatePenaltyBreakdown);
 
   document.getElementById("recordPaymentPOP")?.addEventListener("change", (e) => {
     const file = e.target.files?.[0];
@@ -1907,7 +1910,7 @@ function updatePenaltyBreakdown() {
 
   details.style.display = "block";
 
-  const baseMinor = toMinorSafe(document.getElementById("paymentAmount")?.value);
+  const baseMinor = toMinorSafe(plainAmountText(document.getElementById("paymentAmount")?.value));
   const basisEl = details.querySelector("div");
   if (basisEl && row?.penalty) {
     basisEl.textContent =
@@ -2147,7 +2150,8 @@ async function handleRecordPayment(e) {
   const targetUid = document.getElementById("memberSelect")?.value;
   const paymentType = document.getElementById("paymentType")?.value;
   const month = document.getElementById("paymentMonth")?.value;
-  const amountRaw = document.getElementById("paymentAmount")?.value;
+  // Commas are display only (amount_input.js): the amount sent is built from the plain text, as before.
+  const amountRaw = plainAmountText(document.getElementById("paymentAmount")?.value);
   const method = document.getElementById("paymentMethod")?.value;
   const notes = document.getElementById("paymentNotes")?.value?.trim();
   const isAdvanced = document.getElementById("isAdvancedPayment")?.checked;

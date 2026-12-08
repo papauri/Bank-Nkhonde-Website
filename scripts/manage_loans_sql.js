@@ -51,6 +51,7 @@ import {
   apiUrl,
 } from "./api.js";
 import { formatCurrency } from "./utils_financial.js";
+import { attachAmountInput, setAmountValue, plainAmountText } from "./amount_input.js?v=20261213";
 import { attachCardInfo, infoContent, pageStatInfo } from "./card_info.js";
 import { renderQuickAmounts, renderUpcomingInstalments, actionBarRight, hideIfSingleGroup } from "./ui.js?v=20261210";
 import { getParam, setParam, bindCardLinks, setTabCount, markTabSelected, makeRowClickable } from "./bn_list_ui.js";
@@ -240,6 +241,9 @@ function setupEventListeners() {
 
   // The new-loan interest/total preview is informational only — the server
   // prices the loan for real at approval time. No client math here.
+  // Thousands commas as you type (display only; the sends below use plainAmountText).
+  attachAmountInput(document.getElementById("loanAmount"));
+  attachAmountInput(document.getElementById("paymentAmount"));
   document.getElementById("loanAmount")?.addEventListener("input", updateLoanPreviewNote);
   document.getElementById("loanPeriod")?.addEventListener("change", updateLoanPreviewNote);
   document.getElementById("loanInterestRate")?.addEventListener("input", updateLoanPreviewNote);
@@ -1447,7 +1451,7 @@ function openNewLoanModal(prefill = null) {
   if (prefill) {
     if (memberSelect) memberSelect.value = prefill.memberId;
     const amountInput = document.getElementById("loanAmount");
-    if (amountInput) amountInput.value = prefill.amount;
+    if (amountInput) setAmountValue(amountInput, String(prefill.amount ?? ""));
   }
 
   updateLoanPreviewNote();
@@ -1471,7 +1475,14 @@ async function handleNewLoan(e) {
   e.preventDefault();
 
   const memberId = document.getElementById("loanMember")?.value;
-  const amount = parseFloat(document.getElementById("loanAmount")?.value || 0);
+  const amountText = plainAmountText(document.getElementById("loanAmount")?.value);
+  const amount = parseFloat(amountText || 0);
+  // The box used to be type=number min=1000 step=100, which the browser enforced itself; type=text cannot, so the
+  // same two rules are kept here (a comparison and a "ends in 00" check on the text; no money maths).
+  if (amountText && (!(amount >= 1000) || !/^\d+00(\.0{1,2})?$/.test(amountText))) {
+    showToast("Enter a loan amount of 1,000 or more, in steps of 100", "error");
+    return;
+  }
   const period = parseInt(document.getElementById("loanPeriod")?.value || 1, 10);
   const notes = document.getElementById("loanPurpose")?.value.trim() || "";
   const loanType = document.getElementById("loanType")?.value || "Other";
@@ -1836,7 +1847,7 @@ async function handleRecordPayment(e) {
   e.preventDefault();
 
   const loanId = document.getElementById("paymentLoanSelect")?.value;
-  const amount = parseFloat(document.getElementById("paymentAmount")?.value || 0);
+  const amount = parseFloat(plainAmountText(document.getElementById("paymentAmount")?.value) || 0);
   const method = document.getElementById("paymentMethod")?.value;
   const notes = document.getElementById("paymentNotes")?.value;
 

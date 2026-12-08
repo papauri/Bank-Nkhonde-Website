@@ -132,7 +132,7 @@ async function shareoutFlow(ctx) {
       detail: `target ${fromMinor(origGross)} -> ${targetRow.gross}; total ${t.totals.gross} (was ${before.summary.totalPayout}); domMatchesServer=${domMatchesServer}; othersChanged=${othersChanged}; clearShown=${clearShown}` };
   });
 
-  await step('shareout', 'Clear adjustments puts every figure back to the plain preview', async () => {
+  await step('shareout', 'Discard changes (confirm accepted) puts every figure back to the plain preview', async () => {
     await main.click('#clearAdjBtn');
     await main.waitFor(`!document.querySelector('#payoutTableBody tr.so-pinned') && document.getElementById('clearAdjBtn').hidden`, 20000, 'adjustments cleared');
     const t = await readTable(main);
