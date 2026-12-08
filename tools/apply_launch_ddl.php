@@ -124,6 +124,9 @@ $columns = [
     'loans' => [
         'overduePolicy'  => "ENUM('keep_on_loan','rollover') NOT NULL DEFAULT 'keep_on_loan'",
         'overdueRatePct' => 'DECIMAL(6,2) NULL DEFAULT NULL',
+        // Loan bookings in advance (owner 2026-12-09): the month the member
+        // needs the money, 'YYYY-MM'. NULL = no month given (every loan before).
+        'targetMonth'    => 'CHAR(7) NULL DEFAULT NULL',
     ],
     // F2 (2026-12-03): the verified amountPaid a row held before a top-up claim
     // turned it pending, so rejecting the top-up restores it. NULL = no top-up

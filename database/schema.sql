@@ -1,4 +1,4 @@
--- Bank Nkhonde schema, generated 2026-12-07 from the test DB by tools/dump_schema.php.
+-- Bank Nkhonde schema, generated 2026-12-08 from the test DB by tools/dump_schema.php.
 -- Load into an EMPTY database.
 -- Owner-approved launch snapshot (2026-12-03), the exception to CLAUDE.md's no-.sql-files rule.
 -- Structure only: 28 tables, 0 views, no rows.
@@ -391,6 +391,7 @@ CREATE TABLE `loans` (
   `guarantor2Relationship` varchar(100) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `overduePolicy` enum('keep_on_loan','rollover') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'keep_on_loan',
   `overdueRatePct` decimal(6,2) DEFAULT NULL,
+  `targetMonth` char(7) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   PRIMARY KEY (`loanId`),
   UNIQUE KEY `uq_loans_group_loanNumber` (`groupId`,`loanNumber`),
   KEY `idx_loans_group_uid` (`groupId`,`borrowerId`),

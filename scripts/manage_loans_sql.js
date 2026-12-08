@@ -987,6 +987,21 @@ function createLoanRow(loan) {
     const periodLine = el("div", "loan-details-box-line");
     periodLine.textContent = `Repayment period: ${loan.repaymentPeriod} month(s)`;
     bookingInfo.append(label, purposeLine, periodLine);
+    // Booked in advance (owner 2026-12-09): the month the member needs the money. The server refuses approval
+    // before that month starts, so the admin is told here rather than only by an error.
+    if (loan.targetMonth) {
+      const m = /^(\d{4})-(\d{2})$/.exec(String(loan.targetMonth));
+      const monthLabel = m
+        ? new Date(Number(m[1]), Number(m[2]) - 1, 1).toLocaleDateString("en-GB", { month: "long", year: "numeric" })
+        : String(loan.targetMonth);
+      const now = new Date();
+      const thisMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+      const monthLine = el("div", "loan-details-box-line");
+      monthLine.textContent = String(loan.targetMonth) > thisMonth
+        ? `Month needed: ${monthLabel} (can be approved from 1 ${monthLabel})`
+        : `Month needed: ${monthLabel}`;
+      bookingInfo.appendChild(monthLine);
+    }
     detailsCell.appendChild(bookingInfo);
   }
   if (loan.status === "rejected" && loan.rejectionReason) {

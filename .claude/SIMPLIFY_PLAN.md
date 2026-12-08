@@ -508,3 +508,19 @@ toggle. Activity page = one compact table with the filters in one row. Builders 
   MONEY CHECK (part of the task): reconcile the demo group ("Demo Savings Group") and a fixture by direct read-only SQL on the
   payments rows vs the table for each type and period, and report the numbers; FiguresAgreeTest gains "byType All = sum of types =
   memberBreakdown / compliance totals". full_pass step: the table renders, All row = sum, clicking "Seed money" filters the list.
+
+## OWNER DECISION 2026-12-08 (AskUserQuestion, BINDING): leftover service fees at share-out = THE ADMIN DECIDES
+Owner verbatim: "Seed money is also shared out and service fees are ideally used up by that time but still account for them
+if not" + answer "Let admin decide". Facts (main session, read api/handlers/cycle.php): paid seed money IS already returned
+in the share-out (savings = seed_money + monthly_contribution, cycle.php ~287); service fees are today "kept by the group,
+reported, never shared" (serviceFeesKeptMinor, ~1128-1149).
+- C16 (builder-critical, money; build WITH C4 - same share-out code; spec-check first): the share-out screen shows
+  "Service fees left: MWK X" (fees paid this cycle minus expenses charged to fees, once C3/C4 exist; until then all fees
+  paid this cycle) and the senior admin picks ONE of three, saved with the settle (cycle_payouts / audit):
+  (a) share equally - added to the profit pool and split equally like interest and late fees;
+  (b) carry over - kept by the group, shown as "carried into the next cycle", counted in the next cycle's fee balance;
+  (c) back to who paid - each member gets back the unused part of the fees they paid, in proportion to what they paid
+      (integer minor units; the remainder rule matches the existing pool split).
+  Default shown = (b) carry over (today's behaviour, so nothing changes until the admin picks). The preview, settle,
+  member statement "if the cycle ended today" line and the cash-held gate all use the same choice. Proof: ShareOutTest
+  cases for a/b/c with golden values, sum of payouts + carried = cash held.

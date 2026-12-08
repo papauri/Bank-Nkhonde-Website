@@ -1145,6 +1145,8 @@ function renderGroupLending(data) {
   }
   body.appendChild(grid);
 
+  renderLoanBookings(body, data);
+
   // --- Who has borrowed what. ---------------------------------------------
   const heading = document.createElement("div");
   heading.style.cssText = "font-size:var(--bn-text-base); font-weight:700; color:var(--bn-dark); margin-bottom:var(--bn-space-2);";
@@ -1234,6 +1236,97 @@ function renderGroupLending(data) {
   // Spreadsheet view of the members' loans (rebuilt on every render, so enhanced after each one). No pager of its
   // own here, so the grid pages it.
   enhanceTable(table, { label: "Members' loans", key: "members-loans" });
+}
+
+/**
+ * LOAN BOOKINGS — loans members have booked and the admins have not yet approved, visible to every member (owner
+ * 2026-12-09). Server-filtered (loans.transparency `bookings`): name, amount, month, term and when booked; never the
+ * purpose. Figures are server strings passed straight to formatCurrency. A chip in the card head shows the count so
+ * the bookings are seen even while the card is closed.
+ * @param {HTMLElement} body
+ * @param {Object} data loans.transparency response
+ */
+function renderLoanBookings(body, data) {
+  const bookings = Array.isArray(data && data.bookings) ? data.bookings : [];
+  const summary = (data && data.summary) || {};
+  const chip = document.getElementById("groupLendingBookings");
+  if (chip) {
+    chip.hidden = bookings.length === 0;
+    chip.textContent = bookings.length === 1 ? "1 loan booking" : `${bookings.length} loan bookings`;
+  }
+
+  const heading = document.createElement("div");
+  heading.style.cssText = "font-size:var(--bn-text-base); font-weight:700; color:var(--bn-dark); margin-bottom:var(--bn-space-2);";
+  heading.textContent = bookings.length
+    ? `Loan bookings (${formatCurrency(summary.bookedTotal)} booked)`
+    : "Loan bookings";
+  body.appendChild(heading);
+
+  if (bookings.length === 0) {
+    const empty = document.createElement("p");
+    empty.style.cssText = "color:var(--bn-gray); font-size:var(--bn-text-sm); margin-bottom:var(--bn-space-4);";
+    empty.textContent = "No loan bookings waiting.";
+    body.appendChild(empty);
+    return;
+  }
+
+  const wrap = document.createElement("div");
+  wrap.className = "table-container";
+  wrap.style.marginBottom = "var(--bn-space-4)";
+  const table = document.createElement("table");
+  table.className = "table table-responsive";
+  const thead = document.createElement("thead");
+  const hr = document.createElement("tr");
+  for (const h of ["Member", "Amount", "Month needed", "Term", "Booked on"]) {
+    const th = document.createElement("th");
+    if (h === "Amount") th.className = "cell-right";
+    th.textContent = h;
+    hr.appendChild(th);
+  }
+  thead.appendChild(hr);
+  table.appendChild(thead);
+
+  const tbody = document.createElement("tbody");
+  const myUid = currentUser && currentUser.uid;
+  for (const b of bookings) {
+    const tr = document.createElement("tr");
+    const cell = (label, text, cls) => {
+      const td = document.createElement("td");
+      td.dataset.label = label;
+      if (cls) td.className = cls;
+      td.textContent = text;
+      tr.appendChild(td);
+      return td;
+    };
+    const nameTd = cell("Member", b.fullName || "Unknown");
+    if (myUid && String(b.uid) === String(myUid)) {
+      const you = document.createElement("span");
+      you.className = "badge badge-info";
+      you.style.cssText = "margin-left:6px; font-size:0.65rem;";
+      you.textContent = "you";
+      nameTd.appendChild(you);
+    }
+    cell("Amount", formatCurrency(b.amount), "cell-right");
+    const monthTd = cell("Month needed", b.targetMonthLabel || "Not given");
+    if (b.targetMonth) monthTd.dataset.sort = `${b.targetMonth}-01`; // sorts as a date
+    if (b.late) {
+      const late = document.createElement("span");
+      late.className = "badge badge-warning";
+      late.style.cssText = "margin-left:6px; font-size:0.65rem;";
+      late.textContent = "after deadline";
+      late.title = b.deadline ? `Booking deadline was ${formatDateTime(b.deadline)}` : "";
+      monthTd.appendChild(late);
+    }
+    const n = Number(b.repaymentPeriod) || 0;
+    cell("Term", n === 1 ? "1 month" : `${n} months`);
+    const bookedTd = cell("Booked on", formatDateTime(b.requestedAt));
+    bookedTd.dataset.sort = isoSortKey(b.requestedAt);
+    tbody.appendChild(tr);
+  }
+  table.appendChild(tbody);
+  wrap.appendChild(table);
+  body.appendChild(wrap);
+  enhanceTable(table, { label: "Loan bookings", key: "loan-bookings" });
 }
 
 function renderGroupMembers(members) {
@@ -2364,6 +2457,9 @@ function wireStaticHandlers() {
   document
     .getElementById("loanRepaymentPeriod")
     ?.addEventListener("change", updateLoanPreview);
+  document
+    .getElementById("loanTargetMonth")
+    ?.addEventListener("change", updateBookingHint);
 
   // "Payment Details" opens the all-verified-payments modal (the modal + its
   // renderer existed but nothing opened it).
@@ -3351,11 +3447,62 @@ const LOAN_MONTHS = [
 let loanEligible = true;
 let loanPreviewDebounceId = null;
 
+/** Months offered in the loan form (loans.eligibility bookingMonths), kept for the deadline hint. */
+let bookingMonths = [];
+
+/**
+ * Fill "Month you need the money" with the server's list ({value:"2027-02", label, deadline, late}). The server
+ * refuses any month not in this list, so the form never offers one it would refuse. Keeps the member's pick when
+ * it is still offered.
+ * @param {Array<Object>} months
+ */
+function fillBookingMonths(months) {
+  const select = document.getElementById("loanTargetMonth");
+  if (!select || !Array.isArray(months) || months.length === 0) return;
+  const keep = select.value;
+  bookingMonths = months;
+  select.replaceChildren();
+  for (const m of months) {
+    const o = document.createElement("option");
+    o.value = m.value;
+    o.textContent = m.label;
+    select.appendChild(o);
+  }
+  if (keep && months.some((m) => m.value === keep)) select.value = keep;
+  updateBookingHint();
+}
+
+/**
+ * The line under the month picker: the booking deadline for the chosen month, and a plain note when it has
+ * passed. Shown only; the admins decide on a late booking (owner 2026-12-09).
+ */
+function updateBookingHint() {
+  const hint = document.getElementById("loanTargetMonthHint");
+  const select = document.getElementById("loanTargetMonth");
+  if (!hint || !select) return;
+  const i = bookingMonths.findIndex((x) => x.value === select.value);
+  const m = i >= 0 ? bookingMonths[i] : null;
+  hint.style.color = "var(--bn-gray)";
+  if (!m) {
+    hint.textContent = "";
+    return;
+  }
+  // The first month in the list is always this month; a later one is approved from its 1st.
+  const from = i > 0 ? `Admins approve it from 1 ${m.label}.` : "";
+  if (m.deadline && m.late) {
+    hint.textContent = `The booking deadline for ${m.label} was ${formatDateTime(m.deadline)}. You can still book; the admins decide.`;
+    hint.style.color = "var(--bn-warning)";
+  } else if (m.deadline) {
+    hint.textContent = `Book by ${formatDateTime(m.deadline)}. ${from}`.trim();
+  } else {
+    hint.textContent = from;
+  }
+}
+
 /**
  * Open the loan-request modal, populating the group select with the member's
- * current group and the target-month select with calendar months (that field
- * is `required` in the markup but empty; the server ignores its value — it is
- * the member's intended loaning cycle per the rulebook).
+ * current group and the month select (filled properly once loans.eligibility
+ * answers, see fillBookingMonths).
  */
 async function openLoanModal() {
   const modal = document.getElementById("loanModal");
@@ -3373,16 +3520,11 @@ async function openLoanModal() {
     groupSelect.value = currentGroup.groupId;
   }
 
-  const monthSelect = document.getElementById("loanTargetMonth");
-  if (monthSelect) {
-    monthSelect.replaceChildren();
-    for (const m of LOAN_MONTHS) {
-      const o = document.createElement("option");
-      o.value = m;
-      o.textContent = m;
-      monthSelect.appendChild(o);
-    }
-  }
+  // Until loans.eligibility answers, only this month is offered (the server
+  // always accepts it); fillBookingMonths() then puts in the server's list.
+  const now = new Date();
+  const thisMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+  fillBookingMonths([{ value: thisMonth, label: `${LOAN_MONTHS[now.getMonth()]} ${now.getFullYear()}`, deadline: null, late: false }]);
 
   resetLoanCalculationSummary();
 
@@ -3430,6 +3572,7 @@ async function loadLoanStanding() {
   try {
     const elig = await apiGet("loans.eligibility", { groupId });
     renderLoanStanding(elig);
+    if (elig && Array.isArray(elig.bookingMonths)) fillBookingMonths(elig.bookingMonths);
   } catch (error) {
     if (error instanceof ApiError && error.status === 401) {
       redirectToLogin();
@@ -3712,6 +3855,8 @@ async function handleLoanSubmit(event) {
       principalAmount,
       repaymentPeriod: Number(repaymentPeriod),
       purpose,
+      // The month the member needs the money ("2027-02"); the server checks it against its own list.
+      targetMonth: document.getElementById("loanTargetMonth")?.value || "",
       // Sent always; the server ignores empty ones and enforces the group's own
       // policy. Client-side "is this required" is UX only — see
       // renderGuarantorFields().
@@ -3729,7 +3874,7 @@ async function handleLoanSubmit(event) {
 
     closeLoanModal();
     document.getElementById("loanRequestForm")?.reset();
-    showToast("Loan request submitted — awaiting admin approval.", "success");
+    showToast("Loan booking sent. The group can see it under Loans in the group; the admins approve it when the month starts.", "success");
 
     if (currentGroup && currentGroup.groupId) {
       await loadDashboard(currentGroup.groupId);

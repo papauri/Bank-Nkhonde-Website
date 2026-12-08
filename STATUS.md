@@ -268,6 +268,34 @@ Plan detail and progress live in `.claude/LAUNCH_PLAN.md` (created by the planne
       quick period switching can let an older reply overwrite the table.
       QUEUE NOW: U10 dates+times -> U14 sortable/resizable columns -> C13 Activity -> C14 statement -> U11 Rules
       redesign -> U13 follow-up table -> then the C2b..B2 queue above.
+    - 2026-12-08 later: U10 dates+times 0cb774e; retired interest_penalties_sql.js deleted 09f1ee3 (owner OK + owner git rm);
+      U14 sortable/resizable columns + Payments period-race fix: reviewer PASS + grid_unit ALL PASS (builder full_pass 103/0),
+      UNCOMMITTED: the main-session full_pass was killed for low memory (test rows cleaned, demo group intact). Next session:
+      run `node tests/browser/full_pass.mjs` alone FIRST (the C13 server half is in the tree too), then commit ONLY the U14
+      files (bn_table_grid.js, design-system.css, the 13 *_sql.js + their pages, manage_payments_sql.js, user_dashboard_sql.js,
+      sheet_pass.mjs, NEW tests/browser/grid_unit.mjs; commit message ready in the scratchpad msg_u14.txt or rewrite it).
+      dob-validation.js / modal-utils.js / view_rules_sql.js show as modified with NO content change: do not stage.
+      OWNER DECISION 2026-12-08: leftover service fees at share-out = the ADMIN decides (share equally / carry over / back to
+      who paid) -> task C16 in SIMPLIFY_PLAN (build with C4, spec-check first). Paid seed money is already returned at share-out.
+      HANDOVER (owner asked for a new session): C13 Activity builder was STOPPED mid-run. Its UNREVIEWED, UNTESTED server half
+      sits uncommitted: NEW api/handlers/activity.php, NEW tests/db/ActivityTest.php, edits in api/routes.php, api/handlers/
+      loans.php, api/handlers/rules.php (audit rows). Next session: a fresh builder-critical reads SIMPLIFY_PLAN lines 415-448,
+      reviews/finishes that half (php tests/run.php alone), builds the client (pages/activity.html, scripts/activity_sql.js,
+      sidebar link in nav_sql.js), then reviewer-critical + final-review, main-session full_pass, commit. Then C14 statement.
+    - 2026-12-09: U14 COMMITTED + pushed 068e5a7 (main-session full_pass: ~70 steps all PASS, then its Chrome died for
+      low memory at the Loans screenshot; test rows cleaned with cleanup_rows.php).
+      OWNER 2026-12-09: "members can also book loans in advance and all members can see other members' loan bookings".
+      Owner answers (AskUserQuestion): booking deadline + last loan month = SHOW ONLY (never refused); a booking for a
+      later month is REFUSED at approval until that month starts. Built: loans.targetMonth (DDL on TEST DB + schema.sql),
+      loans.request stores the month (list = this month + 11, capped at the cycle end), loans.eligibility returns the list,
+      loans.approve 409 before the month, loans.transparency `bookings` (no purpose/loanId/guarantors) shown to every member
+      on the dashboard "Loans in the group" card (+ count chip), admin loans list shows "Month needed". tests/db/
+      LoanBookingTest.php 4/4 PASS. NOTE: a pending booking counts as an active loan (max active loans, savings multiple),
+      as pending requests always did. C13's two ActivityTest failures ("expected 17, got 18") are C13's own, not this.
+      reviewer-critical PASS; browser check as a plain member + admin 11/11 PASS (fixture cleaned). COMMITTED + pushed without
+      the two C13 hunks in loans.php (they stay uncommitted for C13). LIVE DB needs `loans.targetMonth CHAR(7) NULL DEFAULT NULL`
+      before this code is deployed. LATER: a form opened just before midnight on the last day of a month and sent after it gets
+      a 422 (pick again).
     - C1a-c root causes found (SIMPLIFY_PLAN "C1 root causes"); fixes BUILT, reviewer-critical RUNNING (builder-critical; payments.php,
       loans.php, dashboard/analytics/payments/interest pages, ContributionsTest).
     - Table fix BUILT (uncommitted: styles/design-system.css "TABLE v3" block at the end, scripts/bn_table_grid.js):

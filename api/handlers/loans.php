@@ -122,7 +122,7 @@ if (!function_exists('loan_fetch_row')) {
             . 'l.interestRateMonth1, l.interestRateMonth2, l.interestRateMonth3, '
             . 'l.totalInterest, l.totalRepayment, l.monthlyPayment, l.disbursedAmount, l.disbursedAt, '
             . 'l.disbursedBy, l.disbursementMethod, l.requestedAt, l.approvedBy, l.approvedAt, l.rejectedBy, '
-            . 'l.rejectedAt, l.rejectionReason, l.purpose, l.loanType, l.collateral, l.guarantorName, l.guarantorPhone, l.guarantor2Name, l.guarantor2Phone, l.guarantor2Relationship, '
+            . 'l.rejectedAt, l.rejectionReason, l.purpose, l.loanType, l.targetMonth, l.collateral, l.guarantorName, l.guarantorPhone, l.guarantor2Name, l.guarantor2Phone, l.guarantor2Relationship, '
             . 'l.guarantorRelationship, l.amountRepaid, l.remainingBalance, l.penaltiesCharged, '
             . 'l.createdAt, l.updatedAt, l.completedAt, '
             /* Same last-received-payment pair as list_loans(), so the detail
@@ -188,7 +188,10 @@ if (!function_exists('loan_fetch_group_rules')) {
             // Per-group policy (P3-10, LAUNCH_PLAN 3C D1/D2): loansEnabled
             // gates request/force, loanMaxSavingsMultiple gates request/approve,
             // overdueLoanPolicy is copied onto the loan at approval.
-            . 'exitPayoutPolicy, overdueLoanPolicy, loansEnabled, loanMaxSavingsMultiple '
+            . 'exitPayoutPolicy, overdueLoanPolicy, loansEnabled, loanMaxSavingsMultiple, '
+            // Loan bookings in advance (loan_booking_months()): the booking
+            // deadline day and the cycle end that caps the month list.
+            . 'loanBookingDay, cycleDurationEndDate '
             . 'FROM group_rules WHERE groupId = :groupId LIMIT 1'
         );
         $stmt->execute([':groupId' => $groupId]);
@@ -622,7 +625,7 @@ if (!function_exists('list_loans')) {
             . 'l.principalAmount, l.approvedAmount, l.status, l.repaymentPeriod, '
             . 'l.interestRateMonth1, l.interestRateMonth2, l.interestRateMonth3, '
             . 'l.totalInterest, l.totalRepayment, l.monthlyPayment, l.disbursedAmount, l.disbursedAt, '
-            . 'l.requestedAt, l.approvedAt, l.rejectedAt, l.rejectionReason, l.purpose, l.loanType, '
+            . 'l.requestedAt, l.approvedAt, l.rejectedAt, l.rejectionReason, l.purpose, l.loanType, l.targetMonth, '
             . 'l.amountRepaid, l.remainingBalance, l.penaltiesCharged, l.createdAt, l.updatedAt, l.completedAt, '
             /* Last payment actually RECEIVED against this loan. APPROVED only —
                a pending repayment is a claim, not money in the box, and showing
@@ -808,7 +811,9 @@ if (!function_exists('group_loan_transparency')) {
      *
      * WHAT IT DOES NOT EXPOSE, deliberately: no contact details, no proof-of-
      * payment documents, no collateral or guarantor records, no penalty figures,
-     * no per-instalment schedule. Only what a member needs to judge the group's
+     * no per-instalment schedule, and for open loan bookings no purpose and no
+     * loanId (owner 2026-12-09: every member sees who has booked how much, for
+     * which month). Only what a member needs to judge the group's
      * lending: who borrowed, how much, and how much is still owed. "Still
      * owed" (totalOwed) is the all-in figure (P3-12), one total with no
      * penalty / rollover breakdown.
@@ -990,9 +995,51 @@ if (!function_exists('group_loan_transparency')) {
         // clamping to zero, because a negative pot is a real signal.
         $availableMinor = $contributedMinor + $repaidMinor - $disbursedMinor;
 
+        /* --- LOAN BOOKINGS: requests still waiting (owner 2026-12-09, "all
+           members can see other members' loan bookings"), so the group knows
+           who has asked for how much and for which month before the meeting.
+           Same privacy line as above: name, amount, term, month, when booked.
+           NEVER the purpose (it can say "medical" and carry free text), never
+           guarantors, never the loanId (the key loans.get takes). Active
+           members only, like the list above. --- */
+        $bookingRules = loan_fetch_group_rules($pdo, $groupId);
+        $stmt = $pdo->prepare(
+            'SELECT l.borrowerId, COALESCE(m.fullName, u.fullName, l.borrowerName) AS fullName, '
+            . 'l.loanNumber, l.principalAmount, l.repaymentPeriod, l.targetMonth, l.requestedAt '
+            . 'FROM loans l '
+            . 'JOIN members m ON m.groupId = l.groupId AND m.uid = l.borrowerId '
+            . 'LEFT JOIN users u ON u.uid = l.borrowerId '
+            . "WHERE l.groupId = :groupId AND l.status = 'pending' AND m.status = 'active' "
+            . 'ORDER BY (l.targetMonth IS NULL) ASC, l.targetMonth ASC, l.requestedAt ASC, l.loanNumber ASC'
+        );
+        $stmt->execute([':groupId' => $groupId]);
+        $bookings = [];
+        $bookedMinor = 0;
+        foreach ($stmt->fetchAll() as $row) {
+            $amountMinor = money_to_minor(trim((string) ($row['principalAmount'] ?? '0.00')));
+            $bookedMinor += $amountMinor;
+            $month = $row['targetMonth'] !== null && $row['targetMonth'] !== '' ? (string) $row['targetMonth'] : null;
+            $deadline = $month !== null ? loan_booking_deadline($month, $bookingRules) : null;
+            $bookedOn = $row['requestedAt'] !== null ? substr((string) $row['requestedAt'], 0, 10) : null;
+            $bookings[] = [
+                'uid' => (string) $row['borrowerId'],
+                'fullName' => $row['fullName'] ?? 'Unknown',
+                'loanNumber' => $row['loanNumber'],
+                'amount' => money_from_minor($amountMinor),
+                'repaymentPeriod' => (int) $row['repaymentPeriod'],
+                'targetMonth' => $month,
+                'targetMonthLabel' => $month !== null ? loan_month_label($month) : null,
+                'requestedAt' => $row['requestedAt'],
+                'deadline' => $deadline,
+                // Booked after the group's booking deadline: shown, never refused.
+                'late' => $deadline !== null && $bookedOn !== null && $bookedOn > $deadline,
+            ];
+        }
+
         json_response([
             'groupId' => $groupId,
             'members' => $members,
+            'bookings' => $bookings,
             'summary' => [
                 'memberCount' => count($members),
                 'totalBorrowed' => money_from_minor($totalBorrowedMinor),
@@ -1005,6 +1052,8 @@ if (!function_exists('group_loan_transparency')) {
                 'repaymentsReceived' => money_from_minor($repaidMinor),
                 'disbursed' => money_from_minor($disbursedMinor),
                 'availableToLend' => money_from_minor($availableMinor),
+                'bookedCount' => count($bookings),
+                'bookedTotal' => money_from_minor($bookedMinor),
                 'month' => (new DateTimeImmutable('now'))->format('F Y'),
             ],
         ]);
@@ -1099,6 +1148,108 @@ if (!function_exists('loan_schedule_due_date')) {
     }
 }
 
+if (!function_exists('loan_month_label')) {
+    /** 'YYYY-MM' -> 'February 2027'. */
+    function loan_month_label(string $ym): string
+    {
+        $d = DateTimeImmutable::createFromFormat('!Y-m', $ym);
+
+        return $d === false ? $ym : $d->format('F Y');
+    }
+}
+
+if (!function_exists('loan_booking_deadline')) {
+    /**
+     * Booking deadline for a loan wanted in month $ym: the group's booking day
+     * in the month BEFORE (the rule the members read in "Important dates":
+     * "15th of the month before"), clamped to that month's length. Null when
+     * the group sets no booking day. SHOWN ONLY, never refused (owner,
+     * 2026-12-09: "Show only").
+     */
+    function loan_booking_deadline(string $ym, ?array $rules): ?string
+    {
+        $day = $rules['loanBookingDay'] ?? null;
+        if ($day === null || $day === '' || (int) $day < 1) {
+            return null;
+        }
+        $month = DateTimeImmutable::createFromFormat('!Y-m', $ym);
+        if ($month === false) {
+            return null;
+        }
+        $before = $month->modify('-1 month');
+        $d = min((int) $day, (int) $before->format('t'));
+
+        return $before->setDate((int) $before->format('Y'), (int) $before->format('n'), $d)->format('Y-m-d');
+    }
+}
+
+if (!function_exists('loan_booking_months')) {
+    /**
+     * The months a member may book a loan for: this month and the next 11,
+     * stopping at the cycle's last month when the group's cycle end is set and
+     * not already past (an ended cycle with no new end date must not leave the
+     * member with nothing to pick). ONE source for both the form's month list
+     * (loans.eligibility) and the request gate (loan_validate_target_month).
+     *
+     * @return list<array{value:string,label:string,deadline:?string,late:bool}>
+     */
+    function loan_booking_months(?array $rules, ?DateTimeImmutable $now = null): array
+    {
+        $now = $now ?? new DateTimeImmutable('now');
+        $first = $now->modify('first day of this month')->setTime(0, 0, 0);
+        $today = $now->format('Y-m-d');
+
+        $lastValue = $first->modify('+11 month')->format('Y-m');
+        $end = trim((string) ($rules['cycleDurationEndDate'] ?? ''));
+        if ($end !== '') {
+            $endMonth = substr($end, 0, 7);
+            if (preg_match('/^\d{4}-\d{2}$/', $endMonth) === 1
+                && $endMonth >= $first->format('Y-m') && $endMonth < $lastValue) {
+                $lastValue = $endMonth;
+            }
+        }
+
+        $months = [];
+        for ($i = 0; $i < 12; $i++) {
+            $value = $first->modify('+' . $i . ' month')->format('Y-m');
+            if ($value > $lastValue) {
+                break;
+            }
+            $deadline = loan_booking_deadline($value, $rules);
+            $months[] = [
+                'value' => $value,
+                'label' => loan_month_label($value),
+                'deadline' => $deadline,
+                'late' => $deadline !== null && $today > $deadline,
+            ];
+        }
+
+        return $months;
+    }
+}
+
+if (!function_exists('loan_validate_target_month')) {
+    /**
+     * The month a booking is for, or null when none was given (an older form;
+     * the loan then behaves exactly as before). Anything else must be one of
+     * loan_booking_months(), or the request is refused.
+     */
+    function loan_validate_target_month($raw, ?array $rules): ?string
+    {
+        if ($raw === null || (is_string($raw) && trim($raw) === '')) {
+            return null;
+        }
+        $value = is_string($raw) ? trim($raw) : '';
+        $months = loan_booking_months($rules);
+        if (!in_array($value, array_column($months, 'value'), true)) {
+            json_error('Choose the month you need the money from the list: '
+                . $months[0]['label'] . ' to ' . $months[count($months) - 1]['label'] . '.', 422);
+        }
+
+        return $value;
+    }
+}
+
 if (!function_exists('request_loan')) {
     function request_loan(): void
     {
@@ -1138,6 +1289,10 @@ if (!function_exists('request_loan')) {
         // Fail fast: refuse the request rather than accept a loan we could never
         // price at approval.
         loan_guard_calculation_method($rules);
+
+        // Booking in advance (owner 2026-12-09): the month the member needs the
+        // money. Null = not given (older form), the loan behaves as before.
+        $targetMonth = loan_validate_target_month($body['targetMonth'] ?? null, $rules);
 
         $maxAmountMinor = loan_max_amount_minor($rules);
         if ($maxAmountMinor !== null && $principalMinor > $maxAmountMinor) {
@@ -1197,14 +1352,14 @@ if (!function_exists('request_loan')) {
             . '(loanId, groupId, loanNumber, borrowerId, borrowerName, borrowerEmail, '
             . 'principalAmount, status, repaymentPeriod, '
             . 'interestRateMonth1, interestRateMonth2, interestRateMonth3, '
-            . 'totalInterest, totalRepayment, monthlyPayment, requestedAt, purpose, loanType, '
+            . 'totalInterest, totalRepayment, monthlyPayment, requestedAt, purpose, loanType, targetMonth, '
             . 'collateral, guarantorName, guarantorPhone, guarantorRelationship, '
             . 'guarantor2Name, guarantor2Phone, guarantor2Relationship, '
             . 'amountRepaid, remainingBalance, penaltiesCharged, createdAt, updatedAt) '
             . 'VALUES (:loanId, :groupId, :loanNumber, :borrowerId, :borrowerName, :borrowerEmail, '
             . ":principalAmount, 'pending', :repaymentPeriod, "
             . ':rate1, :rate2, :rate3, '
-            . ":totalInterest, :totalRepayment, :monthlyPayment, NOW(), :purpose, :loanType, "
+            . ":totalInterest, :totalRepayment, :monthlyPayment, NOW(), :purpose, :loanType, :targetMonth, "
             . ':collateral, :guarantorName, :guarantorPhone, :guarantorRelationship, '
             . ':guarantor2Name, :guarantor2Phone, :guarantor2Relationship, '
             . ":amountRepaid, :remainingBalance, :penaltiesCharged, NOW(), NOW())"
@@ -1229,6 +1384,7 @@ if (!function_exists('request_loan')) {
             ':monthlyPayment' => '0.00',
             ':purpose' => $purpose,
             ':loanType' => $loanType,
+            ':targetMonth' => $targetMonth,
             ':collateral' => loan_optional_text($body['collateral'] ?? null),
             // From loan_validate_guarantors(), which has already enforced the
             // group's policy and normalised the slots — NOT re-read from the
@@ -1596,6 +1752,12 @@ if (!function_exists('loan_eligibility_endpoint')) {
             // is what actually decides.
             'contributed' => money_from_minor((int) ($standing['contributedMinor'] ?? 0)),
             'exposure' => loan_exposure_assessment($standing),
+            // Booking in advance: the months the form offers are exactly the
+            // months request_loan() accepts (same helper). Deadlines are shown,
+            // never enforced.
+            'bookingMonths' => loan_booking_months($rules),
+            'bookingDay' => isset($rules['loanBookingDay']) && $rules['loanBookingDay'] !== ''
+                ? (int) $rules['loanBookingDay'] : null,
         ];
 
         // Optional schedule preview: never let a bad/absent principal or
@@ -1694,6 +1856,15 @@ if (!function_exists('approve_loan')) {
 
         if ($loan['status'] !== 'pending') {
             json_error('Only a pending loan can be approved.', 409);
+        }
+
+        // A loan booked for a later month is approved when that month starts
+        // (owner 2026-12-09): repayments are dated from approval, so an early
+        // approval would start them before the money is handed out.
+        $bookedFor = (string) ($loan['targetMonth'] ?? '');
+        if ($bookedFor !== '' && $bookedFor > (new DateTimeImmutable('now'))->format('Y-m')) {
+            json_error('This loan is booked for ' . loan_month_label($bookedFor)
+                . '. It can be approved from 1 ' . loan_month_label($bookedFor) . ', when the money is given out.', 409);
         }
 
         $approvedRaw = $body['approvedAmount'] ?? null;
