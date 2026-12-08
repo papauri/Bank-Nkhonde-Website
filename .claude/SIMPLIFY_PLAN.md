@@ -222,6 +222,8 @@ OPEN QUESTIONS FOR THE OWNER (answered above):
   reason (like expense void) as a follow-up FEATURE; until then the admin corrects with a member-side adjustment only.
 
 ## LATER (from reviews, 2026-12-07)
+- C13 (86a939c): nothing writes loans.disbursedAt, so "Loan paid out" rows come only from old data; payment types other than seed/monthly are labelled "Service fee"; a huge page number returns 500; every member sees "Passed away" / "Removed" rows (owner to confirm).
+- Bookings (a3af1d6): a form opened just before midnight on a month's last day and sent after it gets a 422 (pick again).
 - C1 (2c41080): c1b test uses only seed money (bar 0): add a past-month contribution paid this month, assert received = bar + it.
 - C1: a top-up rewrites paidAt (payments.php ~3317), so the whole row counts in the top-up month.
 - C1: browser money sums remain at manage_payments_sql.js ~971 (category cards) and analytics_sql.js ~324/342/457 -> fold into U2/U7.
