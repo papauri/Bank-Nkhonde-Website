@@ -31,7 +31,7 @@ import {
   redirectToLogin,
 } from "./api.js";
 import {imageProblem, postImageForm, safeLocalPath} from "./image_upload.js?v=20261204";
-import {initSpaRouter} from "./spa-router.js?v=20261204";
+import {initSpaRouter} from "./spa-router.js?v=20261208";
 import {formatDate} from "./ui.js?v=20261209";
 import {initializeNotifications, cleanupNotifications} from "./notifications-handler_sql.js";
 
@@ -754,6 +754,46 @@ function renderUserSidebarNav(user, opts) {
 }
 
 /**
+ * The view (shell) the person is in, remembered for the tab so a page shared
+ * by both shells (Settings) can render the one they came from. Written by
+ * initNav on every page render; cleared on logout.
+ * @return {"admin"|"user"|null}
+ */
+export function readView() {
+  try {
+    const v = sessionStorage.getItem("viewMode");
+    return v === "admin" || v === "user" ? v : null;
+  } catch (error) {
+    return null;
+  }
+}
+
+/** @param {"admin"|"user"} view The view the page just rendered. */
+function rememberView(view) {
+  try {
+    sessionStorage.setItem("viewMode", view);
+  } catch (error) {
+    // Storage blocked: the shared page falls back to the user view.
+  }
+}
+
+/**
+ * Whether the caller is an admin in at least one group (same rule as the
+ * "Admin View" switch). A failed lookup counts as "no", so a shared page
+ * falls back to the user shell.
+ * @return {Promise<boolean>}
+ */
+async function administersAGroup() {
+  try {
+    const groups = await listMyGroups();
+    return Array.isArray(groups) &&
+      groups.some((g) => g && ADMIN_ROLES.includes(g.myRole));
+  } catch (error) {
+    return false;
+  }
+}
+
+/**
  * Insert the "Admin View" switch link into the already-rendered user-sidebar
  * footer and mobile bottom-nav. Idempotent — a second call (e.g. an SPA
  * re-render) is a no-op. Used only on the user shell, once the caller is
@@ -1078,9 +1118,10 @@ function updateCurrentDate(dateEl) {
 /**
  * Initialize navigation for the current page.
  * @param {Object} options
- * @param {"user"|"admin"|"user-sidebar"} options.variant Which nav surface to
- *     render ("admin" renders the admin sidebar; "user-sidebar" and the
- *     legacy "user" alias both render the user-sidebar shell).
+ * @param {"user"|"admin"|"user-sidebar"|"auto"} options.variant Which nav
+ *     surface to render ("admin" renders the admin sidebar; "user-sidebar" and
+ *     the legacy "user" alias both render the user-sidebar shell; "auto" =
+ *     the remembered view, user by default, admin only for a group admin).
  * @param {string} [options.activePage] Nav identifier to mark active.
  * @param {string} [options.pageTitle] Topbar title.
  * @return {Promise<Object|null>} The session user (or null if the session
@@ -1096,11 +1137,22 @@ export async function initNav(options = {}) {
     user = null;
   }
 
-  if (variant === "admin") {
+  // "auto" (Settings, linked from both shells) = the shell the person came
+  // from: the remembered view, "user" when there is none, and never "admin"
+  // for someone who administers no group.
+  let shell = variant;
+  if (variant === "auto") {
+    const wantsAdmin = readView() === "admin";
+    shell = wantsAdmin && await administersAGroup() ? "admin" : "user";
+  }
+
+  if (shell === "admin") {
+    rememberView("admin");
     renderAdminNav(user, options);
   } else {
     // "user-sidebar" is the only live user variant; "user" is kept as an
     // alias to the same sidebar shell for any stray/legacy page.
+    rememberView("user");
     renderUserSidebarNav(user, options);
   }
 

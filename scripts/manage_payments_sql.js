@@ -77,7 +77,7 @@ import {
 } from "./api.js";
 import { formatCurrency, formatCurrencyFromMinor } from "./utils_financial.js";
 import { isOutOfCycleMonth } from "./obligation_months.js";
-import { attachCardInfo, infoContent, pageStatInfo } from "./card_info.js";
+import { attachColumnHelp } from "./column_help.js";
 import { setTabCount, markTabSelected, setParam } from "./bn_list_ui.js";
 import { emptyState, skeletonRows, renderQuickAmounts, actionBarRight, hideIfSingleGroup } from "./ui.js?v=20261210";
 import { attachAmountInput, plainAmountText } from "./amount_input.js?v=20261213";
@@ -119,6 +119,12 @@ export async function init() {
   // Spreadsheet view of the payments list. This page has no pager of its own, so the grid pages it (10/25/50/All).
   const paymentsTable = pendingPaymentsList()?.closest("table");
   if (paymentsTable) enhanceTable(paymentsTable, { label: "Payments" });
+  // "Money by type" (C15): a "?" on each column; the grid sorts nothing here because the All row is a totals row.
+  const byTypeTable = document.getElementById("moneyByTypeTable");
+  if (byTypeTable) {
+    attachColumnHelp(byTypeTable, BY_TYPE_HELP);
+    enhanceTable(byTypeTable, { label: "Money by type", key: "money-by-type", pager: false });
+  }
   try {
     currentUser = await requireSession(); // redirects to login on 401
   } catch (error) {
@@ -280,7 +286,7 @@ function setupEventListeners() {
   document.getElementById("filterByMember")?.addEventListener("change", renderCurrentTab);
   document.getElementById("filterByPaymentType")?.addEventListener("change", renderCurrentTab);
   document.getElementById("filterByMonth")?.addEventListener("change", renderCurrentTab);
-  document.getElementById("acctPeriodFilter")?.addEventListener("change", renderAccountantSummary);
+  document.getElementById("acctPeriodFilter")?.addEventListener("change", loadByType);
   document.getElementById("clearFiltersBtn")?.addEventListener("click", () => {
     const memberFilter = document.getElementById("filterByMember");
     const typeFilter = document.getElementById("filterByPaymentType");
@@ -452,6 +458,7 @@ async function loadGroupData() {
     // money) rather than just the payments list (which only has rows for
     // payments that have been recorded).
     await loadCompliance();
+    await loadByType();
     renderAccountantSummary();
     renderCurrentTab();
     renderPendingPreview();
@@ -571,71 +578,121 @@ async function loadGroupRules() {
   }
 }
 
-// ── Accounting summary (status banner + period totals + follow-up list) ──────
-// Whether a payment's actual date (paidAt, falling back to createdAt) falls in
-// the selected reporting period. Relative periods (month/quarter/year) are
-// scoped to the current calendar year; q1–q4 pick a specific quarter of it.
-function inAcctPeriod(dateStr, period) {
-  if (period === "all") return true;
-  const d = new Date(dateStr);
-  if (Number.isNaN(d.getTime())) return false;
-  const now = new Date();
-  if (d.getFullYear() !== now.getFullYear()) return false;
-  switch (period) {
-    case "month": return d.getMonth() === now.getMonth();
-    case "year": return true;
-    default: return true;
+// ── Money by type (SIMPLIFY_PLAN C15, owner 2026-12-08) ──────────────────────
+// ONE table from ONE server read (payments.byType): seed money, monthly
+// contributions, service fee, late fees and All types, for the period picked.
+// Every figure is the server's own string; the browser adds nothing up.
+
+/** The existing tab each "Money by type" row opens. */
+const BY_TYPE_TAB = {
+  seed_money: "seed",
+  monthly_contribution: "monthly",
+  service_fee: "servicefee",
+  late_fees: "arrears",
+};
+
+/** The "?" on each column: what it counts, from where, for which period. */
+const BY_TYPE_HELP = {
+  "Due so far": "What the group's rules have asked active members for so far. This month: this month's "
+    + "contribution plus any seed money or service fee due this month. This year and Whole cycle: everything "
+    + "the cycle has asked for up to today (the cycle is counted within this calendar year, so the two match). "
+    + "Months closed at a share-out are not counted. Late fees: the fees charged, paid plus still owed.",
+  "Paid": "Approved payments toward what is due in this row, from the payment records. Payments waiting for "
+    + "approval are not counted. Late fees: contribution late fees paid.",
+  "Still owed": "What members still owe of it today, late or not yet due, for the period picked. Late fees: "
+    + "what is still unpaid today.",
+  "Overdue": "The part of Still owed whose due date has passed today. For the whole cycle the All row is the "
+    + "dashboard's Overdue plus Late fees.",
+  "Received in period": "Money received in the period picked, by the date it was paid, whatever month it was "
+    + "owed for. This month, this year, or Whole cycle (since the last share-out; all time if there was none). "
+    + "Approved payments only. Loan repayments and loan late fees are not included.",
+};
+
+/** Latest payments.byType response for the selected group and period, or null. */
+let byTypeData = null;
+
+/** Load the "Money by type" figures for the picked period. */
+async function loadByType() {
+  if (!selectedGroupId) return;
+  const groupAtCall = selectedGroupId;
+  const period = document.getElementById("acctPeriodFilter")?.value || "month";
+  let data = null;
+  try {
+    data = await apiGet("payments.byType", {groupId: groupAtCall, period});
+  } catch (error) {
+    data = null;
   }
+  if (groupAtCall !== selectedGroupId) return; // the admin picked another group meanwhile
+  byTypeData = data;
+  renderByType();
 }
 
-/**
- * One figure tile in the accounting summary.
- *
- * @param {string} label
- * @param {string} value
- * @param {string} cls emphasis class ("pos" | "neg" | "warn" | "")
- * @param {{onClick: (function()|undefined), info: (string|undefined)}=} opts
- *     onClick makes the whole tile a button that drills into the matching
- *     list; info adds the "i" explainer.
- */
-function acctTotalTile(label, value, cls, opts = {}) {
-  // A tile that drills down is a real <button> so it is keyboard-operable and
-  // announced as interactive — not a div with a click handler.
-  const tile = document.createElement(opts.onClick ? "button" : "div");
-  tile.className = opts.onClick ? "bn-stat-link" : "bn-stat";
-  if (opts.onClick) {
-    tile.type = "button";
-    tile.addEventListener("click", opts.onClick);
-  }
+/** Open the existing list tab for a type and scroll to it. */
+function openTypeTab(type) {
+  const tab = BY_TYPE_TAB[type];
+  if (!tab) return;
+  const button = document.querySelector(`.payment-tab[data-tab="${tab}"]`);
+  if (button) button.style.display = ""; // the Service fee tab ships hidden
+  activateTab(tab);
+  setParam("tab", tab);
+  document.getElementById("paymentsListSection")?.scrollIntoView({behavior: "smooth", block: "start"});
+}
 
-  const l = document.createElement("div");
-  l.className = "bn-stat-label";
-  l.setAttribute("data-info-label", "");
-  l.textContent = label;
-  const v = document.createElement("div");
-  v.className = "bn-stat-value" + (cls === "pos" ? " is-success" : cls === "neg" ? " is-danger" : cls === "warn" ? " is-warning" : "");
-  v.textContent = value;
-  tile.append(l, v);
-
-  if (opts.info) {
-    /* A plain string used to be passed straight through as the panel's whole
-       body, so these tiles opened as one unlabelled paragraph — no title, no
-       derivation rows — while the stat tiles above them opened as a titled,
-       itemised panel. Wrapping it here fixes every tile on the page at once,
-       including any added later.
-       `rows` is resolved at OPEN time so it reflects the current period filter. */
-    attachCardInfo(tile, {
-      label: `About ${label}`,
-      content: (host) =>
-        infoContent({
-          title: label,
-          description: opts.info,
-          rows: typeof opts.rows === "function" ? opts.rows() : opts.rows,
-          action: opts.action,
-        })(host),
-    });
+/** Render the "Money by type" rows; the bold All row stays last (the grid never sorts it). */
+function renderByType() {
+  const body = document.getElementById("moneyByTypeBody");
+  if (!body) return;
+  body.textContent = "";
+  const rows = Array.isArray(byTypeData?.rows) ? byTypeData.rows : [];
+  if (!rows.length) {
+    const tr = document.createElement("tr");
+    const td = document.createElement("td");
+    td.colSpan = 6;
+    td.style.cssText = "text-align: center; color: var(--bn-gray);";
+    td.textContent = "The money figures could not be loaded. Reload the page to try again.";
+    tr.appendChild(td);
+    body.appendChild(tr);
+    return;
   }
-  return tile;
+  const cols = [
+    ["Due so far", "dueSoFar"],
+    ["Paid", "paid"],
+    ["Still owed", "stillOwed"],
+    ["Overdue", "overdue"],
+    ["Received in period", "receivedInPeriod"],
+  ];
+  for (const r of rows) {
+    const tr = document.createElement("tr");
+    tr.dataset.type = String(r.type);
+    const nameTd = document.createElement("td");
+    nameTd.setAttribute("data-label", "Type");
+    if (r.type === "all") {
+      tr.className = "is-total";
+      tr.setAttribute("data-bntg-skip", ""); // totals row: the grid leaves it last
+      nameTd.textContent = r.label || "All types";
+    } else {
+      const link = document.createElement("a");
+      link.href = "#paymentsListSection";
+      link.textContent = r.label;
+      link.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        openTypeTab(r.type);
+      });
+      nameTd.appendChild(link);
+      tr.classList.add("is-clickable");
+      tr.addEventListener("click", () => openTypeTab(r.type));
+    }
+    tr.appendChild(nameTd);
+    for (const [label, key] of cols) {
+      const td = document.createElement("td");
+      td.className = "cell-right";
+      td.setAttribute("data-label", label);
+      td.textContent = formatCurrency(r[key] ?? "0.00");
+      tr.appendChild(td);
+    }
+    body.appendChild(tr);
+  }
 }
 
 /** Latest payments.compliance response for the selected group, or null. */
@@ -667,208 +724,10 @@ async function loadCompliance() {
   // against — that's not an error worth interrupting the page for.
   complianceData = comp;
   groupArrearsData = arrears && arrears.totalArrears != null ? arrears : null;
-  renderCompliance();
   // The Arrears headline waits on groupArrears, so refresh it once that lands.
   // The Accounting Summary quotes both of these, so it has to re-render once
   // they land — otherwise it shows its first-paint figures forever.
   renderAccountantSummary();
-}
-
-/**
- * One "collected vs expected" row: a title, a figure pair, a progress track and
- * a plain-language note. Both scopes of the compliance panel are the same shape,
- * so they are built by the same function — which is also what stops the two from
- * drifting into different visual languages.
- *
- * @param {string} title
- * @param {string} collectedText already-formatted money
- * @param {string} expectedText already-formatted money
- * @param {number} pct server-computed 0-100
- * @param {(Node|string)[]} noteParts
- * @return {HTMLElement}
- */
-function complianceRow(title, collectedText, expectedText, pct, noteParts) {
-  const row = document.createElement("div");
-  row.className = "compliance-row";
-
-  const head = document.createElement("div");
-  head.className = "compliance-head";
-  const titleEl = document.createElement("span");
-  titleEl.className = "compliance-title";
-  titleEl.textContent = title;
-  const figures = document.createElement("span");
-  figures.className = "compliance-figures";
-  const collected = document.createElement("strong");
-  collected.textContent = collectedText;
-  figures.append(collected, document.createTextNode(` of ${expectedText}`));
-  head.append(titleEl, figures);
-  row.appendChild(head);
-
-  const track = document.createElement("div");
-  track.className = "compliance-track";
-  const fill = document.createElement("span");
-  fill.className = "compliance-fill" + (pct < 50 ? " low" : pct < 90 ? " mid" : "");
-  fill.style.width = `${Math.min(Math.max(pct, 0), 100)}%`;
-  track.appendChild(fill);
-  row.appendChild(track);
-
-  const note = document.createElement("div");
-  note.className = "compliance-note";
-  note.append(...noteParts);
-  row.appendChild(note);
-
-  return row;
-}
-
-/** Short human date for a due date, e.g. "31 Jul". */
-function shortDueDate(value) {
-  if (!value) return "";
-  const d = new Date(String(value).replace(" ", "T"));
-  if (Number.isNaN(d.getTime())) return "";
-  return d.toLocaleDateString(undefined, {day: "numeric", month: "short"});
-}
-
-/**
- * Render the group's collection position: THIS MONTH and CYCLE-TO-DATE, as two
- * separate rows, then exactly who owes what.
- *
- * WHY TWO ROWS. These are different questions and the panel used to answer them
- * in one sentence — a month-scoped headline ("0% collected, 50,000 short this
- * month") sitting directly above a cycle-scoped member list whose rows were
- * 60,000 each and summed to 220,000. Nothing reconciled, because nothing was
- * measuring the same thing. The per-member list belongs to the cycle-to-date
- * row and now sums exactly to that row's outstanding figure (the server
- * guarantees it — see group_compliance_summary).
- *
- * Every figure here is rendered, never derived: no client-side money math.
- */
-function renderCompliance() {
-  const host = document.getElementById("acctCompliance");
-  if (!host) return;
-  host.textContent = "";
-
-  const d = complianceData;
-  // Nothing to compare against unless the group actually sets a monthly due.
-  if (!d || !d.monthlyDuePerMember) return;
-  const toDate = d.toDate || null;
-
-  const panel = document.createElement("div");
-  panel.className = "compliance";
-
-  // ── Row 1: the current month, on its own ──────────────────────────────────
-  const monthPct = Number(d.percentCollected) || 0;
-  const monthNote = [];
-  if (monthPct >= 100) {
-    monthNote.push(document.createTextNode(`100% collected · every member has paid for ${d.month}.`));
-  } else if (d.monthIsOverdue) {
-    const s = document.createElement("strong");
-    s.textContent = formatCurrency(d.shortfallThisMonth);
-    monthNote.push(
-      document.createTextNode(`${monthPct}% collected · `),
-      s,
-      document.createTextNode(" still to come in — this month is past its due date.")
-    );
-  } else {
-    // Not yet due: outstanding, but nobody is late. Saying "short" here would
-    // accuse members of missing a deadline that has not arrived.
-    const due = shortDueDate(d.monthDueDate);
-    monthNote.push(
-      document.createTextNode(
-        `${monthPct}% collected · ${formatCurrency(d.shortfallThisMonth)} still expected` +
-        (due ? ` — not due until ${due}.` : " this month.")
-      )
-    );
-  }
-  const monthRow = complianceRow(
-    `${d.month} contributions paid`,
-    formatCurrency(d.collectedThisMonth),
-    formatCurrency(d.expectedThisMonth),
-    monthPct,
-    monthNote
-  );
-  monthRow.classList.add("has-info");
-  monthRow.querySelector(".compliance-title")?.setAttribute("data-info-label", "");
-  attachCardInfo(monthRow, {
-    label: `About ${d.month} contributions paid`,
-    content: infoContent({
-      title: `${d.month} contributions paid`,
-      description:
-        `Monthly contributions paid FOR ${d.month} ${d.year}, against what the group's rules ask for that month. `
-        + "It does not include seed money, service fees, late fees or money paid this month for earlier months; "
-        + "the \"Money received\" card counts everything paid in the period, whatever month it was for.",
-      rows: [
-        [`${d.month} contributions paid`, formatCurrency(d.collectedThisMonth)],
-        ["Expected this month", formatCurrency(d.expectedThisMonth)],
-        ["Still expected", formatCurrency(d.shortfallThisMonth)],
-      ],
-    }),
-  });
-  panel.appendChild(monthRow);
-
-  // ── Row 2: cycle-to-date — the row the member list reconciles to ───────────
-  if (toDate) {
-    const toDatePct = Number(toDate.percentCollected) || 0;
-    const monthsCounted = Array.isArray(toDate.monthsCounted) ? toDate.monthsCounted.length : 0;
-    const toDateNote = [];
-
-    if (Number(d.membersOwing) === 0) {
-      toDateNote.push(
-        document.createTextNode(`${toDatePct}% collected · all ${d.memberCount} members are fully paid up.`)
-      );
-    } else {
-      const owingEl = document.createElement("strong");
-      owingEl.textContent = `${d.membersOwing} of ${d.memberCount} members`;
-      toDateNote.push(
-        document.createTextNode(`${toDatePct}% collected · `),
-        owingEl,
-        document.createTextNode(` owe ${formatCurrency(toDate.outstanding)}`)
-      );
-      // Overdue vs not-yet-due is the difference between a follow-up list and a
-      // calendar. Only the overdue half is anybody's fault.
-      if (Number(d.membersBehind) > 0) {
-        const lateEl = document.createElement("strong");
-        lateEl.textContent = `${formatCurrency(toDate.overdue)} overdue`;
-        toDateNote.push(document.createTextNode(" · "), lateEl);
-        toDateNote.push(
-          document.createTextNode(` across ${d.membersBehind} member${Number(d.membersBehind) === 1 ? "" : "s"}.`)
-        );
-      } else {
-        toDateNote.push(document.createTextNode(" · nothing is overdue yet."));
-      }
-    }
-
-    // ONE plain line instead of a second bar: the same server figures, with the full breakdown in its "?".
-    const row = document.createElement("div");
-    row.className = "acct-line";
-    const lead = document.createElement("strong");
-    lead.setAttribute("data-info-label", "");
-    lead.textContent = monthsCounted === 0
-      ? "Since the group started this year (seed money): "
-      : `Since the group started this year (seed money + ${monthsCounted} month${monthsCounted === 1 ? "" : "s"}): `;
-    row.append(lead, document.createTextNode(" "), ...toDateNote);
-    attachCardInfo(row, {
-      label: "About since the group started this year",
-      content: infoContent({
-        title: "Since the group started this year",
-        description:
-          "Everything the group's rules have actually asked for since the cycle began: seed money once per "
-          + "member, plus one contribution per member for each month of the cycle that has started. Months "
-          + "before the cycle started were never owed, and months that have not begun are not counted.",
-        rows: [
-          ["Months counted", String((toDate.monthsCounted || []).length)],
-          ["Of those, overdue", String((toDate.overdueMonths || []).length)],
-          ["Expected", formatCurrency(toDate.expected)],
-          ["Paid", formatCurrency(toDate.collected)],
-          ["Still owed", formatCurrency(toDate.outstanding)],
-          ["Overdue", formatCurrency(toDate.overdue)],
-          ["Not yet due", formatCurrency(toDate.notYetDue)],
-        ],
-      }),
-    });
-    panel.appendChild(row);
-  }
-
-  host.appendChild(panel);
 }
 
 /**
@@ -906,82 +765,6 @@ function revealServiceFeeTab() {
   if (serviceFeeTab && hasServiceFee) serviceFeeTab.style.display = "";
 }
 
-/* ── Info-panel derivations for the period tiles ─────────────────────────────
-   DELIBERATELY COUNTS AND PER-ROW FIGURES ONLY — these helpers never add money
-   up. `collected` on the tile above is already summed in the browser (a
-   pre-existing A2 violation on this page, left alone here rather than
-   compounded); bucketing those same rows into per-type money subtotals would
-   add a second client-side total that could drift from the first. A count is
-   not money, and a row's own `amountPaid` is the server's figure for that row.
-──────────────────────────────────────────────────────────────────────────── */
-
-/** Payments in the selected period, settled only. */
-function settledInPeriod() {
-  const period = document.getElementById("acctPeriodFilter")?.value || "all";
-  return allPayments.filter(
-    (p) =>
-      inAcctPeriod(p.paidAt || p.createdAt, period) &&
-      SETTLED_STATUSES.includes(p.approvalStatus),
-  );
-}
-
-/** How many settled payments of each type, each expandable to the actual rows. */
-function collectedByTypeRows() {
-  const rows = settledInPeriod();
-  if (!rows.length) return undefined;
-  const types = new Map();
-  for (const p of rows) {
-    const key = String(p.paymentType || "other");
-    if (!types.has(key)) types.set(key, []);
-    types.get(key).push(p);
-  }
-  return [...types.entries()].map(([type, list]) => ({
-    label: paymentTypeName(type),
-    value: `${list.length} payment${list.length === 1 ? "" : "s"}`,
-    detail: () =>
-      list.map((p) => [
-        `${memberName(p.uid)}${p.month ? ` · ${p.month}` : ""}`,
-        formatCurrency(p.amountPaid ?? "0.00"),
-      ]),
-    detailLabel: `Show the ${paymentTypeName(type)} payments`,
-  }));
-}
-
-/** Each pending payment, with its own server amount. Nothing totalled. */
-function pendingByMemberRows() {
-  const rows = allPayments.filter((p) => p.approvalStatus === "pending");
-  if (!rows.length) return undefined;
-  return rows.map((p) => [
-    `${memberName(p.uid)} · ${paymentTypeName(p.paymentType)}`,
-    formatCurrency(p.amountPaid ?? "0.00"),
-  ]);
-}
-
-/**
- * Plain-language name for the period selector's value, so a tile can carry its
- * own scope in its label instead of leaving the reader to check the dropdown.
- * @param {string} period
- * @return {string}
- */
-function acctPeriodLabel(period) {
-  const map = {
-    all: "All time",
-    month: "This month",
-    year: "This year",
-  };
-  return map[String(period)] || "Selected period";
-}
-
-/** Human label for a payment type enum. */
-function paymentTypeName(type) {
-  const map = {
-    seed_money: "Seed money",
-    monthly_contribution: "Monthly contribution",
-    service_fee: "Service fee",
-  };
-  return map[String(type)] || "Other";
-}
-
 function renderAccountantSummary() {
   const section = document.getElementById("accountantSummary");
   if (!section) return;
@@ -991,24 +774,10 @@ function renderAccountantSummary() {
   }
   section.style.display = "";
 
-  const period = document.getElementById("acctPeriodFilter")?.value || "all";
-
-  // Period counts — scoped to the selected reporting period by the real date.
-  // Money received is NOT added up here (C1b): it is the server's
-  // compliance.receivedInPeriod[period], by pay date on the server clock.
-  // Waiting for approval is everything waiting now, not scoped to the period (as its "?" says).
-  const pending = allPayments.filter((p) => p.approvalStatus === "pending").length;
-  const receivedStr = complianceData?.receivedInPeriod?.[period] ?? null;
-
   /* WHO OWES WHAT — the SERVER's own list, not a re-summation here.
-     This used to bucket the persisted `payments.arrears` column by member in
-     the browser. That produced MWK 204,900.00 against a true MWK 184,900.00,
-     because the column carries rows for months outside the cycle window (a
-     December obligation the group is not yet owed) — the same defect already
-     fixed on the admin dashboard and in the arrears modal.
      `compliance.behind[]` reconciles BY CONSTRUCTION: sum(owed) ===
      toDate.outstanding, and each row carries its own overdue / notYetDue
-     split. Proven live: 5 rows summing to exactly 184,900.00. */
+     split. */
   const behind = Array.isArray(complianceData?.behind) ? complianceData.behind : [];
   const followups = behind
     .map((b) => ({
@@ -1022,88 +791,7 @@ function renderAccountantSummary() {
       overdueMissing: Array.isArray(b.overdueMissing) ? b.overdueMissing : [],
     }))
     .sort((a, b) => b.amt - a.amt);
-
-  // The section's headline figures, all server strings.
-  const toDate = complianceData?.toDate || null;
-  const outstandingStr = toDate ? String(toDate.outstanding) : "0.00";
-  const overdueStr = toDate ? String(toDate.overdue) : "0.00";
-  const notYetDueStr = toDate ? String(toDate.notYetDue) : "0.00";
   const penaltyStr = groupArrearsData ? String(groupArrearsData.penaltyAccrued) : null;
-  const membersBehindN = Number(complianceData?.membersBehind ?? 0);
-  const membersOwingN = Number(complianceData?.membersOwing ?? 0);
-
-  // Period totals tiles.
-  const totals = document.getElementById("acctTotals");
-  if (totals) {
-    totals.textContent = "";
-    const jump = (tab) => () => {
-      activateTab(tab);
-      setParam("tab", tab);
-      document.getElementById("pendingPaymentsList")
-        ?.scrollIntoView({behavior: "smooth", block: "start"});
-    };
-
-    /* EVERY TILE NAMES ITS OWN SCOPE.
-       Three of these four are scoped to the period selector and the fourth is
-       today's live position, and nothing said so — four figures sat in a row
-       looking like one set. The period name is now in the label itself, so a
-       tile cannot be read against the wrong window. */
-    const periodName = acctPeriodLabel(period);
-
-    totals.append(
-      acctTotalTile(
-        period === "month" && complianceData?.month
-          ? `Money received in ${complianceData.month} (any month owed)`
-          : `Money received · ${periodName.toLowerCase()} (any month owed)`,
-        receivedStr != null ? formatCurrency(receivedStr) : "—",
-        "pos", {
-        onClick: jump("recent"),
-        info: `Money actually received ${periodName.toLowerCase()}, by the date it was paid — seed money, `
-          + "contributions and service fees approved or completed, whatever month they were owed for. "
-          + "Pending payments are not counted until an admin approves them. Late fees and loan repayments "
-          + "are not included. The month bar above answers a different question: how much of this month's "
-          + "contribution has been paid.",
-        // Split by what the money was FOR. Each figure is that payment row's own
-        // server amount, bucketed — the tile total is not re-derived from these.
-        rows: () => collectedByTypeRows(),
-      }),
-      acctTotalTile("Waiting for approval · now", String(pending), pending > 0 ? "warn" : "", {
-        onClick: jump("pending"),
-        info: "Payments members have submitted that still need an admin to approve or reject them. "
-          + "Not scoped to the period in Summary: this is everything waiting now.",
-        rows: () => pendingByMemberRows(),
-      }),
-      // The receivable, from the server. Was a browser re-summation of the
-      // persisted arrears column and read 204,900.00 against a true 184,900.00.
-      acctTotalTile("Still owed · today", formatCurrency(outstandingStr), numberOf(outstandingStr) > 0 ? "neg" : "", {
-        onClick: jump("arrears"),
-        info: "What members still owe for the cycle so far — overdue money plus money that is due "
-          + "but not late yet. Today's position, NOT the period selected in Summary. Late fees are "
-          + "charged on top and are shown separately.",
-        rows: () => {
-          const rows = [
-            ["Overdue now", formatCurrency(overdueStr)],
-            ["Not yet due", formatCurrency(notYetDueStr)],
-            ["Still owed in total", formatCurrency(outstandingStr)],
-          ];
-          if (penaltyStr != null) {
-            rows.push(["Late fees (on top)", formatCurrency(penaltyStr)]);
-            if (groupArrearsData && groupArrearsData.totalArrears != null) {
-              rows.push([
-                "Overdue + late fees",
-                formatCurrency(groupArrearsData.totalArrears),
-              ]);
-            }
-          }
-          rows.push(
-            ["Members late", String(membersBehindN)],
-            ["Members with any balance", String(membersOwingN)],
-          );
-          return rows;
-        },
-      }),
-    );
-  }
 
   revealServiceFeeTab();
 

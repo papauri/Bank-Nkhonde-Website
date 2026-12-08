@@ -19,7 +19,7 @@
  */
 
 import {apiGet, apiPost, requireSession, listMyGroups, ApiError, redirectToLogin, apiUrl} from "./api.js";
-import {updateActiveNav} from "./nav_sql.js?v=20261204";
+import {updateActiveNav} from "./nav_sql.js?v=20261208";
 import {imageProblem, postImageForm, safeLocalPath} from "./image_upload.js?v=20261204";
 import {attachAmountInput, setAmountValue, plainAmountText} from "./amount_input.js?v=20261213";
 

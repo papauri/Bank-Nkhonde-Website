@@ -620,7 +620,7 @@ async function moneyPagesFlow(ctx) {
     const help = await main.js(`!!document.querySelector('#cashLeftRow .bn-info-toggle')`);
     return { ok: cash != null && num(shown) === num(cash) && gone && help, detail: `shown="${shown}" server=${cash}; sectionsGone=${gone}; help=${help}` };
   });
-  await step('money pages', 'Payments: action bar (Record payment + More), 3 period options, no banner, no category cards, one Remind all', async () => {
+  await step('money pages', 'Payments: action bar (Record payment + More), 3 period options (month, year, cycle), no banner, no Summary cards, one Remind all', async () => {
     await main.nav('/pages/manage_payments.html');
     await main.waitFor(`!!document.querySelector('.bn-actionbar-right .btn-primary')`, 45000, 'action bar');
     await ctx.sleep(2500);
@@ -631,8 +631,40 @@ async function moneyPagesFlow(ctx) {
       remind:[...document.querySelectorAll('button')].filter(b=>!b.closest('.modal-overlay')&&b.offsetParent!==null&&/^Send reminders$/.test(b.textContent.trim())).length, remindAll:[...document.querySelectorAll('button')].filter(b=>b.offsetParent!==null&&/^Remind all$/.test(b.textContent.trim())).length,
       cards:document.querySelectorAll('#acctTotals > *').length})`);
     const ok = r.primary === 'Record payment' && ['Payment details', 'Edit rates in Rules > Group settings', 'Export to Excel'].every((x) => r.more.includes(x))
-      && r.periods.join() === 'all,month,year' && !r.banner && !r.cats && !r.oldBtn && r.remind === 0 && r.remindAll <= 1 && r.cards <= 3;
+      && r.periods.join() === 'month,year,cycle' && !r.banner && !r.cats && !r.oldBtn && r.remind === 0 && r.remindAll <= 1 && r.cards === 0;
     return { ok, detail: JSON.stringify(r) };
+  });
+  await step('money pages', 'C15 Payments: Money by type shows payments.byType exactly (DOM = server), All row last + bold = sum of the 4 types (month and cycle), a ? per figure column; Seed money opens the Seed tab', async () => {
+    // Still on Payments (the step above). Money parsed as text -> BigInt minor units: no float.
+    const toMinor = (t) => { const m = String(t).replace(/[^0-9.]/g, ''); const [a, b = ''] = m.split('.'); return BigInt(a || '0') * 100n + BigInt((b + '00').slice(0, 2)); };
+    const check = async (period) => {
+      await main.js(`(()=>{const s=document.getElementById('acctPeriodFilter');s.value=${JSON.stringify(period)};s.dispatchEvent(new Event('change'));return true})()`);
+      const api = await main.js(`fetch('/api/index.php?action=payments.byType&period=${period}&groupId='+encodeURIComponent(${JSON.stringify(ctx.gid)}),{credentials:'same-origin'}).then(r=>r.json())`);
+      const rows = (api && api.data && api.data.rows) || [];
+      const want = JSON.stringify(rows.map((r) => r.type));
+      await main.waitFor(`JSON.stringify([...document.querySelectorAll('#moneyByTypeBody tr')].map(t=>t.dataset.type))===${JSON.stringify(want)}`, 30000, 'money by type rows');
+      await ctx.sleep(1500); // the change handler's own fetch lands
+      const dom = await main.js(`[...document.querySelectorAll('#moneyByTypeBody tr')].map(tr=>({type:tr.dataset.type, weight:Number(getComputedStyle(tr.cells[1]).fontWeight), cells:[...tr.cells].slice(1).map(td=>td.textContent.trim())}))`);
+      const keys = ['dueSoFar', 'paid', 'stillOwed', 'overdue', 'receivedInPeriod'];
+      const bad = [];
+      rows.forEach((r, i) => keys.forEach((k, c) => { if (!dom[i] || toMinor(dom[i].cells[c]) !== toMinor(r[k])) bad.push(`${period} ${r.type}.${k} dom=${dom[i] && dom[i].cells[c]} server=${r[k]}`); }));
+      keys.forEach((k, c) => {
+        const sum = dom.slice(0, 4).reduce((t, d) => t + toMinor(d.cells[c]), 0n);
+        if (!dom[4] || sum !== toMinor(dom[4].cells[c])) bad.push(`${period} All ${k} ${dom[4] && dom[4].cells[c]} != sum ${sum}`);
+      });
+      const last = dom[dom.length - 1] || {};
+      return { bad, n: dom.length, lastType: last.type, lastBold: last.weight >= 700, firstWeight: (dom[0] || {}).weight, all: last.cells };
+    };
+    const month = await check('month');
+    const cycle = await check('cycle');
+    const helps = await main.js(`document.querySelectorAll('#moneyByTypeTable thead th .bn-info-toggle').length`);
+    await main.shot('14_payments_money_by_type');
+    await main.js(`document.querySelector('#moneyByTypeBody tr[data-type="seed_money"] a').click()`);
+    await main.waitFor(`(document.querySelector('.payment-tab.active')||{dataset:{}}).dataset.tab==='seed'`, 10000, 'seed tab active');
+    const opened = await main.js(`({tab:document.querySelector('.payment-tab.active').dataset.tab, url:new URLSearchParams(location.search).get('tab'), title:(document.getElementById('paymentsListTitle')||{}).textContent})`);
+    const ok = month.bad.length === 0 && cycle.bad.length === 0 && month.n === 5 && cycle.n === 5 && month.lastType === 'all' && month.lastBold
+      && month.firstWeight < 700 && helps === 5 && opened.tab === 'seed' && opened.url === 'seed';
+    return { ok, detail: JSON.stringify({ month, cycle, helps, opened }) };
   });
   await step('money pages', 'Loans: action bar (New loan + More with Record repayment), no Accounting summary block, interest charged line kept', async () => {
     await main.nav('/pages/manage_loans.html');
@@ -835,6 +867,65 @@ async function ratesFlow(ctx) {
   });
 }
 
+/** U12: Settings is drawn in the shell the person came from (member -> member sidebar; admin in User View -> member sidebar; admin in Admin View -> admin sidebar). */
+async function settingsViewFlow(ctx) {
+  const { step, main } = ctx;
+  ctx.setPhase('settings-view');
+  const mctx = await ctx.newContext();
+  const mem = await ctx.newTab('member-u12', mctx, 1280, 900, false);
+  await step('settings view', 'member signs in (fresh context)', async () => {
+    await ctx.login(mem, ctx.member.email, ctx.member.pw);
+    await mem.waitFor(`!/login\.html/.test(location.pathname)`, 20000, 'leave login');
+    return { ok: true };
+  });
+  const shell = (tab) => tab.js(`({path:location.pathname.split('/').pop(), user:!!document.querySelector('.sidebar-nav-item[data-nav="user_dashboard"]'), admin:!!document.querySelector('.sidebar-nav-item[data-nav="payments"]'),
+    settingsActive:!!document.querySelector('.sidebar-nav-item.active[data-nav="settings"]'), title:(document.querySelector('.topbar-title')||{}).textContent||null, view:sessionStorage.getItem('viewMode')})`);
+  const clickSettings = async (tab, fromPath, readyNav) => {
+    await tab.nav(fromPath);
+    await tab.waitFor(`!!document.querySelector('.sidebar-nav-item[data-nav="${readyNav}"]') && !!document.querySelector('.sidebar-nav-item[data-nav="settings"]')`, 30000, 'sidebar on ' + fromPath);
+    await ctx.sleep(1500); // the router and the group lookup settle
+    await tab.click('.sidebar-nav-item[data-nav="settings"]');
+    await tab.waitFor(`/settings\.html$/.test(location.pathname) && !!document.querySelector('.sidebar-nav-item.active[data-nav="settings"]')`, 30000, 'Settings opened');
+    await ctx.sleep(800);
+    const swapped = await shell(tab);
+    await tab.js(`location.reload()`);   // a fresh load of the same page keeps the same shell
+    await tab.waitFor(`!!document.querySelector('.sidebar-nav-item[data-nav="settings"]')`, 30000, 'sidebar after reload');
+    await ctx.sleep(1500);
+    return { swapped, reloaded: await shell(tab) };
+  };
+  await step('settings view', 'member clicks Settings -> member sidebar (also after a reload)', async () => {
+    const r = await clickSettings(mem, '/pages/user_dashboard.html', 'user_dashboard');
+    await mem.shot('16_settings_member');
+    await mem.emulate(375, 812, true);
+    await ctx.sleep(900);
+    const w = await mem.js(`({sw:document.documentElement.scrollWidth, iw:window.innerWidth})`);
+    await mem.shot('16_settings_member_375');
+    await mem.emulate(1280, 900, false);
+    const good = (x) => x.path === 'settings.html' && x.user && !x.admin && x.settingsActive && x.view === 'user';
+    return { ok: good(r.swapped) && good(r.reloaded) && w.sw <= w.iw + 1, detail: JSON.stringify({ ...r, widths375: w }) };
+  });
+  await step('settings view', 'admin in User View clicks Settings -> member sidebar (also after a reload)', async () => {
+    const r = await clickSettings(main, '/pages/user_dashboard.html', 'user_dashboard');
+    await main.shot('16_settings_admin_userview');
+    const good = (x) => x.path === 'settings.html' && x.user && !x.admin && x.settingsActive && x.view === 'user';
+    return { ok: good(r.swapped) && good(r.reloaded), detail: JSON.stringify(r) };
+  });
+  await step('settings view', 'admin in Admin View clicks Settings -> admin sidebar (also after a reload)', async () => {
+    const r = await clickSettings(main, '/pages/admin_dashboard.html', 'payments');
+    await main.shot('16_settings_admin_adminview');
+    const good = (x) => x.path === 'settings.html' && x.admin && !x.user && x.settingsActive && x.view === 'admin';
+    return { ok: good(r.swapped) && good(r.reloaded), detail: JSON.stringify(r) };
+  });
+  await step('settings view', 'a person who administers no group never gets the admin sidebar, even with viewMode=admin', async () => {
+    await mem.js(`sessionStorage.setItem('viewMode','admin');true`);
+    await mem.nav('/pages/settings.html');
+    await mem.waitFor(`!!document.querySelector('.sidebar-nav-item[data-nav="settings"]')`, 30000, 'sidebar');
+    await ctx.sleep(1000);
+    const x = await shell(mem);
+    return { ok: x.user && !x.admin && x.view === 'user', detail: JSON.stringify(x) };
+  });
+}
+
 export async function runSheetFlows(ctx) {
   await downloadsFlow(ctx);
 
@@ -845,5 +936,6 @@ export async function runSheetFlows(ctx) {
   await moneyPagesFlow(ctx); // flow "money pages" (U1a + U2: plain words, fewer cards)
   await memberPagesFlow(ctx); // flow "member pages" (U1c: 3 cards, plain words)
   await ratesFlow(ctx);       // flow "rates" (C8: rates and late fees in ONE place, Rules > Group settings)
+  await settingsViewFlow(ctx); // flow "settings view" (U12: Settings keeps the shell the person came from)
   // =================================================
 }

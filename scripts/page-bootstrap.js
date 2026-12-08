@@ -29,7 +29,7 @@
  * exactly matching the behaviour of the inline calls this replaces.
  */
 
-import { initNav } from './nav_sql.js?v=20261204';
+import { initNav } from './nav_sql.js?v=20261208';
 
 document.addEventListener('DOMContentLoaded', () => {
   const nav = document.body.dataset;

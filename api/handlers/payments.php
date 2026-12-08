@@ -2299,9 +2299,13 @@ if (!function_exists('group_live_contribution_penalty_minor')) {
      * $paid / $a per obligation), so the two callers can never drift against
      * each other the way a second, independently-written loop could.
      *
+     * C15: pass $lines (an array) to also get one entry per obligation this
+     * loop walked: type, month, dueDate, arrearsMinor, penaltyMinor - the same
+     * numbers the two totals add up. The totals are unchanged by it.
+     *
      * @return array{arrearsMinor:int, penaltyMinor:int, memberCount:int}
      */
-    function group_live_contribution_penalty_minor(PDO $pdo, string $groupId, ?array $rules, int $year): array
+    function group_live_contribution_penalty_minor(PDO $pdo, string $groupId, ?array $rules, int $year, ?array &$lines = null): array
     {
         // Active members only — a suspended/inactive member's obligations are not
         // the group's live receivable.
@@ -2368,6 +2372,10 @@ if (!function_exists('group_live_contribution_penalty_minor')) {
                     $row === null ? null : (string) $row['paymentId']
                 );
                 $penaltyMinor += money_to_minor($pen['amountOutstanding']);
+                if (is_array($lines)) {
+                    $lines[] = ['type' => 'seed_money', 'month' => null, 'dueDate' => $seedDueDate,
+                        'arrearsMinor' => $seedLate ? $a : 0, 'penaltyMinor' => money_to_minor($pen['amountOutstanding'])];
+                }
             }
 
             // Monthly contributions, month by month — over the months that are
@@ -2400,6 +2408,10 @@ if (!function_exists('group_live_contribution_penalty_minor')) {
                         $row === null ? null : (string) $row['paymentId']
                     );
                     $penaltyMinor += money_to_minor($pen['amountOutstanding']);
+                    if (is_array($lines)) {
+                        $lines[] = ['type' => 'monthly_contribution', 'month' => $month, 'dueDate' => $dueDate,
+                            'arrearsMinor' => $a, 'penaltyMinor' => money_to_minor($pen['amountOutstanding'])];
+                    }
                 }
             }
 
@@ -2421,6 +2433,10 @@ if (!function_exists('group_live_contribution_penalty_minor')) {
                     $row === null ? null : (string) $row['paymentId']
                 );
                 $penaltyMinor += money_to_minor($pen['amountOutstanding']);
+                if (is_array($lines)) {
+                    $lines[] = ['type' => 'service_fee', 'month' => null, 'dueDate' => $feeDueDate,
+                        'arrearsMinor' => $feeLate ? $a : 0, 'penaltyMinor' => money_to_minor($pen['amountOutstanding'])];
+                }
             }
 
             if (
@@ -2574,10 +2590,29 @@ if (!function_exists('group_compliance_summary')) {
             }
             $monthIndex = (int) $found;
         }
-        $month = PAYMENT_MONTHS[$monthIndex];
 
         $pdo = getDbConnection();
+        json_response(payment_compliance_data($pdo, $groupId, $year, $monthIndex)['payload']);
+    }
+}
+
+if (!function_exists('payment_compliance_data')) {
+    /**
+     * The body of payments.compliance (unchanged), callable without emitting:
+     * 'payload' is exactly the payments.compliance JSON. 'lines' (C15) is one
+     * entry per member obligation the same loop walked, in integer minor units:
+     * type, month, dueDate, closed, dueMinor, paidMinor, owedMinor, overdueMinor.
+     * payments.byType sums these lines, so its figures and this payload are
+     * the same numbers by construction (sum(owedMinor) === toDate.outstanding).
+     * Caller has already gated the group with require_role().
+     *
+     * @return array{payload: array, lines: array<int, array>}
+     */
+    function payment_compliance_data(PDO $pdo, string $groupId, int $year, int $monthIndex): array
+    {
+        $month = PAYMENT_MONTHS[$monthIndex];
         $rules = payment_fetch_rules($pdo, $groupId);
+        $lines = [];
 
         // Active members only, with their names for the follow-up list.
         $memStmt = $pdo->prepare(
@@ -2655,6 +2690,12 @@ if (!function_exists('group_compliance_summary')) {
                 $paid = payment_settled_minor($pdo, $groupId, $uid, 'seed_money');
                 $seedCollectedMinor += $paid;
                 $short = $seedClosed ? 0 : max(0, $seedDueMinor - $paid); // C2c
+                $lines[] = [
+                    'type' => 'seed_money', 'month' => null,
+                    'dueDate' => payment_due_date($rules, 'seed_money', null, $year), 'closed' => $seedClosed,
+                    'dueMinor' => $seedClosed ? 0 : $seedDueMinor, 'paidMinor' => $paid,
+                    'owedMinor' => $short, 'overdueMinor' => $seedLate ? $short : 0,
+                ];
                 if ($short > 0) {
                     $missing[] = 'Seed money';
                     $owedMinor += $short;
@@ -2689,6 +2730,13 @@ if (!function_exists('group_compliance_summary')) {
                     $cycleMonthlyCollectedMinor += $paid;
 
                     $short = max(0, $monthlyDueMinor - $paid);
+                    $lines[] = [
+                        'type' => 'monthly_contribution', 'month' => $cycleMonth,
+                        'dueDate' => payment_due_date($rules, 'monthly_contribution', $cycleMonth, $year),
+                        'closed' => false, // C2c: closed months are not in $memberCycleMonths
+                        'dueMinor' => $monthlyDueMinor, 'paidMinor' => $paid, 'owedMinor' => $short,
+                        'overdueMinor' => in_array($cycleMonth, $memberOverdueMonths, true) ? $short : 0,
+                    ];
                     if ($short > 0) {
                         $missing[] = $cycleMonth . ' contribution';
                         $owedMinor += $short;
@@ -2728,6 +2776,12 @@ if (!function_exists('group_compliance_summary')) {
                 $paid = payment_settled_minor($pdo, $groupId, $uid, 'service_fee', $year);
                 $feeCollectedMinor += $paid;
                 $short = $feeClosed ? 0 : max(0, $feeDueMinor - $paid); // C2c
+                $lines[] = [
+                    'type' => 'service_fee', 'month' => null,
+                    'dueDate' => payment_due_date($rules, 'service_fee', null, $year), 'closed' => $feeClosed,
+                    'dueMinor' => $feeClosed ? 0 : $feeDueMinor, 'paidMinor' => $paid,
+                    'owedMinor' => $short, 'overdueMinor' => $feeLate ? $short : 0,
+                ];
                 if ($short > 0) {
                     $missing[] = 'Service fee';
                     $owedMinor += $short;
@@ -2815,7 +2869,7 @@ if (!function_exists('group_compliance_summary')) {
 
         $received = payment_received_by_period_minor($pdo, $groupId);
 
-        json_response([
+        return ['lines' => $lines, 'payload' => [
             'month' => $month,
             'year' => $year,
             'memberCount' => $memberCount,
@@ -2867,7 +2921,7 @@ if (!function_exists('group_compliance_summary')) {
             // Different question from collectedThisMonth (which is "paid toward
             // this month's contribution"). Keyed by the Payments period picker.
             'receivedInPeriod' => array_map('money_from_minor', $received),
-        ]);
+        ]];
     }
 }
 
@@ -2882,14 +2936,19 @@ if (!function_exists('payment_received_by_period_minor')) {
      * Keys match the Payments period picker: all, month, quarter, year, q1-q4
      * (quarters of the current year).
      *
+     * C15: pass $byType (an array) to also get the SAME rows split by
+     * paymentType => ['month', 'year', 'cycle'] minor units; 'cycle' counts
+     * rows received at or after $cycleSinceAt (null = all time). The returned
+     * totals are unchanged by it.
+     *
      * @return array<string,int> period key => minor units
      */
-    function payment_received_by_period_minor(PDO $pdo, string $groupId): array
+    function payment_received_by_period_minor(PDO $pdo, string $groupId, ?array &$byType = null, ?string $cycleSinceAt = null): array
     {
         $out = ['all' => 0, 'month' => 0, 'quarter' => 0, 'year' => 0, 'q1' => 0, 'q2' => 0, 'q3' => 0, 'q4' => 0];
 
         $stmt = $pdo->prepare(
-            'SELECT amountPaid, COALESCE(paidAt, createdAt) AS receivedAt FROM payments '
+            'SELECT paymentType, amountPaid, COALESCE(paidAt, createdAt) AS receivedAt FROM payments '
             . "WHERE groupId = :groupId AND approvalStatus IN ('approved', 'completed')"
         );
         $stmt->execute([':groupId' => $groupId]);
@@ -2902,6 +2961,14 @@ if (!function_exists('payment_received_by_period_minor')) {
             $minor = money_to_minor(trim((string) $row['amountPaid']));
             $out['all'] += $minor;
             $at = (string) ($row['receivedAt'] ?? '');
+            $typeKey = null;
+            if (is_array($byType)) {
+                $typeKey = (string) $row['paymentType'];
+                $byType[$typeKey] ??= ['month' => 0, 'year' => 0, 'cycle' => 0];
+                if ($cycleSinceAt === null || $at >= $cycleSinceAt) {
+                    $byType[$typeKey]['cycle'] += $minor;
+                }
+            }
             if (!preg_match('/^(\d{4})-(\d{2})/', $at, $mm)) {
                 continue;
             }
@@ -2918,9 +2985,235 @@ if (!function_exists('payment_received_by_period_minor')) {
             if ($m === $nowMonth) {
                 $out['month'] += $minor;
             }
+            if ($typeKey !== null) {
+                $byType[$typeKey]['year'] += $minor;
+                if ($m === $nowMonth) {
+                    $byType[$typeKey]['month'] += $minor;
+                }
+            }
         }
 
         return $out;
+    }
+}
+
+if (!function_exists('group_payments_by_type')) {
+    /**
+     * GET payments.byType {groupId, period: month|year|cycle} (C15, owner
+     * 2026-12-08) - the Payments page "Money by type" table. ADMIN-EQUIVALENT
+     * ONLY, read-only. One row per type (seed_money, monthly_contribution,
+     * service_fee, late_fees) and an 'all' row = their exact sum.
+     *
+     * NO SECOND FORMULA. Every figure is a sum of lines the existing readers
+     * already produce:
+     *   - seed / monthly / fee: payment_compliance_data() lines (the
+     *     payments.compliance loop): dueSoFar, paid, stillOwed, overdue.
+     *     Closed obligations (C2c) are left out (due 0, owed 0, paid not counted).
+     *   - late fees owed: group_live_contribution_penalty_minor() lines (the
+     *     payments.groupArrears penaltyAccrued loop); overdue = owed (a late
+     *     fee is payable at once); paid = contribution penalty_settlements
+     *     (paymentId set, as accountingSummary); dueSoFar = paid + owed.
+     *     Loan late fees are not here (they are paid with loan repayments).
+     *   - receivedInPeriod: payment_received_by_period_minor() by pay date
+     *     (any month owed); late fees by settledAt.
+     *
+     * period: which obligations count - month = this month's contribution and
+     * any seed money / service fee due this month; year and cycle = every
+     * obligation the year-scoped clock has raised so far (the same set, the
+     * whole app is scoped to the calendar year). Received: month / year by
+     * pay date; cycle = since the last settled share-out ended (all time if
+     * there was none).
+     *
+     * Checked here, refused (500) if broken: all = sum of the type rows; the
+     * three contribution types' stillOwed = compliance toDate.outstanding and
+     * their overdue = groupArrears arrears (unscoped).
+     */
+    function group_payments_by_type(): void
+    {
+        $groupId = (string) ($_GET['groupId'] ?? '');
+        if ($groupId === '') {
+            json_error('groupId is required.', 422);
+        }
+
+        require_role($groupId, PAYMENT_ADMIN_ROLES);
+
+        $period = (string) ($_GET['period'] ?? 'month');
+        if (!in_array($period, ['month', 'year', 'cycle'], true)) {
+            json_error('period must be one of: month, year, cycle.', 422);
+        }
+
+        $pdo = getDbConnection();
+        $year = (int) date('Y');
+        $monthIndex = (int) date('n') - 1;
+        $monthName = PAYMENT_MONTHS[$monthIndex];
+        $nowYm = date('Y-m');
+
+        $comp = payment_compliance_data($pdo, $groupId, $year, $monthIndex);
+        $rules = payment_fetch_rules($pdo, $groupId);
+        $penLines = [];
+        $live = group_live_contribution_penalty_minor($pdo, $groupId, $rules, $year, $penLines);
+
+        // "Whole cycle" for money received: since the last settled share-out
+        // ended (its window is half-open [start, end), cycle.php).
+        $cycleSinceAt = null;
+        foreach (($rules['settledWindowsGroup'] ?? []) as $w) {
+            $endAt = (string) ($w['endAt'] ?? '');
+            if ($endAt !== '' && ($cycleSinceAt === null || $endAt > $cycleSinceAt)) {
+                $cycleSinceAt = $endAt;
+            }
+        }
+        $receivedByType = [];
+        payment_received_by_period_minor($pdo, $groupId, $receivedByType, $cycleSinceAt);
+
+        $inPeriod = static function (string $type, ?string $month, ?string $dueDate) use ($period, $monthName, $nowYm): bool {
+            if ($period !== 'month') {
+                return true;
+            }
+            if ($type === 'monthly_contribution') {
+                return $month === $monthName;
+            }
+            return $dueDate !== null && substr($dueDate, 0, 7) === $nowYm;
+        };
+
+        $labels = [
+            'seed_money' => 'Seed money',
+            'monthly_contribution' => 'Monthly contributions',
+            'service_fee' => 'Service fee',
+            'late_fees' => 'Late fees',
+        ];
+        $acc = [];
+        foreach ($labels as $type => $label) {
+            $acc[$type] = ['due' => 0, 'paid' => 0, 'owed' => 0, 'overdue' => 0, 'received' => 0];
+        }
+
+        // Seed / monthly / fee, and the unscoped totals the checks below use.
+        $allOwedMinor = 0;
+        $allOverdueMinor = 0;
+        foreach ($comp['lines'] as $line) {
+            $allOwedMinor += $line['owedMinor'];
+            $allOverdueMinor += $line['overdueMinor'];
+            if ($line['closed'] || !$inPeriod($line['type'], $line['month'], $line['dueDate'])) {
+                continue;
+            }
+            $acc[$line['type']]['due'] += $line['dueMinor'];
+            $acc[$line['type']]['paid'] += $line['paidMinor'];
+            $acc[$line['type']]['owed'] += $line['owedMinor'];
+            $acc[$line['type']]['overdue'] += $line['overdueMinor'];
+        }
+        foreach (['seed_money', 'monthly_contribution', 'service_fee'] as $type) {
+            $acc[$type]['received'] = (int) ($receivedByType[$type][$period] ?? 0);
+        }
+
+        // Late fees still owed, per obligation in the period.
+        foreach ($penLines as $line) {
+            if ($inPeriod($line['type'], $line['month'], $line['dueDate'])) {
+                $acc['late_fees']['owed'] += $line['penaltyMinor'];
+            }
+        }
+        $acc['late_fees']['overdue'] = $acc['late_fees']['owed'];
+
+        // Late fees paid: contribution settlements of ACTIVE members on an
+        // obligation of this year that is not closed and falls in the period.
+        $activeStmt = $pdo->prepare("SELECT uid, joinedAt FROM members WHERE groupId = :groupId AND status = 'active'");
+        $activeStmt->execute([':groupId' => $groupId]);
+        $joinedByUid = [];
+        foreach ($activeStmt->fetchAll() as $m) {
+            $joinedByUid[(string) $m['uid']] = $m['joinedAt'] === null ? null : (string) $m['joinedAt'];
+        }
+        $memberRules = [];
+        $paidStmt = $pdo->prepare(
+            'SELECT ps.amountPaid, p.uid, p.paymentType, p.year, p.month FROM penalty_settlements ps '
+            . 'JOIN payments p ON p.paymentId = ps.paymentId AND p.groupId = ps.groupId '
+            . 'WHERE ps.groupId = :groupId AND ps.paymentId IS NOT NULL'
+        );
+        $paidStmt->execute([':groupId' => $groupId]);
+        foreach ($paidStmt->fetchAll() as $row) {
+            $uid = (string) $row['uid'];
+            $type = (string) $row['paymentType'];
+            if (!array_key_exists($uid, $joinedByUid) || (int) $row['year'] !== $year || !isset($labels[$type])) {
+                continue;
+            }
+            $memberRules[$uid] ??= payment_rules_for_member($rules, $joinedByUid[$uid], $uid);
+            $month = $row['month'] === null ? null : (string) $row['month'];
+            if ($type === 'monthly_contribution') {
+                $closed = $month === null || payment_month_closed($memberRules[$uid], $month, $year);
+                $dueDate = $month === null ? null : payment_due_date($rules, $type, $month, $year);
+            } else {
+                $closed = payment_one_off_closed($memberRules[$uid], $type, $year);
+                $dueDate = payment_due_date($rules, $type, null, $year);
+            }
+            if ($closed || !$inPeriod($type, $month, $dueDate)) {
+                continue;
+            }
+            $acc['late_fees']['paid'] += money_to_minor(trim((string) $row['amountPaid']));
+        }
+        $acc['late_fees']['due'] = $acc['late_fees']['paid'] + $acc['late_fees']['owed'];
+
+        // Late fees received, by the date they were paid.
+        $recvStmt = $pdo->prepare(
+            'SELECT amountPaid, COALESCE(settledAt, createdAt) AS receivedAt FROM penalty_settlements '
+            . 'WHERE groupId = :groupId AND paymentId IS NOT NULL'
+        );
+        $recvStmt->execute([':groupId' => $groupId]);
+        foreach ($recvStmt->fetchAll() as $row) {
+            $at = (string) ($row['receivedAt'] ?? '');
+            $hit = $period === 'cycle'
+                ? ($cycleSinceAt === null || $at >= $cycleSinceAt)
+                : substr($at, 0, $period === 'month' ? 7 : 4) === ($period === 'month' ? $nowYm : (string) $year);
+            if ($hit) {
+                $acc['late_fees']['received'] += money_to_minor(trim((string) $row['amountPaid']));
+            }
+        }
+
+        // All = the exact sum of the four type rows.
+        $all = ['due' => 0, 'paid' => 0, 'owed' => 0, 'overdue' => 0, 'received' => 0];
+        foreach ($acc as $figures) {
+            foreach ($all as $k => $_) {
+                $all[$k] += $figures[$k];
+            }
+        }
+
+        // The checks. A table that does not add up is not shown.
+        $problems = [];
+        foreach ($all as $k => $v) {
+            if ($v !== array_sum(array_column($acc, $k))) {
+                $problems[] = "all.{$k} is not the sum of the types";
+            }
+        }
+        if ($allOwedMinor !== money_to_minor($comp['payload']['toDate']['outstanding'])) {
+            $problems[] = 'still owed differs from payments.compliance toDate.outstanding';
+        }
+        if ($allOverdueMinor !== $live['arrearsMinor']) {
+            $problems[] = 'overdue differs from payments.groupArrears arrears';
+        }
+        if ($problems !== []) {
+            error_log('payments.byType ' . $groupId . ': ' . implode('; ', $problems));
+            json_error('These money figures do not add up, so they are not shown. Please report this.', 500);
+        }
+
+        $rows = [];
+        foreach ($labels + ['all' => 'All types'] as $type => $label) {
+            $f = $type === 'all' ? $all : $acc[$type];
+            $rows[] = [
+                'type' => $type,
+                'label' => $label,
+                'dueSoFar' => money_from_minor($f['due']),
+                'paid' => money_from_minor($f['paid']),
+                'stillOwed' => money_from_minor($f['owed']),
+                'overdue' => money_from_minor($f['overdue']),
+                'receivedInPeriod' => money_from_minor($f['received']),
+            ];
+        }
+
+        json_response([
+            'period' => $period,
+            'year' => $year,
+            'month' => $monthName,
+            // Start of "Whole cycle" for money received; null = no share-out yet (all time).
+            'cycleSince' => $cycleSinceAt,
+            'serviceFeeRequired' => (bool) ($comp['payload']['serviceFeeRequired'] ?? false),
+            'rows' => $rows,
+        ]);
     }
 }
 

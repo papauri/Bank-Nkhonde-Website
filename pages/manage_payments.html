@@ -132,6 +132,9 @@
       margin-bottom: var(--bn-space-4);
     }
     .acct-totals { margin-bottom: var(--bn-space-5); }
+    /* Money by type: the All types row is bold and stays last. */
+    .money-by-type { margin-bottom: var(--bn-space-5); }
+    .money-by-type tr.is-total td { font-weight: 700; color: var(--bn-dark); }
 
     /* One plain line under the month bar / above the follow-up rows. */
     .acct-line { margin: var(--bn-space-2) 0 var(--bn-space-3); font-size: var(--bn-text-sm); color: var(--bn-gray-700); line-height: 1.45; }
@@ -305,18 +308,31 @@
         <!-- Right side (Record payment + More) is built by manage_payments_sql.js with ui.js actionBarRight(). -->
       </div>
 
-      <!-- Summary: the money received card, the month bar, who to follow up on. -->
+      <!-- Money by type (C15): one table from payments.byType, then who to follow up on. -->
       <section class="content-section acct-summary" id="accountantSummary" style="display: none;">
         <div class="acct-summary-head">
-          <h2 class="bn-section-title">Summary</h2>
-          <select class="form-select" id="acctPeriodFilter" aria-label="Period for money received" style="width: auto; min-width: 150px;">
-            <option value="all">All time</option>
+          <h2 class="bn-section-title">Money by type</h2>
+          <select class="form-select" id="acctPeriodFilter" aria-label="Period" style="width: auto; min-width: 150px;">
             <option value="month" selected>This month</option>
             <option value="year">This year</option>
+            <option value="cycle">Whole cycle</option>
           </select>
         </div>
-        <div id="acctCompliance"></div>
-        <div class="acct-totals bn-stat-grid" id="acctTotals"></div>
+        <div class="table-container money-by-type">
+          <table class="table table-responsive" id="moneyByTypeTable">
+            <thead>
+              <tr>
+                <th>Type</th>
+                <th class="cell-right">Due so far</th>
+                <th class="cell-right">Paid</th>
+                <th class="cell-right">Still owed</th>
+                <th class="cell-right">Overdue</th>
+                <th class="cell-right">Received in period</th>
+              </tr>
+            </thead>
+            <tbody id="moneyByTypeBody"></tbody>
+          </table>
+        </div>
         <div id="acctFollowups"></div>
       </section>
 
@@ -697,7 +713,7 @@ Thank you for your cooperation.</textarea>
   </div>
 
   <script src="../scripts/modal-utils.js"></script>
-  <script type="module" src="../scripts/page-bootstrap.js?v=20261204"></script>
-  <script type="module" src="../scripts/manage_payments_sql.js?v=20261213"></script>
+  <script type="module" src="../scripts/page-bootstrap.js?v=20261208"></script>
+  <script type="module" src="../scripts/manage_payments_sql.js?v=20261215"></script>
 </body>
 </html>

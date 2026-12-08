@@ -185,3 +185,73 @@ bn_test('c1c_interest_charged_counts_issued_loans_and_received_counts_approved_r
     $acc = bn_call('group_accounting_summary', $c->chair, ['groupId' => $c->groupId], [], 200, 'accounting');
     bn_assert_same('12000.00', $acc['interestEarned'], 'interest received: approved repayments only');
 });
+
+/** C15: payments.byType rows keyed by type, money as minor units. */
+function bn_fig_bytype(stdClass $c, string $period): array
+{
+    $d = bn_call('group_payments_by_type', $c->chair, ['groupId' => $c->groupId, 'period' => $period], [], 200, "byType {$period}");
+    $rows = [];
+    foreach ($d['rows'] as $r) {
+        $rows[$r['type']] = $r;
+    }
+    bn_assert_same(['seed_money', 'monthly_contribution', 'service_fee', 'late_fees', 'all'], array_column($d['rows'], 'type'), "byType {$period}: rows in order, All last");
+    return $rows;
+}
+
+function bn_fig_sum(array $rows, array $types, string $k): string
+{
+    $t = 0;
+    foreach ($types as $type) {
+        $t += money_to_minor($rows[$type][$k]);
+    }
+    return money_from_minor($t);
+}
+
+bn_test('c15_by_type_all_is_the_sum_and_agrees_with_dashboard_drilldown_and_compliance', function () use ($bnFig) {
+    $c = bn_fig_ctx($bnFig);
+    $g = ['groupId' => $c->groupId];
+    $card = bn_call('group_arrears_summary', $c->chair, $g, [], 200, 'arrears card');
+    $drill = bn_call('group_member_breakdown', $c->chair, $g + ['figure' => 'arrears'], [], 200, 'drilldown');
+    $comp = bn_call('group_compliance_summary', $c->chair, $g, [], 200, 'compliance');
+    $contrib = ['seed_money', 'monthly_contribution', 'service_fee'];
+    $types = array_merge($contrib, ['late_fees']);
+    $fields = ['dueSoFar', 'paid', 'stillOwed', 'overdue', 'receivedInPeriod'];
+
+    foreach (['month', 'year', 'cycle'] as $period) {
+        $rows = bn_fig_bytype($c, $period);
+        foreach ($fields as $k) {
+            bn_assert_same(bn_fig_sum($rows, $types, $k), $rows['all'][$k], "{$period}: All {$k} = sum of the four types");
+        }
+        // Received by pay date, any month owed: the payments rows match compliance.receivedInPeriod (no late fees paid here).
+        bn_assert_same($comp['receivedInPeriod'][$period === 'cycle' ? 'all' : $period], bn_fig_sum($rows, $contrib, 'receivedInPeriod'), "{$period}: received = compliance.receivedInPeriod");
+    }
+
+    $rows = bn_fig_bytype($c, 'cycle');
+    // Still owed (late or not) = compliance; overdue = dashboard card = drill-down.
+    bn_assert_same($comp['toDate']['outstanding'], bn_fig_sum($rows, $contrib, 'stillOwed'), 'contributions still owed = compliance toDate.outstanding');
+    $behind = 0;
+    foreach ($comp['behind'] as $b) {
+        $behind += money_to_minor($b['owed']);
+    }
+    bn_assert_same(money_from_minor($behind), bn_fig_sum($rows, $contrib, 'stillOwed'), 'contributions still owed = sum of the follow-up list');
+    bn_assert_same($card['arrears'], bn_fig_sum($rows, $contrib, 'overdue'), 'contributions overdue = dashboard Overdue');
+    bn_assert_same($drill['overdue'], bn_fig_sum($rows, $contrib, 'overdue'), 'contributions overdue = drill-down overdue');
+    bn_assert_same($card['penaltyAccrued'], $rows['late_fees']['stillOwed'], 'late fees owed = dashboard late fees');
+    bn_assert_same($drill['lateFees'], $rows['late_fees']['overdue'], 'late fees overdue = drill-down late fees');
+    bn_assert_same($drill['total'], $rows['all']['overdue'], 'All overdue = drill-down total (sum of memberBreakdown)');
+    bn_assert_same($card['totalArrears'], $rows['all']['overdue'], 'All overdue = dashboard overdue + late fees');
+    // Edge: money owed but not yet due (the service fee) is still owed, not overdue.
+    bn_assert_true(money_to_minor($rows['service_fee']['stillOwed']) > 0, 'fee owed (not yet due)');
+    bn_assert_same('0.00', $rows['service_fee']['overdue'], 'fee not yet due: overdue 0');
+    bn_assert_same($comp['toDate']['collected'], bn_fig_sum($rows, $contrib, 'paid'), 'paid = compliance toDate.collected');
+    bn_assert_same($comp['toDate']['expected'], bn_fig_sum($rows, $contrib, 'dueSoFar'), 'due so far = compliance toDate.expected');
+    bn_assert_same($comp['seedCollected'], $rows['seed_money']['paid'], 'seed paid = compliance seedCollected (pending excluded)');
+    // Pay date: the seed paid 40 days ago is in the whole cycle, not this month.
+    bn_assert_same('240000.00', $rows['seed_money']['receivedInPeriod'], 'cycle (no share-out yet): every approved seed payment');
+    bn_assert_same('140000.00', bn_fig_bytype($c, 'month')['seed_money']['receivedInPeriod'], 'this month: only seed paid this month');
+    // No monthly contribution is owed yet (the cycle starts next month).
+    bn_assert_same('0.00', $rows['monthly_contribution']['dueSoFar'], 'monthly not yet owed');
+
+    bn_call('group_payments_by_type', $c->chair, $g + ['period' => 'week'], [], 422, 'unknown period refused');
+    bn_call('group_payments_by_type', $c->late, $g + ['period' => 'cycle'], [], 403, 'a plain member is refused');
+});

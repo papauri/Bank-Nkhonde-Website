@@ -105,7 +105,7 @@ const PAGE_CONFIG = {
     title: "Seed money",
   },
   "settings.html": {
-    variant: "admin",
+    variant: "auto", // shared by both shells: see shellOf()
     module: "./settings_sql.js",
     nav: "settings",
     title: "Settings",
@@ -253,6 +253,27 @@ function isWhitelisted(basename) {
 }
 
 /**
+ * Which nav shell a page is drawn in. Admin pages are "admin", user pages
+ * "user"; a page shared by both (Settings, variant "auto") is drawn in the
+ * view nav_sql.js remembered (sessionStorage viewMode), "user" by default.
+ * Mirrors initNav, so the router never swaps admin content into the user
+ * shell or the other way round.
+ * @param {string} basename A PAGE_CONFIG filename.
+ * @return {string} "admin" or "user".
+ */
+function shellOf(basename) {
+  const variant = PAGE_CONFIG[basename].variant;
+  if (variant !== "auto") return variant;
+  let view = null;
+  try {
+    view = sessionStorage.getItem("viewMode");
+  } catch (error) {
+    view = null;
+  }
+  return view === "admin" ? "admin" : "user";
+}
+
+/**
  * Resolve an anchor's href to a same-origin basename, or null if the link is
  * cross-origin / unparseable.
  * @param {string} href Absolute or relative href.
@@ -294,7 +315,7 @@ function shouldIntercept(anchor) {
   // sidebar/topbar markup built by renderAdminNav/renderUserNav). Crossing
   // that boundary (e.g. the "Switch to User View" link) must stay a real
   // navigation — a content-only swap would leave the wrong sidebar mounted.
-  if (PAGE_CONFIG[currentBasename].variant !== PAGE_CONFIG[targetBasename].variant) {
+  if (shellOf(currentBasename) !== shellOf(targetBasename)) {
     return false;
   }
 
@@ -635,7 +656,7 @@ async function navigateTo(href, opts = {}) {
     window.history.pushState({bnSpa: true}, "", url.href);
   }
 
-  const {updateActiveNav} = await import("./nav_sql.js?v=20261204");
+  const {updateActiveNav} = await import("./nav_sql.js?v=20261208");
   updateActiveNav(config.nav, config.title);
 
   let mod;

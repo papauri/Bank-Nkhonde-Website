@@ -104,6 +104,8 @@ const ROUTES = [
     'payments.accountingSummary' => ['GET', 'group_accounting_summary'],
     'payments.groupStats'  => ['GET', 'member_group_stats'],
     'payments.compliance'  => ['GET', 'group_compliance_summary'],
+    // C15: Payments "Money by type" table (seed, monthly, service fee, late fees, all); admin roles, read-only.
+    'payments.byType'      => ['GET', 'group_payments_by_type'],
     'payments.collections' => ['GET', 'group_collections_breakdown'],
 
     // Admin Sheet view (SHEETS_PLAN task 5): the contributions grid; admin roles only.
