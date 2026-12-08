@@ -27,117 +27,72 @@
     .ledger-title { margin: 0 0 var(--bn-space-2); font-size: var(--bn-text-base); font-weight: 600; color: var(--bn-dark); }
     .ledger-block[hidden] { display: none; }
 
-    /* ── CONTRIBUTION TREND ────────────────────────────────────────────────
-       Each month shows what was PAID against what was OWED, with the amount
-       printed above the bar.
-
-       Two things drove the rebuild. A `title` tooltip was the only way to read a
-       value — and a tooltip does not exist on a touch screen, which is where
-       this page is mostly used. And the bar was a single accent gradient, so
-       "paid in full" and "paid a little" looked identical apart from height.
-
-       Colour here is a STATUS encoding (settled / part / nothing), never a
-       category. --bn-success-dark against --bn-warning was chosen over the
-       lighter --bn-success because it separates at ΔE 11.0 under protanopia
-       rather than 7.9 — verified with the palette validator against this
-       page's surface. The printed value is the secondary encoding: status is
-       never carried by colour alone. */
-    .chart-container {
-      display: flex;
-      align-items: flex-end;
-      /* A 2px surface gap between adjacent bars, per mark spec — the rest of
-         the spacing comes from the flex track itself. */
-      gap: var(--bn-space-2);
-      padding: var(--bn-space-2) 0 0;
-    }
-
-    .chart-bar-wrapper {
-      flex: 1;
-      min-width: 0;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 6px;
-    }
-
-    /* The amount, in ink — never the series colour. */
-    .chart-value {
-      font-size: 11px;
-      font-weight: 700;
-      color: var(--bn-dark);
-      font-feature-settings: 'tnum' 1;
-      white-space: nowrap;
-    }
-
-    .chart-track {
-      position: relative;
-      width: 100%;
-      max-width: 44px;
-      height: 150px;
-      display: flex;
-      align-items: flex-end;
-      justify-content: center;
-    }
-
-    /* What was OWED that month — recessive, sits behind the paid bar so the
-       shortfall reads as the empty space above it. */
-    .chart-target {
-      position: absolute;
-      bottom: 0;
-      left: 0;
-      right: 0;
-      background: var(--bn-gray-100);
-      border-radius: 4px 4px 0 0;
-    }
-
-    /* What was PAID. Anchored to the baseline with a 4px rounded data-end. */
-    .chart-bar {
-      position: relative;
-      width: 100%;
-      height: 0;
-      border-radius: 4px 4px 0 0;
-      transition: height 0.15s ease;
-      background: var(--bn-gray-400);
-    }
-
-    .chart-bar.animated { height: var(--bar-height, 0); }
-    .chart-bar.is-full { background: var(--bn-success-dark); }
-    .chart-bar.is-part { background: var(--bn-warning); }
-    .chart-bar.is-none { background: transparent; }
-
-    .chart-label {
-      font-size: var(--bn-text-xs);
-      color: var(--bn-gray);
-      font-weight: 600;
-    }
-
-    .chart-legend {
+    /* ── SAVED VS BORROWED BY MONTH (C14) ───────────────────────────────────
+       One SVG bar chart, two series: Saved (--bn-accent) and Borrowed
+       (--bn-gray-400). Palette validated: CVD dE 24.5, normal dE 28.3; the
+       gray is only 2.52:1 against the surface, so the legend is always shown and
+       the "Show by month" table carries the same figures as text. */
+    .sb-chart-block { margin-bottom: var(--bn-space-4); }
+    .sb-legend {
       display: flex;
       flex-wrap: wrap;
       gap: var(--bn-space-2) var(--bn-space-4);
-      padding: 0 var(--bn-space-4) var(--bn-space-4);
+      margin: 0 0 var(--bn-space-2);
     }
-
-    .chart-legend-item {
+    .sb-legend-item {
       display: inline-flex;
       align-items: center;
       gap: 6px;
-      /* Ink, not the series colour — the swatch carries identity. */
+      /* Ink, not the series colour: the swatch carries identity. */
       font-size: var(--bn-text-xs);
-      color: var(--bn-gray);
+      color: var(--bn-gray-700);
     }
-
-    .chart-swatch {
-      width: 10px;
-      height: 10px;
-      border-radius: 3px;
-      flex-shrink: 0;
+    .sb-swatch { width: 10px; height: 10px; border-radius: 3px; flex-shrink: 0; }
+    .sb-swatch.is-saved { background: var(--bn-accent); }
+    .sb-swatch.is-borrowed { background: var(--bn-gray-400); }
+    .sb-plot { position: relative; width: 100%; }
+    .sb-plot svg { display: block; width: 100%; height: auto; overflow: visible; }
+    .sb-bar-saved { fill: var(--bn-accent); }
+    .sb-bar-borrowed { fill: var(--bn-gray-400); }
+    .sb-grid { stroke: var(--bn-gray-lighter); stroke-width: 1; }
+    .sb-axis-text { fill: var(--bn-gray); font-size: 11px; font-feature-settings: 'tnum' 1; }
+    .sb-hit { fill: transparent; cursor: default; outline: none; }
+    .sb-hit:focus-visible { stroke: var(--bn-dark); stroke-width: 1.5; }
+    .sb-tip {
+      position: absolute;
+      z-index: 5;
+      pointer-events: none;
+      padding: var(--bn-space-1) var(--bn-space-2);
+      border: 1px solid var(--bn-gray-lighter);
+      border-radius: var(--bn-radius-sm);
+      background: var(--bn-white);
+      color: var(--bn-dark);
+      font-size: var(--bn-text-xs);
+      white-space: nowrap;
+      transform: translate(-50%, -100%);
     }
+    .sb-tip[hidden] { display: none; }
+    .sb-toggle { margin-top: var(--bn-space-2); }
+    #savedBorrowedTable { margin-top: var(--bn-space-2); }
+    #savedBorrowedTable[hidden] { display: none; }
 
-    .chart-swatch.is-full { background: var(--bn-success-dark); }
-    .chart-swatch.is-part { background: var(--bn-warning); }
-    .chart-swatch.is-none { background: var(--bn-gray-100); border: 1px dashed var(--bn-gray-400); }
-    .chart-swatch.is-target { background: var(--bn-gray-100); }
+    /* "If the cycle ended today": one plain line under the figure cards. */
+    .cycle-line {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: var(--bn-space-1) var(--bn-space-3);
+      margin: 0 0 var(--bn-space-4);
+      padding: var(--bn-space-3) var(--bn-space-4);
+      border: 1px solid var(--bn-gray-lighter);
+      border-radius: var(--bn-radius-sm);
+      background: var(--bn-white);
+      font-size: var(--bn-text-sm);
+    }
+    .cycle-line[hidden] { display: none; }
+    .cycle-line-label { font-weight: 600; color: var(--bn-dark); }
+    .cycle-line-text { color: var(--bn-dark); font-feature-settings: 'tnum' 1; }
+    .cycle-line-text.is-muted { color: var(--bn-gray); }
 
     /* Responsive */
     @media (max-width: 768px) {
@@ -193,15 +148,19 @@
       </a>
     </div>
 
-    <!-- Recent activity: settled contributions (statement.get) + loan repayments (repayments.mine), newest 10 -->
+    <!-- If the cycle ended today: the member's own share-out line (statement.get ifCycleEndedToday). -->
+    <div class="cycle-line" id="cycleLine" hidden>
+      <span class="cycle-line-label" data-info-label>If the cycle ended today</span>
+      <span class="cycle-line-text" id="cycleLineText"></span>
+    </div>
+
+    <!-- Recent activity: the newest 10 lines of my own activity (activity.list), as one compact table -->
     <section class="bn-section" id="recentActivityCard" hidden>
       <div class="bn-section-head">
         <h2 class="bn-section-title" data-info-label>Recent activity</h2>
-        <div class="bn-section-actions"><span class="bn-page-context" id="activityCount"></span></div>
+        <div class="bn-section-actions"><a class="btn btn-secondary btn-sm" id="recentActivitySeeAll" href="activity.html">See all</a></div>
       </div>
-      <div class="bn-section-body" id="recentActivity">
-        <div class="empty-state"><div class="empty-state-icon" aria-hidden="true"></div><p class="empty-state-text">No payments yet</p></div>
-      </div>
+      <div class="bn-section-body" id="recentActivity"></div>
     </section>
 
     <!-- My account statement. ?view=contributions | loans | penalties shows one ledger only. -->
@@ -215,6 +174,17 @@
         </div>
       </div>
       <div class="bn-section-body">
+        <!-- Saved vs borrowed by month (statement.get monthly), for the year picked above. -->
+        <div class="sb-chart-block" id="savedBorrowedBlock">
+          <h3 class="ledger-title" id="savedBorrowedTitle"><span data-info-label>Saved vs borrowed by month</span></h3>
+          <div class="sb-legend" aria-hidden="true">
+            <span class="sb-legend-item"><span class="sb-swatch is-saved"></span>Saved</span>
+            <span class="sb-legend-item"><span class="sb-swatch is-borrowed"></span>Borrowed</span>
+          </div>
+          <div class="sb-plot" id="savedBorrowedChart"></div>
+          <button type="button" class="btn btn-secondary btn-sm sb-toggle" id="savedBorrowedToggle" aria-expanded="false" aria-controls="savedBorrowedTable" hidden>Show by month</button>
+          <div id="savedBorrowedTable" hidden></div>
+        </div>
         <div class="bn-toolbar" id="statementViewChips" role="group" aria-label="Statement view">
           <button type="button" class="bn-chip is-selected" data-view="all">All</button>
           <button type="button" class="bn-chip" data-view="contributions">Contributions <span class="bn-chip-count" id="countContributions"></span></button>
@@ -250,6 +220,6 @@
   </main>
 
   <script type="module" src="../scripts/page-bootstrap.js?v=20261219"></script>
-  <script type="module" src="../scripts/user_analytics_sql.js?v=20261218"></script>
+  <script type="module" src="../scripts/user_analytics_sql.js?v=20261220"></script>
 </body>
 </html>

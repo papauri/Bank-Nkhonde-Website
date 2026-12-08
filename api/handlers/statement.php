@@ -23,6 +23,8 @@ require_once __DIR__ . '/../lib/session.php';
 require_once __DIR__ . '/../lib/money.php';
 require_once __DIR__ . '/../../config/database.php';
 require_once __DIR__ . '/payments.php';
+// cycle_pool_member_line(): the member's own "if the cycle ended today" line.
+require_once __DIR__ . '/cycle.php';
 
 // Same admin-equivalent gate as payments.php's my_obligations()/record_payment().
 const STATEMENT_ANY_MEMBER_ROLES = ['member', 'admin', 'senior_admin', 'treasurer'];
@@ -153,7 +155,15 @@ if (!function_exists('statement_build_loan_account')) {
                 continue;
             }
 
-            $amountRaw = $loan['disbursedAmount'] ?? $loan['approvedAmount'] ?? $loan['principalAmount'];
+            /* loans.disbursedAmount is NOT NULL DEFAULT '0.00' and no write
+               path sets it, so `??` never fell through: every disbursement
+               read 0.00 and the running outstanding went negative on the
+               first repayment. A zero disbursedAmount now means "not
+               recorded" and falls back like a NULL one (C14 found it). */
+            $amountRaw = $loan['disbursedAmount'];
+            if ($amountRaw === null || money_to_minor(trim((string) $amountRaw)) === 0) {
+                $amountRaw = $loan['approvedAmount'] ?? $loan['principalAmount'];
+            }
             $amountMinor = money_to_minor(trim((string) $amountRaw));
             $loanNumbersById[$loan['loanId']] = (string) $loan['loanNumber'];
 
@@ -385,6 +395,9 @@ if (!function_exists('statement_assemble')) {
         return [
             'groupId' => $groupId,
             'uid' => $uid,
+            // The CALLER's role (not the target's): statement.get hides the
+            // share-out line from a plain member when the group hides the pool.
+            'callerRole' => (string) $caller['role'],
             'year' => $year,
             'member' => [
                 'uid' => $uid,
@@ -394,6 +407,148 @@ if (!function_exists('statement_assemble')) {
             'loanAccount' => statement_build_loan_account($pdo, $groupId, $uid, $year),
             'penalties' => statement_build_penalties($pdo, $groupId, $uid, $year),
         ];
+    }
+}
+
+if (!function_exists('statement_loan_owed_minor')) {
+    /**
+     * "Still owed on loans" for one member, ALL TIME (never year-filtered):
+     * the sum of loans.remainingBalance over the member's approved, disbursed
+     * and completed loans in this group. The same rows and column as
+     * loans.transparency's per-member `outstanding` (loans.php
+     * group_loan_transparency), which is what the My statement "Loan balance"
+     * card shows, so the two always agree. Summed row-wise in minor units.
+     */
+    function statement_loan_owed_minor(PDO $pdo, string $groupId, string $uid): int
+    {
+        $stmt = $pdo->prepare(
+            'SELECT remainingBalance FROM loans '
+            . "WHERE groupId = :groupId AND borrowerId = :uid AND status IN ('approved', 'disbursed', 'completed')"
+        );
+        $stmt->execute([':groupId' => $groupId, ':uid' => $uid]);
+        $owedMinor = 0;
+        foreach ($stmt->fetchAll() as $row) {
+            $owedMinor += money_to_minor(trim((string) ($row['remainingBalance'] ?? '0.00')));
+        }
+        return $owedMinor;
+    }
+}
+
+if (!function_exists('statement_build_summary')) {
+    /**
+     * Saved vs borrowed for the statement (SIMPLIFY_PLAN C14), summed from the
+     * SAME lines the three ledgers return (so the year filter applies):
+     *   contributed     = seed_money + monthly_contribution lines
+     *   serviceFeesPaid = service_fee lines (kept by the group, not savings)
+     *   borrowed        = loanAccount.totalDisbursed
+     *   repaid          = loanAccount.totalRepaid (all cash paid back,
+     *                     including interest and loan late fees)
+     *   lateFeesPaid    = penalties.totalCharged (loan late fees are ALSO
+     *                     inside repaid; they are mirrored into
+     *                     penalty_settlements, so never add the two)
+     *   loanOwed        = statement_loan_owed_minor(): ALL TIME, not filtered
+     * monthly: per line-date month (YYYY-MM), ascending, months with no money
+     * left out. A contribution line with no date has no month: it counts in
+     * the summary but not in monthly (none exist once approvals are stamped).
+     */
+    function statement_build_summary(array $data, int $loanOwedMinor): array
+    {
+        $contributedMinor = 0;
+        $feesMinor = 0;
+        $months = [];
+        $bump = static function (?string $date, string $key, int $amountMinor) use (&$months): void {
+            if ($date === null || strlen($date) < 7) {
+                return;
+            }
+            $month = substr($date, 0, 7);
+            if (!isset($months[$month])) {
+                $months[$month] = ['contributed' => 0, 'borrowed' => 0, 'repaid' => 0];
+            }
+            $months[$month][$key] += $amountMinor;
+        };
+
+        foreach ($data['contributions']['lines'] as $line) {
+            if ($line['type'] === 'service_fee') {
+                $feesMinor += $line['amountMinor'];
+            } elseif ($line['type'] === 'seed_money' || $line['type'] === 'monthly_contribution') {
+                $contributedMinor += $line['amountMinor'];
+                $bump($line['date'] === null ? null : (string) $line['date'], 'contributed', $line['amountMinor']);
+            }
+        }
+        foreach ($data['loanAccount']['lines'] as $line) {
+            $bump((string) $line['date'], $line['event'] === 'disbursement' ? 'borrowed' : 'repaid', $line['amountMinor']);
+        }
+
+        ksort($months);
+        $monthly = [];
+        foreach ($months as $month => $m) {
+            if ($m['contributed'] === 0 && $m['borrowed'] === 0 && $m['repaid'] === 0) {
+                continue;
+            }
+            $monthly[] = [
+                'month' => (string) $month,
+                'contributedMinor' => $m['contributed'],
+                'contributed' => money_from_minor($m['contributed']),
+                'borrowedMinor' => $m['borrowed'],
+                'borrowed' => money_from_minor($m['borrowed']),
+                'repaidMinor' => $m['repaid'],
+                'repaid' => money_from_minor($m['repaid']),
+            ];
+        }
+
+        $borrowedMinor = (int) $data['loanAccount']['totalDisbursedMinor'];
+        $repaidMinor = (int) $data['loanAccount']['totalRepaidMinor'];
+        $lateFeesMinor = (int) $data['penalties']['totalChargedMinor'];
+        return [
+            'summary' => [
+                'contributedMinor' => $contributedMinor,
+                'contributed' => money_from_minor($contributedMinor),
+                'serviceFeesPaidMinor' => $feesMinor,
+                'serviceFeesPaid' => money_from_minor($feesMinor),
+                'borrowedMinor' => $borrowedMinor,
+                'borrowed' => money_from_minor($borrowedMinor),
+                'repaidMinor' => $repaidMinor,
+                'repaid' => money_from_minor($repaidMinor),
+                // All time: today's position, whatever year is picked.
+                'loanOwedMinor' => $loanOwedMinor,
+                'loanOwed' => money_from_minor($loanOwedMinor),
+                'lateFeesPaidMinor' => $lateFeesMinor,
+                'lateFeesPaid' => money_from_minor($lateFeesMinor),
+            ],
+            'monthly' => $monthly,
+        ];
+    }
+}
+
+if (!function_exists('statement_if_cycle_ended_today')) {
+    /**
+     * The TARGET member's own share-out line, "if the cycle ended today", by
+     * cycle_pool_member_line() (the same builders cycle.pool uses). Never pool
+     * totals, never another member. Hidden from a plain member when the group
+     * hides the dividend pool (the same rule as cycle.pool); an admin always
+     * sees it. A share-out that cannot be worked out is {available:false},
+     * never an error: the statement itself must still load.
+     */
+    function statement_if_cycle_ended_today(PDO $pdo, string $groupId, string $uid, string $callerRole): array
+    {
+        $rules = cycle_fetch_rules($pdo, $groupId);
+        $show = $rules === null || (int) ($rules['showDividendPool'] ?? 1) === 1;
+        if (!$show && !in_array($callerRole, STATEMENT_ADMIN_ROLES, true)) {
+            return ['hidden' => true];
+        }
+        try {
+            $line = cycle_pool_member_line($pdo, $groupId, $uid);
+        } catch (CycleNotSet $e) {
+            return ['available' => false, 'reason' => $e->getMessage()];
+        } catch (Exception $e) {
+            error_log('statement ifCycleEndedToday: ' . get_class($e) . ': ' . $e->getMessage());
+            return ['available' => false,
+                'reason' => 'This cannot be worked out right now. Your group admin can see why on the share-out page.'];
+        }
+        if ($line === null) {
+            return ['available' => false, 'reason' => 'You are not in this cycle\'s share-out.'];
+        }
+        return array_merge(['available' => true], $line);
     }
 }
 
@@ -409,12 +564,23 @@ if (!function_exists('get_statement')) {
     {
         $data = statement_assemble();
 
+        $pdo = getDbConnection();
+        $built = statement_build_summary(
+            $data,
+            statement_loan_owed_minor($pdo, $data['groupId'], $data['uid'])
+        );
+
         json_response([
             'member' => $data['member'],
             'year' => $data['year'],
             'contributions' => $data['contributions'],
             'loanAccount' => $data['loanAccount'],
             'penalties' => $data['penalties'],
+            'summary' => $built['summary'],
+            'monthly' => $built['monthly'],
+            'ifCycleEndedToday' => statement_if_cycle_ended_today(
+                $pdo, $data['groupId'], $data['uid'], $data['callerRole']
+            ),
             'generatedAt' => gmdate('Y-m-d\TH:i:s\Z'),
         ]);
     }

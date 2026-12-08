@@ -301,7 +301,13 @@ Plan detail and progress live in `.claude/LAUNCH_PLAN.md` (created by the planne
       Admin, member after Contacts so the 4-link phone bars are unchanged; page-bootstrap/nav cache keys -> 20261219).
       Proof: DB suite 226/0; unit+static 77/0; browser check member + admin 11/11 PASS (member never sees another
       member's loan; filters; 375px). The page starts itself on DOMContentLoaded (the router sets window.__bnSpa).
-      REMAINING QUEUE (SIMPLIFY_PLAN, in order): C14 My statement (saved vs borrowed + "if the cycle ended today") ->
+    - 2026-12-09: C14 MY STATEMENT committed: statement.get summary (saved/borrowed/repaid/still owed/late fees), monthly rows,
+      "if the cycle ended today" from the ONE cycle.pool helper (hidden for members when the pool switch is off; never errors);
+      chart saved vs borrowed + Show by month table + Recent activity from activity.list. Also fixed: My loan ledger/export showed
+      loan payouts as 0.00 (loans.disbursedAmount is never written) -> falls back to approved/principal. Proof: suite 310/0,
+      reviewer-critical PASS. NOT browser-verified (Playwright MCP down, no BN_SHOT_* logins in env): run
+      `node tests/browser/ui_shots.mjs c14 user_analytics` with BN_SHOT_* set and look at My statement.
+      REMAINING QUEUE (SIMPLIFY_PLAN, in order):
       C12 money in the group for members -> C2b reverse entry API -> C3 expenses API -> C4 + C16 share-out expenses and
       leftover service fees (spec-check first) -> S3 + C5 meeting sheet read -> C6 + C11 Take payment + mixed methods ->
       C7 Give loan / expense modules -> C10 preview line -> U5 meeting sheet screen -> B1 fold Contributions/Seed ->

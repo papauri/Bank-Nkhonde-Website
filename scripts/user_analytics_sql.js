@@ -23,9 +23,11 @@
  *                             member's rows to their OWN loans (borrowerId =
  *                             caller) — no client-side filtering needed or
  *                             attempted. Used for "my loans" + progress bars.
- *   repayments.mine          -> GET, {groupId}. The CALLER's own loan_payments
- *                             rows across all their loans, every status —
- *                             used for the repayment history list.
+ *   statement.get            -> GET, {groupId[, year]}. The caller's own ledgers
+ *                             plus summary, monthly (the Saved vs borrowed
+ *                             chart) and ifCycleEndedToday (one line).
+ *   activity.list            -> GET, {groupId, uid: me, perPage: 10, page: 1}.
+ *                             The Recent activity table.
  *
  * STATUS CONSTANTS (see loans.status enum: pending | approved | rejected |
  * disbursed | completed | defaulted — there is NO 'active' status, and
@@ -53,9 +55,10 @@
 
 import {apiGet, requireSession, listMyGroups, ApiError, redirectToLogin, logout, downloadExport} from "./api.js";
 import { formatCurrency } from "./utils_financial.js";
-import { isOwedMonth, isCycleMonth } from "./obligation_months.js";
-import { emptyState as uiEmptyState, formatDateTime, hideIfSingleGroup } from "./ui.js?v=20261217";
+import { isOwedMonth } from "./obligation_months.js";
+import { formatDateTime, hideIfSingleGroup } from "./ui.js?v=20261217";
 import { attachCardInfo, infoContent } from "./card_info.js";
+import { attachColumnHelp } from "./column_help.js";
 import { mountAccountingDownload } from "./accounting_download.js";
 import { enhanceTable } from "./bn_table_grid.js?v=20261218";
 
@@ -79,17 +82,12 @@ let myLendingRow = null;
 /** loans.list's server-computed `summary` block — already member-scoped since
  * a plain member's loans.list call only ever returns their own rows. */
 let myLoansSummary = null;
-let myRepayments = [];
-/* The member's settled contributions from an UNFILTERED statement.get, for the
-   Recent activity card. Kept apart from the statement's year filter so the card
-   does not silently follow it. null = not loaded for this group yet. */
-let recentContributionLines = null;
-let showAllChartMonths = false;
+/* statement.get `monthly` last drawn, so the chart can redraw on a resize. */
+let lastMonthly = [];
 let statementYear = "";
 
 const groupSelectorEl = () => document.getElementById("groupSelector");
 const spinner = () => document.getElementById("spinner");
-const chartContainerEl = () => document.getElementById("chartContainer");
 const groupStatsSectionEl = () => document.getElementById("groupStatsSection");
 const statementYearFilterEl = () => document.getElementById("statementYearFilter");
 const statementExportBtnEl = () => document.getElementById("statementExportBtn");
@@ -98,8 +96,17 @@ const statementExportBtnEl = () => document.getElementById("statementExportBtn")
 const FIGURE_HELP = [
   ["heroOutstanding", "Loan balance", "What you still have to repay on your loans in this group, as worked out by the server. Today's position."],
 ];
+// "?" helpers for the blocks added by SIMPLIFY_PLAN C14 (their label carries data-info-label).
+const BLOCK_HELP = [
+  ["savedBorrowedTitle", "Saved vs borrowed by month",
+    "Money you paid in (seed + monthly) and loans paid out to you, per month, for the year picked above."],
+  ["cycleLine", "If the cycle ended today",
+    "Worked out with the same formula as the share-out, using today's figures. It changes as members pay and borrow."],
+  ["recentActivityCard", "Recent activity",
+    "Your newest 10 lines from the group's activity: payments, loans and repayments, with their status. See all opens the full list."],
+];
 function attachFigureHelp() {
-  FIGURE_HELP.forEach(([id, title, description]) => {
+  FIGURE_HELP.concat(BLOCK_HELP).forEach(([id, title, description]) => {
     const card = document.getElementById(id);
     if (card) attachCardInfo(card, { label: `About ${title}`, content: infoContent({ title, description }) });
   });
@@ -162,24 +169,15 @@ function setupStatementView() {
 function setupEventListeners() {
   groupSelectorEl()?.addEventListener("change", async (e) => {
     currentGroupId = e.target.value;
-    showAllChartMonths = false;
     if (currentGroupId) {
       sessionStorage.setItem("selectedGroupId", currentGroupId);
       await loadGroupData();
     } else {
       obligations = null;
       myLoans = [];
-      myRepayments = [];
-      recentContributionLines = null;
       const section = groupStatsSectionEl();
       if (section) section.style.display = "none";
-      const container = chartContainerEl();
-      if (container) {
-        container.textContent = "";
-        container.parentElement?.querySelector("#chartMonthsToggle")?.remove();
-        container.appendChild(emptyState("", "Select a group to view contribution trends"));
-      }
-      renderRecentActivity(); // no group: empties and hides the Recent activity section
+      await loadRecentActivity(); // no group: empties and hides the Recent activity section
       clearStatementSections();
       const acctBody = document.getElementById("accountingDownloadBody");
       if (acctBody && acctBody.__acctPanel) acctBody.__acctPanel.update({groupId: ""});
@@ -189,6 +187,19 @@ function setupEventListeners() {
   statementYearFilterEl()?.addEventListener("change", async (e) => {
     statementYear = e.target.value || "";
     await loadAccountStatement();
+  });
+
+  document.getElementById("savedBorrowedToggle")?.addEventListener("click", () => {
+    const table = document.getElementById("savedBorrowedTable");
+    if (!table) return;
+    setMonthTableOpen(table.hidden);
+  });
+
+  // The chart is drawn to the width it has; redraw it (no new request) when that changes.
+  let resizeTimer = null;
+  window.addEventListener("resize", () => {
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(() => renderSavedBorrowed(lastMonthly), 150);
   });
 
   statementExportBtnEl()?.addEventListener("click", () => {
@@ -256,10 +267,8 @@ async function loadGroupData() {
      card's "next instalment due" would silently keep its placeholder. Both
      halves are only knowable once both loaders have finished. */
   renderWhenDetails();
-  recentContributionLines = null;
   await loadAccountStatement();
-  await ensureRecentContributions();
-  renderRecentActivity();
+  await loadRecentActivity();
   await loadGroupStats();
 }
 
@@ -301,7 +310,6 @@ async function loadContributions() {
     // WHEN, not just what: which month is owed and how late, and when the next
     // loan instalment falls. The two cards a member acts on.
     renderWhenDetails();
-    renderContributionTrendChart();
   } catch (error) {
     obligations = null;
     handleApiError(error, "Failed to load your contributions");
@@ -505,114 +513,238 @@ function shortMoney(n) {
   if (v >= 1000) return (v / 1000).toFixed(v >= 10000 ? 0 : 1).replace(/\.0$/, "") + "k";
   return String(Math.round(v));
 }
-function renderContributionTrendChart() {
-  const container = chartContainerEl();
-  if (!container) return;
-  container.textContent = "";
-  container.parentElement?.querySelector("#chartMonthsToggle")?.remove();
+const MONTH_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const SVG_NS = "http://www.w3.org/2000/svg";
 
-  /* THE CHART CSS NEVER APPLIED. Every .chart-container rule in the page was
-     written against a class that no element carried — the host is
-     <div class="content-card-body" id="chartContainer">, so the bars inherited
-     display:block and stacked VERTICALLY, one full-width bar per row. That is
-     the "giant column" the chart has always rendered as.
-     The class is added here, on the element that actually holds the bars, and
-     removed for the empty state so an empty box is not laid out as a plot. */
-  container.classList.remove("chart-container");
+/** "2026-01" -> "Jan 26". */
+function monthLabel(ym) {
+  const [y, m] = String(ym || "").split("-");
+  return `${MONTH_SHORT[Number(m) - 1] || m || ""} ${String(y || "").slice(2)}`.trim();
+}
 
-  const months = obligations?.monthlyContributions?.months || [];
-  if (months.length === 0) {
-    container.appendChild(uiEmptyState({
-      title: "No contributions recorded yet",
-      description: "Once you start making monthly contributions, your trend will build up here.",
-      actions: [{label: "Go to dashboard", href: "user_dashboard.html", variant: "accent"}],
-    }));
+/** A 1/2/2.5/5 x 10^n step for the y-axis (3-4 gridlines). Axis geometry only, never a money figure. */
+function niceStep(raw) {
+  if (!(raw > 0)) return 1;
+  const mag = Math.pow(10, Math.floor(Math.log10(raw)));
+  const r = raw / mag;
+  return (r <= 1 ? 1 : r <= 2 ? 2 : r <= 2.5 ? 2.5 : r <= 5 ? 5 : 10) * mag;
+}
+
+function svgEl(tag, attrs) {
+  const node = document.createElementNS(SVG_NS, tag);
+  Object.entries(attrs || {}).forEach(([k, v]) => node.setAttribute(k, String(v)));
+  return node;
+}
+
+/** A bar anchored to the baseline with a 4px rounded top. */
+function roundedTopBar(x, base, w, h) {
+  const r = Math.min(4, h, w / 2);
+  const top = base - h;
+  return `M${x},${base} V${top + r} Q${x},${top} ${x + r},${top} H${x + w - r} Q${x + w},${top} ${x + w},${top + r} V${base} Z`;
+}
+
+/**
+ * Saved vs borrowed by month: statement.get `monthly` (server strings), the last 12 months at most.
+ * Saved = seed + monthly contributions; Borrowed = loans paid out. Bar heights use Number() of the
+ * server's strings for geometry only; every figure shown is formatCurrency of a server string.
+ * @param {Array<Object>} monthly
+ */
+function renderSavedBorrowed(monthly) {
+  lastMonthly = Array.isArray(monthly) ? monthly : [];
+  const host = document.getElementById("savedBorrowedChart");
+  const toggle = document.getElementById("savedBorrowedToggle");
+  const tableHost = document.getElementById("savedBorrowedTable");
+  if (!host) return;
+  host.textContent = "";
+
+  const rows = lastMonthly.slice(-12);
+  if (rows.length === 0) {
+    host.appendChild(emptyState("", !currentGroupId
+      ? "Select a group to view your statement"
+      : (statementYear ? "No money paid in or loans paid out in that year" : "No money paid in or loans paid out yet")));
+    if (toggle) toggle.hidden = true;
+    if (tableHost) {
+      tableHost.textContent = "";
+      setMonthTableOpen(false);
+    }
     return;
   }
 
-  // The cycle's months, plus any other month that actually took money. A
-  // month outside the cycle has no target: nothing was ever owed for it.
-  const monthsWithData = months.filter((m) => isCycleMonth(m) || numberOf(m.amountPaid) > 0);
-  const source = monthsWithData.length > 0 ? monthsWithData : months;
-  const monthsToShow = showAllChartMonths ? source : source.slice(-6);
+  const W = Math.max(280, Math.round(host.clientWidth || 600));
+  const H = 190;
+  const padL = 44;
+  const padR = 8;
+  const padT = 10;
+  const padB = 24;
+  const plotW = W - padL - padR;
+  const plotH = H - padT - padB;
+  const base = padT + plotH;
 
-  const maxAmount = Math.max(
-      1,
-      ...monthsToShow.map((m) => Math.max(numberOf(m.amountPaid), numberOf(m.totalAmount))),
-  );
+  const series = [
+    {key: "contributed", name: "Saved", cls: "sb-bar-saved"},
+    {key: "borrowed", name: "Borrowed", cls: "sb-bar-borrowed"},
+  ];
+  const max = Math.max(0, ...rows.map((r) => Math.max(Number(r.contributed) || 0, Number(r.borrowed) || 0)));
+  const step = niceStep(max / 3);
+  const top = max > 0 ? step * Math.ceil(max / step) : 1;
+  const yOf = (v) => base - (v / top) * plotH;
 
-  container.classList.add("chart-container");
-  const legend = document.getElementById("chartLegend");
-  if (legend) legend.hidden = false;
+  const svg = svgEl("svg", {viewBox: `0 0 ${W} ${H}`, width: W, height: H, role: "group",
+    "aria-label": "Saved vs borrowed by month"});
 
-  monthsToShow.forEach((month) => {
-    const paid = numberOf(month.amountPaid);
-    const inCycle = isCycleMonth(month);
-    const expected = inCycle ? numberOf(month.totalAmount) : 0;
-    const barHeight = maxAmount > 0 ? (paid / maxAmount) * 100 : 0;
-    // The TARGET drawn behind the paid bar, so "how much of what I owed did I
-    // actually pay" is visible as a shape rather than inferred from a tooltip.
-    const targetHeight = maxAmount > 0 ? (expected / maxAmount) * 100 : 0;
-
-    /* STATUS, not category: settled / part-paid / nothing.
-       Palette validated with the dataviz validator against the page surface —
-       --bn-success-dark + --bn-warning separate at ΔE 11.0 under protanopia,
-       where the lighter --bn-success paired at 7.9 (the band that is only legal
-       WITH secondary encoding). Both tokens already exist in the design system.
-       The value label below is that secondary encoding regardless: status must
-       never be carried by colour alone, and a tooltip is unreachable on touch —
-       which is why every bar is labelled instead of hover-only. */
-    let state = "none";
-    // Out of cycle: nothing was owed, so any money paid is not "part" of anything.
-    if (paid > 0 && (!inCycle || (expected > 0 && paid + 0.001 >= expected))) state = "full";
-    else if (paid > 0) state = "part";
-
-    const wrapper = el("div", "chart-bar-wrapper");
-
-    // Amount above the bar, abbreviated so six of them fit a phone width.
-    const value = el("span", "chart-value");
-    value.textContent = paid > 0 ? shortMoney(paid) : "—";
-
-    const track = el("div", "chart-track");
-    const target = el("div", "chart-target");
-    target.style.height = `${Math.max(targetHeight, 2)}%`;
-
-    const bar = el("div", `chart-bar animated is-${state}`);
-    bar.style.setProperty("--bar-height", `${Math.max(barHeight, paid > 0 ? 4 : 0)}%`);
-
-    track.append(target, bar);
-
-    const label = el("span", "chart-label");
-    label.textContent = month.month.slice(0, 3);
-
-    // Screen readers and hover both get the full figures; sighted touch users
-    // already have the number printed above the bar.
-    const state_word = state === "full" ? "fully paid" : state === "part" ? "part paid" : "nothing paid";
-    wrapper.title = inCycle
-      ? `${month.month}: ${formatCurrency(paid)} of ${formatCurrency(expected)} — ${state_word}`
-      : `${month.month}: not in cycle — ${formatCurrency(paid)} paid`;
-    wrapper.setAttribute("aria-label", wrapper.title);
-
-    wrapper.append(value, track, label);
-    container.appendChild(wrapper);
+  // Recessive gridlines with compact labels, the axis starting at 0.
+  const ticks = max > 0 ? [] : [0];
+  if (max > 0) for (let t = 0; t <= top + step / 2; t += step) ticks.push(t);
+  ticks.forEach((t) => {
+    const y = yOf(t);
+    svg.appendChild(svgEl("line", {x1: padL, x2: W - padR, y1: y, y2: y, class: "sb-grid"}));
+    const label = svgEl("text", {x: padL - 6, y, "text-anchor": "end", "dominant-baseline": "middle",
+      class: "sb-axis-text"});
+    label.textContent = shortMoney(t);
+    svg.appendChild(label);
   });
 
-  if (source.length > 6) {
-    const host = container.parentElement;
-    if (host) {
-      const t = el("button", "btn btn-secondary");
-      t.type = "button";
-      t.id = "chartMonthsToggle";
-      t.style.marginTop = "var(--bn-space-3)";
-      t.setAttribute("aria-expanded", String(showAllChartMonths));
-      t.textContent = showAllChartMonths ? "Show last 6 months" : ("Show all months (" + source.length + ")");
-      t.addEventListener("click", () => {
-        showAllChartMonths = !showAllChartMonths;
-        renderContributionTrendChart();
-      });
-      host.appendChild(t);
+  const tip = el("div", "sb-tip");
+  tip.hidden = true;
+  tip.setAttribute("role", "status");
+  const showTip = (text, cx, cy) => {
+    const scale = (host.clientWidth || W) / W;
+    tip.textContent = text;
+    tip.style.left = `${cx * scale}px`;
+    tip.style.top = `${(cy - 6) * scale}px`;
+    tip.hidden = false;
+  };
+  const hideTip = () => { tip.hidden = true; };
+
+  const n = rows.length;
+  const groupW = plotW / n;
+  const barW = Math.max(3, Math.min(22, (groupW - 12 - 2) / 2));
+  const labelEvery = Math.max(1, Math.ceil(40 / groupW));
+
+  rows.forEach((row, i) => {
+    const groupX = padL + i * groupW;
+    const startX = groupX + (groupW - (barW * 2 + 2)) / 2;
+    const month = monthLabel(row.month);
+    series.forEach((s, k) => {
+      const v = Number(row[s.key]) || 0;
+      const x = startX + k * (barW + 2); // 2px gap between the pair
+      let h = (v / top) * plotH;
+      if (v > 0 && h < 1) h = 1;
+      if (h > 0) svg.appendChild(svgEl("path", {d: roundedTopBar(x, base, barW, h), class: s.cls}));
+
+      // Hit area: the bar's half of the month, full plot height, larger than the bar itself.
+      const text = `${month} · ${s.name} · ${formatCurrency(row[s.key])}`;
+      const hit = svgEl("rect", {x: groupX + k * (groupW / 2), y: padT, width: groupW / 2, height: plotH,
+        class: "sb-hit", tabindex: 0, role: "img", "aria-label": text});
+      const cx = x + barW / 2;
+      const cy = base - h;
+      hit.addEventListener("mouseenter", () => showTip(text, cx, cy));
+      hit.addEventListener("focus", () => showTip(text, cx, cy));
+      hit.addEventListener("click", () => showTip(text, cx, cy));
+      hit.addEventListener("mouseleave", hideTip);
+      hit.addEventListener("blur", hideTip);
+      svg.appendChild(hit);
+    });
+    if ((n - 1 - i) % labelEvery === 0) {
+      const label = svgEl("text", {x: groupX + groupW / 2, y: H - 6, "text-anchor": "middle", class: "sb-axis-text"});
+      label.textContent = month;
+      svg.appendChild(label);
     }
+  });
+
+  host.append(svg, tip);
+  if (toggle) toggle.hidden = false;
+  renderMonthTable(rows);
+}
+
+const MONTH_TABLE_HELP = {
+  Saved: "Seed money and monthly contributions you paid that month (service fees are not savings). Approved payments only.",
+  Borrowed: "Loans paid out to you that month.",
+  Repaid: "Loan repayments you made that month, interest and late fees included. Approved repayments only.",
+};
+
+/** The chart's months as text: Month | Saved | Borrowed | Repaid, server strings only. */
+function renderMonthTable(rows) {
+  const host = document.getElementById("savedBorrowedTable");
+  if (!host) return;
+  host.textContent = "";
+  const wrapper = el("div", "table-container");
+  const table = el("table", "table table-responsive");
+  const thead = el("thead");
+  const headRow = el("tr");
+  ["Month", "Saved", "Borrowed", "Repaid"].forEach((h) => {
+    const th = el("th", h === "Month" ? "" : "cell-right");
+    th.textContent = h;
+    headRow.appendChild(th);
+  });
+  thead.appendChild(headRow);
+  const tbody = el("tbody");
+  rows.forEach((r) => {
+    const tr = el("tr");
+    const add = (label, text, money) => {
+      const td = el("td", money ? "cell-right cell-nowrap" : "");
+      td.setAttribute("data-label", label);
+      td.textContent = text;
+      tr.appendChild(td);
+    };
+    add("Month", monthLabel(r.month), false);
+    add("Saved", formatCurrency(r.contributed), true);
+    add("Borrowed", formatCurrency(r.borrowed), true);
+    add("Repaid", formatCurrency(r.repaid), true);
+    tbody.appendChild(tr);
+  });
+  table.append(thead, tbody);
+  wrapper.appendChild(table);
+  host.appendChild(wrapper);
+  attachColumnHelp(table, MONTH_TABLE_HELP);
+}
+
+function setMonthTableOpen(open) {
+  const table = document.getElementById("savedBorrowedTable");
+  const toggle = document.getElementById("savedBorrowedToggle");
+  if (table) table.hidden = !open;
+  if (toggle) {
+    toggle.setAttribute("aria-expanded", String(open));
+    toggle.textContent = open ? "Hide by month" : "Show by month";
   }
+}
+
+/**
+ * "If the cycle ended today": the member's own share-out line from statement.get
+ * ifCycleEndedToday. Every figure is the server's string; nothing is added up here.
+ * @param {?Object} info
+ */
+function renderCycleLine(info) {
+  const box = document.getElementById("cycleLine");
+  const text = document.getElementById("cycleLineText");
+  if (!box || !text) return;
+  text.classList.remove("is-muted");
+  if (!info || !currentGroupId) {
+    box.hidden = true;
+    text.textContent = "";
+    return;
+  }
+  box.hidden = false;
+  if (info.hidden) {
+    text.textContent = "Hidden by your group admin";
+    text.classList.add("is-muted");
+    return;
+  }
+  if (!info.available) {
+    text.textContent = info.reason || "This cannot be worked out right now.";
+    text.classList.add("is-muted");
+    return;
+  }
+  if (info.settled) {
+    text.textContent = `Paid at share-out: ${formatCurrency(info.takeHome)}`;
+    return;
+  }
+  let line = `Savings back ${formatCurrency(info.savingsBack)} + your share of profit ${formatCurrency(info.profitShare)}`;
+  if (Number(info.loanCleared) > 0) line += ` − loan to clear ${formatCurrency(info.loanCleared)}`;
+  line += Number(info.loanShortfall) > 0
+    ? ` = you would still owe ${formatCurrency(info.loanShortfall)}`
+    : ` = you would take home ${formatCurrency(info.takeHome)}`;
+  text.textContent = line;
 }
 
 // ── Loans / repayment history ───────────────────────────────────────────────
@@ -700,130 +832,94 @@ async function loadLoans() {
     }
     myLoansSummary = data && data.summary && typeof data.summary === "object" ? data.summary : null;
 
-    const repayData = await apiGet("repayments.mine", {groupId: currentGroupId});
-    myRepayments = Array.isArray(repayData && repayData.payments) ? repayData.payments : [];
-
     // Re-derive the top stats now that loans are loaded (totalBorrowed,
     // outstanding, userActiveLoans depend on myLoans).
     renderTopStats();
   } catch (error) {
     myLoans = [];
     myLoansSummary = null;
-    myRepayments = [];
     handleApiError(error, "Failed to load your loans");
   } finally {
     showSpinner(false);
   }
 }
 
-/** Status chip per loan_payments.status. */
-const REPAYMENT_STATUS_CHIPS = {
-  pending: ["Waiting for approval", "badge-warning"],
-  approved: ["Approved", "badge-success"],
-  rejected: ["Rejected", "badge-danger"],
+/** activity.list status -> [words, badge class]; the same words as the Activity page. */
+const ACTIVITY_STATUS = {
+  counted: ["Counted", "badge-success"],
+  done: ["Done", "badge-success"],
+  waiting: ["Waiting for approval", "badge-warning"],
+  refused: ["Refused", "badge-danger"],
+  reversed: ["Reversed", "badge-danger"],
 };
-const RECENT_CAP = 10;
+const RECENT_HELP = {
+  Date: "When it happened: the approval or refusal time when there is one, otherwise when it was sent or recorded.",
+  Amount: "The amount on that line, from the group's records. Empty when no money moved.",
+  Status: "Counted / Done: in the books. Waiting: sent, not yet approved. Refused or Reversed: not counted.",
+};
 
 /**
- * The statement's contributions for the Recent activity card, unfiltered by year.
- * loadAccountStatement() fills recentContributionLines when no year is picked;
- * otherwise one statement.get for the caller's own records (no uid override).
+ * Recent activity: the newest 10 lines of the caller's own activity (activity.list with uid = me),
+ * one compact table. Hidden when there is nothing to show. Amounts are the server's strings.
  */
-async function ensureRecentContributions() {
-  if (!currentGroupId || recentContributionLines !== null) return;
-  try {
-    const data = await apiGet("statement.get", {groupId: currentGroupId});
-    recentContributionLines = Array.isArray(data?.contributions?.lines) ? data.contributions.lines : [];
-  } catch (error) {
-    recentContributionLines = [];
-  }
-}
-
-/** "Monthly contribution (November 2026)" -> "Monthly contribution - November 2026". */
-function contributionLabel(description) {
-  return String(description || "Contribution").replace(/\s*\(([^()]+)\)$/, " - $1");
-}
-
-/**
- * Recent activity: the member's settled contributions (statement.get, approved or
- * completed only) and their loan repayments (repayments.mine, any status), newest
- * first, at most 10. Amounts are the server's strings; nothing is added up here.
- */
-function renderRecentActivity() {
+async function loadRecentActivity() {
   const container = document.getElementById("recentActivity");
+  const card = document.getElementById("recentActivityCard");
   if (!container) return;
   container.textContent = "";
-  // An empty box says nothing: the section shows only when there is something to list.
-  const card = document.getElementById("recentActivityCard");
   if (card) card.hidden = true;
 
-  if (!currentGroupId) return;
+  const myUid = currentUser && currentUser.uid;
+  const groupId = currentGroupId;
+  if (!groupId || !myUid) return;
 
-  const items = [];
-  (recentContributionLines || []).forEach((line) => {
-    items.push({
-      when: line.date || "",
-      what: contributionLabel(line.description),
-      amount: line.amount,
-      chip: ["Approved", "badge-success"],
-    });
-  });
-  myRepayments.forEach((payment) => {
-    items.push({
-      when: payment.paidAt || payment.createdAt || "",
-      what: `Loan repayment${payment.loanNumber ? ` - ${payment.loanNumber}` : ""}`,
-      amount: payment.amount,
-      chip: REPAYMENT_STATUS_CHIPS[payment.status] || [String(payment.status || "Unknown"), "badge-neutral"],
-    });
-  });
+  let data;
+  try {
+    data = await apiGet("activity.list", {groupId, uid: myUid, perPage: 10, page: 1});
+  } catch (error) {
+    handleApiError(error, "Failed to load your recent activity");
+    return;
+  }
+  if (groupId !== currentGroupId) return; // the group changed while this was loading
+  const rows = Array.isArray(data && data.rows) ? data.rows : [];
+  if (rows.length === 0) return;
 
-  if (items.length === 0) return;
+  const wrapper = el("div", "table-container");
+  const table = el("table", "table table-responsive");
+  const thead = el("thead");
+  const headRow = el("tr");
+  ["Date", "What", "Amount", "Status"].forEach((h) => {
+    const th = el("th", h === "Amount" ? "cell-right" : "");
+    th.textContent = h;
+    headRow.appendChild(th);
+  });
+  thead.appendChild(headRow);
+  const tbody = el("tbody");
+  rows.forEach((r) => {
+    const tr = el("tr");
+    const add = (label, content, cls) => {
+      const td = el("td", cls || "");
+      td.setAttribute("data-label", label);
+      if (content instanceof Node) td.appendChild(content); else td.textContent = content;
+      tr.appendChild(td);
+    };
+    add("Date", formatDateLabel(r.at), "cell-nowrap");
+    add("What", r.what || "");
+    add("Amount", r.amount != null ? formatCurrency(r.amount) : "-", "cell-right cell-nowrap");
+    const [word, badge] = ACTIVITY_STATUS[r.status] || [String(r.status || ""), "badge-neutral"];
+    const chip = el("span", `badge ${badge}`);
+    chip.textContent = word;
+    add("Status", chip);
+    tbody.appendChild(tr);
+  });
+  table.append(thead, tbody);
+  wrapper.appendChild(table);
+  container.appendChild(wrapper);
+  attachColumnHelp(table, RECENT_HELP);
+
+  const seeAll = document.getElementById("recentActivitySeeAll");
+  if (seeAll) seeAll.href = `activity.html?groupId=${encodeURIComponent(groupId)}`;
   if (card) card.hidden = false;
-
-  // Newest first. Dates are the server's 'Y-m-d H:i:s' strings, so they sort as
-  // text; a row without a date goes last.
-  items.sort((a, b) => {
-    if (a.when === b.when) return 0;
-    if (!a.when) return 1;
-    if (!b.when) return -1;
-    return a.when < b.when ? 1 : -1;
-  });
-
-  items.slice(0, RECENT_CAP).forEach((item) => {
-    const div = el("div", "list-item");
-
-    const info = el("div");
-    info.style.flex = "1";
-    const title = el("div", "list-item-title");
-    title.textContent = item.what;
-    info.appendChild(title);
-    const subtitle = el("div", "list-item-subtitle");
-    subtitle.textContent = formatDateLabel(item.when);
-    info.appendChild(subtitle);
-    div.appendChild(info);
-
-    const right = el("div");
-    right.style.cssText = "display:flex; flex-direction:column; align-items:flex-end; gap:var(--bn-space-1);";
-    const amountSpan = el("span", "cell-nowrap");
-    amountSpan.style.cssText = "font-size:1.125rem; font-weight:700; color: var(--bn-accent);";
-    amountSpan.textContent = formatCurrency(item.amount);
-    const chip = el("span", `badge ${item.chip[1]}`);
-    chip.textContent = item.chip[0];
-    right.append(amountSpan, chip);
-    div.appendChild(right);
-
-    container.appendChild(div);
-  });
-
-  const viewAll = el("a", "btn btn-secondary");
-  viewAll.href = "#statement";
-  viewAll.style.marginTop = "var(--bn-space-3)";
-  viewAll.textContent = "View all in your statement";
-  viewAll.addEventListener("click", (e) => {
-    e.preventDefault();
-    setStatementView("all", true);
-  });
-  container.appendChild(viewAll);
 }
 
 // ── Account statement ───────────────────────────────────────────────────────
@@ -837,9 +933,8 @@ async function loadAccountStatement() {
     const params = {groupId: currentGroupId};
     if (statementYear) params.year = statementYear;
     const data = await apiGet("statement.get", params);
-    if (!statementYear) {
-      recentContributionLines = Array.isArray(data?.contributions?.lines) ? data.contributions.lines : [];
-    }
+    renderSavedBorrowed(data?.monthly);
+    renderCycleLine(data?.ifCycleEndedToday || null);
 
     renderContributionsLedger(data?.contributions);
     renderLoanAccountLedger(data?.loanAccount);
@@ -857,6 +952,8 @@ async function loadAccountStatement() {
 }
 
 function clearStatementSections() {
+  renderSavedBorrowed([]);
+  renderCycleLine(null);
   const contributions = document.getElementById("statementContributions");
   if (contributions) {
     contributions.textContent = "";

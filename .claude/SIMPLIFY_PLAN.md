@@ -222,6 +222,7 @@ OPEN QUESTIONS FOR THE OWNER (answered above):
   reason (like expense void) as a follow-up FEATURE; until then the admin corrects with a member-side adjustment only.
 
 ## LATER (from reviews, 2026-12-07)
+- C14: statement.get runs the whole share-out each load (slow DB); chart groups by paid date but filters by payments.year; loan balance card vs "loan to clear" differ once penalties exist; catch(Exception) misses Error; activity.php:76 also reads the never-written disbursedAmount; legend shows over empty chart; stale comment statement.php:132.
 - C13 (86a939c): nothing writes loans.disbursedAt, so "Loan paid out" rows come only from old data; payment types other than seed/monthly are labelled "Service fee"; a huge page number returns 500; every member sees "Passed away" / "Removed" rows (owner to confirm).
 - Bookings (a3af1d6): a form opened just before midnight on a month's last day and sent after it gets a 422 (pick again).
 - C1 (2c41080): c1b test uses only seed money (bar 0): add a past-month contribution paid this month, assert received = bar + it.

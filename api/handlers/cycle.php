@@ -2353,6 +2353,121 @@ if (!function_exists('cycle_settle')) {
     }
 }
 
+if (!function_exists('cycle_pool_line_from_settled')) {
+    /**
+     * ONE member's "if the cycle ended today" line from their STORED
+     * cycle_payouts row (the cycle is already settled). Shared by cycle.pool
+     * and statement.get so the two can never disagree (SIMPLIFY_PLAN C14).
+     * takeHome = what was handed over (gross - loan cleared). A settled row can
+     * carry a D8 adjustment, so its parts need not add up to the gross.
+     */
+    function cycle_pool_line_from_settled(array $row): array
+    {
+        $grossMinor = cycle_minor($row['payoutAmount']);
+        $offsetMinor = cycle_minor($row['loanOffsetAmount']);
+        $interestMinor = cycle_minor($row['interestRefund']);
+        $penaltyMinor = cycle_minor($row['penaltyShare']);
+        return [
+            'settled' => true,
+            'savings' => null,
+            'savingsBack' => money_from_minor(cycle_minor($row['capitalReturn'])),
+            'interestShare' => money_from_minor($interestMinor),
+            'penaltyShare' => money_from_minor($penaltyMinor),
+            'profitShare' => money_from_minor($interestMinor + $penaltyMinor),
+            'grossPayout' => money_from_minor($grossMinor),
+            'loanCleared' => money_from_minor($offsetMinor),
+            'takeHome' => money_from_minor($grossMinor - $offsetMinor),
+            'outstandingLoan' => null,
+            'loanShortfall' => null,
+        ];
+    }
+}
+
+if (!function_exists('cycle_pool_line_from_computed')) {
+    /**
+     * ONE member's "if the cycle ended today" line from their row of
+     * cycle_shareout_compute()['members'] (live, not settled). takeHome is the
+     * member's net (gross - loan cleared); it is negative when the loan is
+     * bigger than the gross, and loanShortfall then says by how much.
+     */
+    function cycle_pool_line_from_computed(array $mine): array
+    {
+        $loanMinor = $mine['loanBalanceMinor'] === null ? 0 : (int) $mine['loanBalanceMinor'];
+        $interestMinor = (int) $mine['interestRefundMinor'];
+        $penaltyMinor = (int) $mine['penaltyShareMinor'];
+        $netMinor = (int) $mine['netMinor'];
+        return [
+            'settled' => false,
+            'savings' => money_from_minor((int) $mine['contributedMinor']),
+            'savingsBack' => money_from_minor((int) $mine['capitalReturnMinor']),
+            'interestShare' => money_from_minor($interestMinor),
+            'penaltyShare' => money_from_minor($penaltyMinor),
+            'profitShare' => money_from_minor($interestMinor + $penaltyMinor),
+            'grossPayout' => money_from_minor((int) $mine['payoutMinor']),
+            'loanCleared' => money_from_minor((int) $mine['loanOffsetMinor']),
+            'takeHome' => money_from_minor($netMinor),
+            'outstandingLoan' => money_from_minor($loanMinor),
+            'loanShortfall' => money_from_minor(max(0, -$netMinor)),
+        ];
+    }
+}
+
+if (!function_exists('cycle_pool_member_line')) {
+    /**
+     * ONE member's own share-out line, "if the cycle ended today", for
+     * statement.get: the stored row once the cycle is settled, otherwise the
+     * live cycle_shareout_compute() row. Same settle-once check and the same
+     * line builders as cycle.pool. Writes nothing. Never returns pool totals
+     * or another member's figures.
+     *
+     * Unlike cycle.pool (which reads a group with no cycle start as "all
+     * time"), a group with no cycle start set throws here: there is no cycle
+     * to end.
+     *
+     * @return array|null the line (cycle_pool_line_from_*), or null when the
+     *         member is not in this share-out
+     * @throws RuntimeException no cycle set, or the share-out cannot be
+     *         computed (reconciliation failure, a loan that cannot be priced)
+     */
+    function cycle_pool_member_line(PDO $pdo, string $groupId, string $uid): ?array
+    {
+        [$cycleStart] = cycle_window($pdo, $groupId);
+        // cycleDurationStartDate is NOT NULL: an unset one reads back as MySQL's zero date.
+        if ($cycleStart === null || strpos($cycleStart, '0000-00-00') === 0) {
+            throw new CycleNotSet('Your group has not set its cycle dates yet, so there is no cycle end to work out.');
+        }
+
+        $settledWindow = cycle_settled_window($pdo, $groupId, $cycleStart);
+        if ($settledWindow !== null) {
+            $stmt = $pdo->prepare(
+                'SELECT capitalReturn, interestRefund, penaltyShare, payoutAmount, loanOffsetAmount '
+                . 'FROM cycle_payouts '
+                . "WHERE groupId = :groupId AND status = 'settled' AND cycleStartDate = :start AND cycleEndDate = :end "
+                . 'AND uid = :uid LIMIT 1'
+            );
+            $stmt->execute([':groupId' => $groupId, ':start' => $settledWindow['cycleStartDate'],
+                ':end' => $settledWindow['cycleEndDate'], ':uid' => $uid]);
+            $row = $stmt->fetch();
+            return $row === false ? null : cycle_pool_line_from_settled($row);
+        }
+
+        $computed = cycle_shareout_compute($pdo, $groupId);
+        foreach ($computed['members'] as $row) {
+            if ((string) $row['uid'] === $uid) {
+                return cycle_pool_line_from_computed($row);
+            }
+        }
+        return null;
+    }
+}
+
+if (!class_exists('CycleNotSet')) {
+    /** No cycle start is configured (cycle_pool_member_line). */
+    class CycleNotSet extends RuntimeException
+    {
+    }
+}
+
 if (!function_exists('cycle_pool')) {
     /**
      * GET action=cycle.pool — D4: the live dividend pool, "if the cycle ended
@@ -2413,16 +2528,15 @@ if (!function_exists('cycle_pool')) {
             }
             $meSettled = null;
             if ($mineSettled !== null) {
-                $myGross = cycle_minor($mineSettled['payoutAmount']);
-                $myOffset = cycle_minor($mineSettled['loanOffsetAmount']);
+                $line = cycle_pool_line_from_settled($mineSettled);
                 $meSettled = [
-                    'savingsBack' => money_from_minor(cycle_minor($mineSettled['capitalReturn'])),
-                    'interestShare' => money_from_minor(cycle_minor($mineSettled['interestRefund'])),
-                    'penaltyShare' => money_from_minor(cycle_minor($mineSettled['penaltyShare'])),
-                    'grossPayout' => money_from_minor($myGross),
-                    'loanCleared' => money_from_minor($myOffset),
+                    'savingsBack' => $line['savingsBack'],
+                    'interestShare' => $line['interestShare'],
+                    'penaltyShare' => $line['penaltyShare'],
+                    'grossPayout' => $line['grossPayout'],
+                    'loanCleared' => $line['loanCleared'],
                     // What was handed over at settle (gross - loan cleared).
-                    'netPaid' => money_from_minor($myGross - $myOffset),
+                    'netPaid' => $line['takeHome'],
                 ];
             }
             json_response([
@@ -2465,18 +2579,18 @@ if (!function_exists('cycle_pool')) {
 
         $me = null;
         if ($mine !== null) {
-            $loanMinor = $mine['loanBalanceMinor'] === null ? 0 : (int) $mine['loanBalanceMinor'];
+            $line = cycle_pool_line_from_computed($mine);
             $me = [
-                'savings' => money_from_minor((int) $mine['contributedMinor']),
-                'savingsBack' => money_from_minor((int) $mine['capitalReturnMinor']),
-                'interestShare' => money_from_minor((int) $mine['interestRefundMinor']),
-                'penaltyShare' => money_from_minor((int) $mine['penaltyShareMinor']),
-                'grossPayout' => money_from_minor((int) $mine['payoutMinor']),
-                'outstandingLoan' => money_from_minor($loanMinor),
-                'loanCleared' => money_from_minor((int) $mine['loanOffsetMinor']),
+                'savings' => $line['savings'],
+                'savingsBack' => $line['savingsBack'],
+                'interestShare' => $line['interestShare'],
+                'penaltyShare' => $line['penaltyShare'],
+                'grossPayout' => $line['grossPayout'],
+                'outstandingLoan' => $line['outstandingLoan'],
+                'loanCleared' => $line['loanCleared'],
                 // "If the cycle ended today you would receive N".
-                'wouldReceive' => money_from_minor((int) $mine['netMinor']),
-                'loanShortfall' => money_from_minor(max(0, -(int) $mine['netMinor'])),
+                'wouldReceive' => $line['takeHome'],
+                'loanShortfall' => $line['loanShortfall'],
             ];
         }
 
