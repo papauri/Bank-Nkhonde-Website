@@ -391,13 +391,15 @@ async function loadDashboard(groupId) {
   // Reset per-load so switching groups can surface a fresh warning too.
   fetchFailureWarned = false;
 
-  const [obligations, payments, loans, members, transparency] = await Promise.all([
+  const [obligations, payments, loans, members, transparency, groupMoney] = await Promise.all([
     safeGet("payments.obligations", { groupId }),
     safeGet("payments.list", { groupId }),
     safeGet("loans.list", { groupId }),
     safeGet("members.list", { groupId }),
     // Group-wide lending position — every member sees the same figures.
     safeGet("loans.transparency", { groupId }),
+    // SIMPLIFY_PLAN C12: money in the group now (same server figure as the admin Cash left).
+    safeGet("payments.groupMoney", { groupId }),
   ]);
 
   const obligationRows = obligations || emptyObligations();
@@ -424,7 +426,7 @@ async function loadDashboard(groupId) {
     ? members.members
     : [];
 
-  renderGroupLending(transparency);
+  renderGroupLending(transparency, groupMoney);
   renderFinancialOverview(obligationRows, paymentRows, loanRows, paymentsSummary);
   renderGroupMembers(memberRows);
   renderPaymentSplit(obligationRows);  // overdue + upcoming, split
@@ -1077,8 +1079,10 @@ function renderWhatIOwe(ob, summary) {
  * Every figure is a server string passed straight to formatCurrency — nothing
  * is summed, netted or re-derived here.
  * @param {Object|null} data loans.transparency response
+ * @param {Object|null} groupMoney payments.groupMoney response (SIMPLIFY_PLAN C12): the
+ *     money-in-the-group figure, from the same server helper as the admin Cash left
  */
-function renderGroupLending(data) {
+function renderGroupLending(data, groupMoney) {
   const card = document.getElementById("groupLendingCard");
   const body = document.getElementById("groupLendingBody");
   if (!card || !body) return;
@@ -1102,13 +1106,22 @@ function renderGroupLending(data) {
   body.replaceChildren();
 
   // --- The pot, and what has been committed this month. -------------------
-  const tiles = [
-    {
-      label: "Available to lend",
-      value: formatCurrency(summary.availableToLend),
-      note: "Contributions + repayments − money already lent out",
+  // The pot is payments.groupMoney (C12), the same server figure as the admin
+  // "Cash left": one figure for every member and admin. It replaces the old
+  // loans.transparency "Available to lend" here, which left out paid late fees
+  // and payouts and so disagreed with Cash left. No figure when it fails to load.
+  const tiles = [];
+  if (groupMoney && groupMoney.moneyInGroupNow != null) {
+    tiles.push({
+      label: "Money in the group",
+      value: formatCurrency(groupMoney.moneyInGroupNow),
+      note: `Lent out now: ${formatCurrency(groupMoney.lentOutNow)}`,
       accent: "var(--bn-success-dark)",
-    },
+      help: "Cash the group holds now: everything paid in, minus loans given out, payouts and group costs. "
+        + "Lent out = loan money members still have to pay back.",
+    });
+  }
+  tiles.push(
     {
       label: `Approved in ${summary.month || "this month"}`,
       value: formatCurrency(summary.approvedThisMonth),
@@ -1123,7 +1136,7 @@ function renderGroupLending(data) {
       note: `Across ${summary.memberCount || 0} member${summary.memberCount === 1 ? "" : "s"}`,
       accent: "var(--bn-danger)",
     },
-  ];
+  );
 
   const grid = document.createElement("div");
   grid.className = "card-grid";
@@ -1141,6 +1154,10 @@ function renderGroupLending(data) {
     note.style.cssText = "font-size:var(--bn-text-xs); color:var(--bn-gray);";
     note.textContent = t.note;
     tile.append(label, value, note);
+    if (t.help) {
+      label.setAttribute("data-info-label", "");
+      attachCardInfo(tile, { label: `About ${t.label}`, content: infoContent({ title: t.label, description: t.help }) });
+    }
     grid.appendChild(tile);
   }
   body.appendChild(grid);
@@ -2455,6 +2472,9 @@ function wireStaticHandlers() {
     .getElementById("loanAmount")
     ?.addEventListener("input", updateLoanPreview);
   document
+    .getElementById("loanAmount")
+    ?.addEventListener("input", updateLoanOverPotWarning);
+  document
     .getElementById("loanRepaymentPeriod")
     ?.addEventListener("change", updateLoanPreview);
   document
@@ -3531,7 +3551,61 @@ async function openLoanModal() {
   modal.classList.remove("hidden");
   modal.style.display = "flex";
 
+  // Fresh figure on every open; never blocks the modal (no await on purpose).
+  loadLoanGroupMoney();
   await loadLoanStanding();
+}
+
+/** payments.groupMoney availableToLend (server string) for the open loan modal, or null. */
+let loanGroupAvailable = null;
+/** Ignores an older groupMoney reply that lands after a newer one. */
+let loanGroupMoneySeq = 0;
+
+/**
+ * SIMPLIFY_PLAN C12: "The group can lend up to MWK X right now" above the
+ * amount, from payments.groupMoney (the same server figure as the admin Cash
+ * left). Display only: the server's own loan rules decide on submit.
+ */
+async function loadLoanGroupMoney() {
+  const line = document.getElementById("loanGroupMoneyLine");
+  const groupId =
+    document.getElementById("loanGroup")?.value ||
+    (currentGroup && currentGroup.groupId) ||
+    "";
+  const seq = ++loanGroupMoneySeq;
+  loanGroupAvailable = null;
+  if (line) {
+    line.hidden = true;
+    line.textContent = "";
+  }
+  updateLoanOverPotWarning();
+  if (!groupId) return;
+
+  const data = await safeGet("payments.groupMoney", { groupId });
+  if (seq !== loanGroupMoneySeq) return;
+  if (!data || data.availableToLend == null) return;
+  loanGroupAvailable = String(data.availableToLend);
+  if (line) {
+    line.textContent = `The group can lend up to ${formatCurrency(loanGroupAvailable)} right now`;
+    line.hidden = false;
+  }
+  updateLoanOverPotWarning();
+}
+
+/**
+ * Plain warning under the amount when it is above what the group holds now.
+ * A comparison of two decimal strings in minor units, never a money sum; it
+ * never blocks submit.
+ */
+function updateLoanOverPotWarning() {
+  const warn = document.getElementById("loanAmountOverPot");
+  if (!warn) return;
+  const typed = String(document.getElementById("loanAmount")?.value || "").trim();
+  warn.hidden = !(
+    loanGroupAvailable !== null &&
+    /^\d+(\.\d+)?$/.test(typed) &&
+    toMinor(typed) > toMinor(loanGroupAvailable)
+  );
 }
 
 /** Reset the calc-summary spans to their zero state (server-priced only). */

@@ -307,8 +307,13 @@ Plan detail and progress live in `.claude/LAUNCH_PLAN.md` (created by the planne
       loan payouts as 0.00 (loans.disbursedAmount is never written) -> falls back to approved/principal. Proof: suite 310/0,
       reviewer-critical PASS. NOT browser-verified (Playwright MCP down, no BN_SHOT_* logins in env): run
       `node tests/browser/ui_shots.mjs c14 user_analytics` with BN_SHOT_* set and look at My statement.
+    - 2026-12-09: C12 MONEY IN THE GROUP committed: payments.groupMoney (all roles, group totals only) from the SAME helper as
+      accountingSummary.cashPosition (admin Cash left; response unchanged, 20/20 test groups identical). Member dashboard: the old
+      "Available to lend" tile (different formula, 9,292,500 vs 9,302,500 on Demo) is REPLACED by "Money in the group" + "Lent out
+      now"; loan request shows "The group can lend up to MWK X right now" + a non-blocking warning. Suite 314/0, reviewer-critical
+      PASS. NOT browser-verified (same reason as C14).
       REMAINING QUEUE (SIMPLIFY_PLAN, in order):
-      C12 money in the group for members -> C2b reverse entry API -> C3 expenses API -> C4 + C16 share-out expenses and
+      C2b reverse entry API -> C3 expenses API -> C4 + C16 share-out expenses and
       leftover service fees (spec-check first) -> S3 + C5 meeting sheet read -> C6 + C11 Take payment + mixed methods ->
       C7 Give loan / expense modules -> C10 preview line -> U5 meeting sheet screen -> B1 fold Contributions/Seed ->
       C9 Invite/Broadcast move -> U7 one Reports page -> B2 sidebar 10 -> U11 Rules compact redesign -> U13 follow-up

@@ -222,6 +222,7 @@ OPEN QUESTIONS FOR THE OWNER (answered above):
   reason (like expense void) as a follow-up FEATURE; until then the admin corrects with a member-side adjustment only.
 
 ## LATER (from reviews, 2026-12-07)
+- C12: "?" says "minus group costs" but nothing subtracts expenses until C3; negative cash shows green; loan modal group switch does not refresh the can-lend line; loans.php ~996 still returns the old availableToLend (unused); "Lent out now" vs "Still owed to the group" tile can differ for an inactive member who owes.
 - C14: statement.get runs the whole share-out each load (slow DB); chart groups by paid date but filters by payments.year; loan balance card vs "loan to clear" differ once penalties exist; catch(Exception) misses Error; activity.php:76 also reads the never-written disbursedAmount; legend shows over empty chart; stale comment statement.php:132.
 - C13 (86a939c): nothing writes loans.disbursedAt, so "Loan paid out" rows come only from old data; payment types other than seed/monthly are labelled "Service fee"; a huge page number returns 500; every member sees "Passed away" / "Removed" rows (owner to confirm).
 - Bookings (a3af1d6): a form opened just before midnight on a month's last day and sent after it gets a 422 (pick again).

@@ -734,8 +734,11 @@
             </select>
           </div>
           <div class="form-group">
+            <!-- SIMPLIFY_PLAN C12: the group money the admins can lend now (payments.groupMoney, same figure as Cash left). -->
+            <p id="loanGroupMoneyLine" hidden style="font-size: var(--bn-text-sm); color: var(--bn-gray-700); margin: 0 0 4px;"></p>
             <label class="form-label">Loan amount (MWK) *</label>
             <input type="number" id="loanAmount" class="form-input" placeholder="Enter amount" required min="1000" step="1000">
+            <p id="loanAmountOverPot" hidden style="font-size: 12px; color: var(--bn-warning-dark); margin-top: 4px;">This is more than the group holds right now; the admins may not be able to pay it out yet.</p>
             <p id="loanAmountHelper" style="font-size: 12px; color: var(--bn-gray); margin-top: 4px;"></p>
           </div>
           <div class="loan-form-row" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: var(--bn-space-4);">
@@ -1365,6 +1368,6 @@
   <!-- Scripts -->
   <script type="module" src="../scripts/page-bootstrap.js?v=20261219"></script>
   <script type="module" src="../scripts/user-dashboard-view-groups.js?v=20261204"></script>
-  <script type="module" src="../scripts/user_dashboard_sql.js?v=20261219"></script>
+  <script type="module" src="../scripts/user_dashboard_sql.js?v=20261220"></script>
 </body>
 </html>

@@ -103,6 +103,8 @@ const ROUTES = [
     'payments.groupArrears' => ['GET', 'group_arrears_summary'],
     'payments.memberBreakdown' => ['GET', 'group_member_breakdown'],
     'payments.accountingSummary' => ['GET', 'group_accounting_summary'],
+    // SIMPLIFY_PLAN C12: money in the group now (group totals only), any member; read-only.
+    'payments.groupMoney'  => ['GET', 'group_money_now'],
     'payments.groupStats'  => ['GET', 'member_group_stats'],
     'payments.compliance'  => ['GET', 'group_compliance_summary'],
     // C15: Payments "Money by type" table (seed, monthly, service fee, late fees, all); admin roles, read-only.

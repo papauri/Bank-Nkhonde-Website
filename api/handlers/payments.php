@@ -3409,6 +3409,180 @@ if (!function_exists('group_accounting_summary_period_drill')) {
     }
 }
 
+if (!function_exists('payment_group_cash_position')) {
+    /**
+     * The group's cash position and its inputs, in integer minor units: the ONE
+     * place the "cash the group holds" figure is computed. Shared by
+     * payments.accountingSummary (admin "Cash left") and payments.groupMoney
+     * (every member, SIMPLIFY_PLAN C12), so the two can never disagree.
+     *
+     *   cash = settled contributions + approved loan repayments
+     *        + contribution penalties collected (penalty_settlements with a
+     *          paymentId; a loan penalty is already inside loan_payments.amount)
+     *        - loans lent (principalAmount, approved/disbursed/completed/defaulted)
+     *        - money paid out to members (settled cycle_payouts.payoutAmount +
+     *          members.exitSettledAmount)
+     *
+     * outstandingLoanPrincipalMinor = remainingBalance summed over the same loan
+     * status set. Every column is summed ROW-WISE via money_to_minor(), never SQL
+     * SUM() on a DECIMAL and never a float. Group totals only: nothing per member
+     * is returned. Read-only; no penalty engine runs here (it can refuse on a
+     * set-up fault, and the cash figure must not).
+     *
+     * @return array<string,int>
+     */
+    function payment_group_cash_position(PDO $pdo, string $groupId): array
+    {
+        // --- Settled contributions (total + per-type breakdown). ---
+        $stmt = $pdo->prepare(
+            "SELECT amountPaid, paymentType FROM payments WHERE groupId = :groupId "
+            . "AND approvalStatus IN ('approved', 'completed')"
+        );
+        $stmt->execute([':groupId' => $groupId]);
+        $totalContributedMinor = 0;
+        $seedMoneyContributedMinor = 0;
+        $monthlyContributionContributedMinor = 0;
+        $serviceFeeContributedMinor = 0;
+        foreach ($stmt->fetchAll() as $row) {
+            $minor = money_to_minor(trim((string) $row['amountPaid']));
+            $totalContributedMinor += $minor;
+            switch ($row['paymentType']) {
+                case 'seed_money':
+                    $seedMoneyContributedMinor += $minor;
+                    break;
+                case 'monthly_contribution':
+                    $monthlyContributionContributedMinor += $minor;
+                    break;
+                case 'service_fee':
+                    $serviceFeeContributedMinor += $minor;
+                    break;
+            }
+        }
+
+        // --- Disbursed loans. ---
+        $stmt = $pdo->prepare(
+            "SELECT principalAmount, remainingBalance FROM loans WHERE groupId = :groupId "
+            . "AND status IN ('approved', 'disbursed', 'completed', 'defaulted')"
+        );
+        $stmt->execute([':groupId' => $groupId]);
+        $totalDisbursedMinor = 0;
+        $outstandingLoanPrincipalMinor = 0;
+        foreach ($stmt->fetchAll() as $row) {
+            $totalDisbursedMinor += money_to_minor(trim((string) $row['principalAmount']));
+            $outstandingLoanPrincipalMinor += money_to_minor(trim((string) $row['remainingBalance']));
+        }
+
+        // --- Loan repayments. ---
+        $stmt = $pdo->prepare(
+            "SELECT amount, interestPortion FROM loan_payments WHERE groupId = :groupId "
+            . "AND status = 'approved'"
+        );
+        $stmt->execute([':groupId' => $groupId]);
+        $loanRepaymentsReceivedMinor = 0;
+        $interestEarnedMinor = 0;
+        foreach ($stmt->fetchAll() as $row) {
+            $loanRepaymentsReceivedMinor += money_to_minor(trim((string) $row['amount']));
+            $interestEarnedMinor += money_to_minor(trim((string) $row['interestPortion']));
+        }
+
+        // --- Penalty settlements: SETTLED facts only (collected / waived). ---
+        $stmt = $pdo->prepare(
+            'SELECT amountPaid, amountWaived, paymentId '
+            . 'FROM penalty_settlements WHERE groupId = :groupId'
+        );
+        $stmt->execute([':groupId' => $groupId]);
+        $penaltiesCollectedMinor = 0;
+        $penaltiesWaivedMinor = 0;
+        $contributionPenaltiesCollectedMinor = 0;
+        foreach ($stmt->fetchAll() as $row) {
+            $paid = money_to_minor(trim((string) $row['amountPaid']));
+            $waived = money_to_minor(trim((string) $row['amountWaived']));
+
+            $penaltiesCollectedMinor += $paid;
+            $penaltiesWaivedMinor += $waived;
+
+            if ($row['paymentId'] !== null) {
+                $contributionPenaltiesCollectedMinor += $paid;
+            }
+        }
+
+        // --- Money paid OUT to members other than loans: the settled cycle
+        // share-out (payoutAmount is what was actually handed over; anything
+        // withheld stays with the group) and deceased members' estate
+        // settlements. ---
+        $stmt = $pdo->prepare(
+            "SELECT payoutAmount FROM cycle_payouts WHERE groupId = :groupId AND status = 'settled'"
+        );
+        $stmt->execute([':groupId' => $groupId]);
+        $memberPayoutsMinor = 0;
+        foreach ($stmt->fetchAll() as $row) {
+            $memberPayoutsMinor += money_to_minor(trim((string) $row['payoutAmount']));
+        }
+        $stmt = $pdo->prepare(
+            'SELECT exitSettledAmount FROM members WHERE groupId = :groupId AND exitSettledAmount IS NOT NULL'
+        );
+        $stmt->execute([':groupId' => $groupId]);
+        foreach ($stmt->fetchAll() as $row) {
+            $memberPayoutsMinor += money_to_minor(trim((string) $row['exitSettledAmount']));
+        }
+
+        $cashPositionMinor = $totalContributedMinor
+            + $loanRepaymentsReceivedMinor
+            + $contributionPenaltiesCollectedMinor
+            - $totalDisbursedMinor
+            - $memberPayoutsMinor;
+
+        return [
+            'totalContributedMinor' => $totalContributedMinor,
+            'seedMoneyContributedMinor' => $seedMoneyContributedMinor,
+            'monthlyContributionContributedMinor' => $monthlyContributionContributedMinor,
+            'serviceFeeContributedMinor' => $serviceFeeContributedMinor,
+            'totalDisbursedMinor' => $totalDisbursedMinor,
+            'outstandingLoanPrincipalMinor' => $outstandingLoanPrincipalMinor,
+            'loanRepaymentsReceivedMinor' => $loanRepaymentsReceivedMinor,
+            'interestEarnedMinor' => $interestEarnedMinor,
+            'penaltiesCollectedMinor' => $penaltiesCollectedMinor,
+            'penaltiesWaivedMinor' => $penaltiesWaivedMinor,
+            'contributionPenaltiesCollectedMinor' => $contributionPenaltiesCollectedMinor,
+            'memberPayoutsMinor' => $memberPayoutsMinor,
+            'cashPositionMinor' => $cashPositionMinor,
+        ];
+    }
+}
+
+if (!function_exists('group_money_now')) {
+    /**
+     * GET payments.groupMoney (SIMPLIFY_PLAN C12, owner 2026-12-08: "money
+     * available in the group should be transparent to all members"). ANY role
+     * in the group; a non-member gets 403 from require_role. Group totals only,
+     * never a uid, a name or another member's figure.
+     *
+     *   moneyInGroupNow = cashPosition (the admin "Cash left"), the real value,
+     *                     negative when the books are short
+     *   lentOutNow      = outstandingLoanPrincipal (loan balances still owed)
+     *   availableToLend = max(0, cash): what the group can lend now
+     *   asOf            = server time of the figure
+     */
+    function group_money_now(): void
+    {
+        $groupId = (string) ($_GET['groupId'] ?? '');
+        if ($groupId === '') {
+            json_error('groupId is required.', 422);
+        }
+
+        require_role($groupId, PAYMENT_ANY_MEMBER_ROLES);
+
+        $cash = payment_group_cash_position(getDbConnection(), $groupId);
+
+        json_response([
+            'moneyInGroupNow' => money_from_minor($cash['cashPositionMinor']),
+            'lentOutNow' => money_from_minor($cash['outstandingLoanPrincipalMinor']),
+            'availableToLend' => money_from_minor(max(0, $cash['cashPositionMinor'])),
+            'asOf' => (new DateTimeImmutable('now'))->format('Y-m-d H:i:s'),
+        ]);
+    }
+}
+
 if (!function_exists('group_accounting_summary')) {
     /**
      * GET payments.accountingSummary — the group's FULL financial position,
@@ -3483,78 +3657,20 @@ if (!function_exists('group_accounting_summary')) {
 
         $pdo = getDbConnection();
 
-        // --- Settled contributions (total + per-type breakdown). ---
-        $stmt = $pdo->prepare(
-            "SELECT amountPaid, paymentType FROM payments WHERE groupId = :groupId "
-            . "AND approvalStatus IN ('approved', 'completed')"
-        );
-        $stmt->execute([':groupId' => $groupId]);
-        $totalContributedMinor = 0;
-        $seedMoneyContributedMinor = 0;
-        $monthlyContributionContributedMinor = 0;
-        $serviceFeeContributedMinor = 0;
-        foreach ($stmt->fetchAll() as $row) {
-            $minor = money_to_minor(trim((string) $row['amountPaid']));
-            $totalContributedMinor += $minor;
-            switch ($row['paymentType']) {
-                case 'seed_money':
-                    $seedMoneyContributedMinor += $minor;
-                    break;
-                case 'monthly_contribution':
-                    $monthlyContributionContributedMinor += $minor;
-                    break;
-                case 'service_fee':
-                    $serviceFeeContributedMinor += $minor;
-                    break;
-            }
-        }
-
-        // --- Disbursed loans. ---
-        $stmt = $pdo->prepare(
-            "SELECT principalAmount, remainingBalance FROM loans WHERE groupId = :groupId "
-            . "AND status IN ('approved', 'disbursed', 'completed', 'defaulted')"
-        );
-        $stmt->execute([':groupId' => $groupId]);
-        $totalDisbursedMinor = 0;
-        $outstandingLoanPrincipalMinor = 0;
-        foreach ($stmt->fetchAll() as $row) {
-            $totalDisbursedMinor += money_to_minor(trim((string) $row['principalAmount']));
-            $outstandingLoanPrincipalMinor += money_to_minor(trim((string) $row['remainingBalance']));
-        }
-
-        // --- Loan repayments. ---
-        $stmt = $pdo->prepare(
-            "SELECT amount, interestPortion FROM loan_payments WHERE groupId = :groupId "
-            . "AND status = 'approved'"
-        );
-        $stmt->execute([':groupId' => $groupId]);
-        $loanRepaymentsReceivedMinor = 0;
-        $interestEarnedMinor = 0;
-        foreach ($stmt->fetchAll() as $row) {
-            $loanRepaymentsReceivedMinor += money_to_minor(trim((string) $row['amount']));
-            $interestEarnedMinor += money_to_minor(trim((string) $row['interestPortion']));
-        }
-
-        // --- Penalty settlements: SETTLED facts only (collected / waived). ---
-        $stmt = $pdo->prepare(
-            'SELECT amountPaid, amountWaived, paymentId '
-            . 'FROM penalty_settlements WHERE groupId = :groupId'
-        );
-        $stmt->execute([':groupId' => $groupId]);
-        $penaltiesCollectedMinor = 0;
-        $penaltiesWaivedMinor = 0;
-        $contributionPenaltiesCollectedMinor = 0;
-        foreach ($stmt->fetchAll() as $row) {
-            $paid = money_to_minor(trim((string) $row['amountPaid']));
-            $waived = money_to_minor(trim((string) $row['amountWaived']));
-
-            $penaltiesCollectedMinor += $paid;
-            $penaltiesWaivedMinor += $waived;
-
-            if ($row['paymentId'] !== null) {
-                $contributionPenaltiesCollectedMinor += $paid;
-            }
-        }
+        // --- Contributions, loans, repayments, settled penalties, payouts and
+        // the cash position: ONE shared helper, the same one payments.groupMoney
+        // (every member) uses, so the two figures can never disagree. ---
+        $cash = payment_group_cash_position($pdo, $groupId);
+        $totalContributedMinor = $cash['totalContributedMinor'];
+        $seedMoneyContributedMinor = $cash['seedMoneyContributedMinor'];
+        $monthlyContributionContributedMinor = $cash['monthlyContributionContributedMinor'];
+        $serviceFeeContributedMinor = $cash['serviceFeeContributedMinor'];
+        $totalDisbursedMinor = $cash['totalDisbursedMinor'];
+        $outstandingLoanPrincipalMinor = $cash['outstandingLoanPrincipalMinor'];
+        $loanRepaymentsReceivedMinor = $cash['loanRepaymentsReceivedMinor'];
+        $interestEarnedMinor = $cash['interestEarnedMinor'];
+        $penaltiesCollectedMinor = $cash['penaltiesCollectedMinor'];
+        $penaltiesWaivedMinor = $cash['penaltiesWaivedMinor'];
 
         // --- Live outstanding penalty (contributions + loans, NET of
         // settlements) — the group's TRUE current penalty receivable, not just
@@ -3602,31 +3718,7 @@ if (!function_exists('group_accounting_summary')) {
         $penaltiesOutstandingMinor = $liveContributionPenaltyMinor + $liveLoanPenaltyMinor;
         $penaltiesChargedMinor = $penaltiesCollectedMinor + $penaltiesWaivedMinor + $penaltiesOutstandingMinor;
 
-        // --- Money paid OUT to members other than loans: the settled cycle
-        // share-out (payoutAmount is what was actually handed over; anything
-        // withheld stays with the group) and deceased members' estate
-        // settlements. Neither is counted anywhere else in this summary. ---
-        $stmt = $pdo->prepare(
-            "SELECT payoutAmount FROM cycle_payouts WHERE groupId = :groupId AND status = 'settled'"
-        );
-        $stmt->execute([':groupId' => $groupId]);
-        $memberPayoutsMinor = 0;
-        foreach ($stmt->fetchAll() as $row) {
-            $memberPayoutsMinor += money_to_minor(trim((string) $row['payoutAmount']));
-        }
-        $stmt = $pdo->prepare(
-            'SELECT exitSettledAmount FROM members WHERE groupId = :groupId AND exitSettledAmount IS NOT NULL'
-        );
-        $stmt->execute([':groupId' => $groupId]);
-        foreach ($stmt->fetchAll() as $row) {
-            $memberPayoutsMinor += money_to_minor(trim((string) $row['exitSettledAmount']));
-        }
-
-        $cashPositionMinor = $totalContributedMinor
-            + $loanRepaymentsReceivedMinor
-            + $contributionPenaltiesCollectedMinor
-            - $totalDisbursedMinor
-            - $memberPayoutsMinor;
+        $cashPositionMinor = $cash['cashPositionMinor'];
 
         json_response([
             'totalContributed' => money_from_minor($totalContributedMinor),
