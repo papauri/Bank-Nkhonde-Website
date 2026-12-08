@@ -652,6 +652,13 @@ p {
   padding-right: 48px;
 }
 
+/* SELECT TEXT CUT OFF (owner 2026-12-09, Activity filters "Everyone" / "All types" half hidden). The shared
+   12px top + bottom padding above, plus any page rule that fixes a select's height (36px on Activity), left
+   too little room for the text, so it was clipped. A browser already centres a select's text vertically, so
+   selects carry NO vertical padding and get their height from min-height instead: same 44px look by default,
+   and a page that wants a compact select sets a smaller min-height/height without ever clipping the text. */
+.form-select { padding-top: 0; padding-bottom: 0; min-height: 44px; line-height: 1.25; }
+
 .form-error-message {
   font-size: var(--bn-text-sm);
   color: var(--bn-danger);
