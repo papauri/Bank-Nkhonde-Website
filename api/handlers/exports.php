@@ -39,6 +39,8 @@ require_once __DIR__ . '/../lib/money.php';
 require_once __DIR__ . '/../lib/xlsx.php';
 require_once __DIR__ . '/../../config/database.php';
 require_once __DIR__ . '/cycle.php';
+// C2c: payment_fetch_rules / payment_obligation_closed (closed at share-out).
+require_once __DIR__ . '/payments.php';
 
 // Same admin-equivalent gate as the rest of the treasurer-facing endpoints.
 const EXPORT_ADMIN_ROLES = ['admin', 'senior_admin', 'treasurer'];
@@ -425,7 +427,7 @@ if (!function_exists('export_rows_payments')) {
     {
         $sql = 'SELECT p.uid, m.fullName AS memberName, p.paymentType, p.year, p.month, '
             . 'p.totalAmount, p.amountPaid, p.arrears, p.approvalStatus, p.paidAt, '
-            . 'p.approvedAt, p.paymentMethod, p.notes '
+            . 'p.approvedAt, p.paymentMethod, p.notes, p.dueDate, m.joinedAt '
             . 'FROM payments p '
             . 'JOIN members m ON m.groupId = p.groupId AND m.uid = p.uid '
             . 'WHERE p.groupId = :groupId';
@@ -473,8 +475,28 @@ if (!function_exists('export_rows_payments')) {
         $stmt = $pdo->prepare($sql);
         $stmt->execute($params);
 
+        // C2c: an obligation closed at a settled share-out (owner 2026-12-08)
+        // exports as nothing owed, status "Not paid - cycle closed".
+        $rules = payment_fetch_rules($pdo, (string) $scope['groupId']);
+
         $rows = [];
         while (($row = $stmt->fetch()) !== false) {
+            // Only a row with money still unpaid is closed (a paid row keeps its status).
+            $closed = export_minor($row['arrears']) > 0
+                && payment_obligation_closed(
+                    // Only for a share-out window THIS member was in.
+                    payment_rules_for_member(
+                        $rules,
+                        $row['joinedAt'] === null ? null : (string) $row['joinedAt'],
+                        (string) $row['uid']
+                    ),
+                    $row['dueDate'] === null ? null : (string) $row['dueDate'],
+                    payment_obligation_key(
+                        (string) $row['paymentType'],
+                        (int) $row['year'],
+                        $row['month'] === null ? null : (string) $row['month']
+                    )
+                );
             $rows[] = [
                 $row['memberName'],
                 $row['paymentType'],
@@ -482,8 +504,8 @@ if (!function_exists('export_rows_payments')) {
                 $row['month'],
                 export_minor($row['totalAmount']),
                 export_minor($row['amountPaid']),
-                export_minor($row['arrears']),
-                $row['approvalStatus'],
+                $closed ? 0 : export_minor($row['arrears']),
+                $closed ? PAYMENT_CLOSED_LABEL : $row['approvalStatus'],
                 $row['paidAt'],
                 $row['approvedAt'],
                 $row['paymentMethod'],
@@ -726,14 +748,30 @@ if (!function_exists('export_rows_report')) {
         // arrears: sum of the group's current contribution arrears per member,
         // straight from the payments ledger (arrears is only ever positive on
         // an unsettled row, so no status filter is needed beyond the group).
+        // C2c: an obligation closed at a settled share-out is not owed (owner
+        // 2026-12-08), so its row's arrears is left out; summed in minor units.
+        // Only for a share-out window THIS member was in (joinedAt per uid).
+        $rules = payment_fetch_rules($pdo, $groupId);
+        $joinedByUid = payment_member_joined_map($pdo, $groupId);
         $arrearsStmt = $pdo->prepare(
-            'SELECT uid, SUM(arrears) AS arrears FROM payments '
-            . 'WHERE groupId = :groupId GROUP BY uid'
+            'SELECT uid, paymentType, year, month, arrears, dueDate FROM payments WHERE groupId = :groupId'
         );
         $arrearsStmt->execute([':groupId' => $groupId]);
         $arrearsByUid = [];
         foreach ($arrearsStmt->fetchAll() as $row) {
-            $arrearsByUid[(string) $row['uid']] = cycle_minor($row['arrears']);
+            $uid = (string) $row['uid'];
+            if (payment_obligation_closed(
+                payment_rules_for_member($rules, $joinedByUid[$uid] ?? null, $uid),
+                $row['dueDate'] === null ? null : (string) $row['dueDate'],
+                payment_obligation_key(
+                    (string) $row['paymentType'],
+                    (int) $row['year'],
+                    $row['month'] === null ? null : (string) $row['month']
+                )
+            )) {
+                continue;
+            }
+            $arrearsByUid[$uid] = ($arrearsByUid[$uid] ?? 0) + cycle_minor($row['arrears']);
         }
 
         $totalContributedMinor = 0;

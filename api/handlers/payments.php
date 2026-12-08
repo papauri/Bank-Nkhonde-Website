@@ -147,8 +147,263 @@ if (!function_exists('payment_fetch_rules')) {
         );
         $stmt->execute([':groupId' => $groupId]);
         $rules = $stmt->fetch();
+        if ($rules === false) {
+            return null;
+        }
 
-        return $rules === false ? null : $rules;
+        // C2c (owner 2026-12-08): the group's SETTLED share-out windows ride
+        // with the rules. They close nothing on their own: a reader narrows
+        // them to ONE member with payment_rules_for_member() (a member who
+        // joined after a window is not closed by it). Group rules that were
+        // never narrowed close nothing - the safe, pre-C2c behaviour.
+        $rules['settledWindowsGroup'] = payment_settled_windows($pdo, $groupId);
+        // C2c: obligations part-paid in a shared-out cycle, uid => key => true
+        // (narrowed to ONE member by payment_rules_for_member()).
+        $rules['settledPaidGroup'] = payment_settled_paid_keys($pdo, $groupId, $rules);
+
+        return $rules;
+    }
+}
+
+if (!function_exists('payment_rules_for_member')) {
+    /**
+     * C2c: $rules narrowed to ONE member. A settled share-out closes this
+     * member's obligations only if the member was in the group during that
+     * window: joinedAt (day) <= the window's end day. A member who joined
+     * after a share-out keeps owing what the group's fixed dates ask of them
+     * (seed money / service fee due dates are group dates). A missing joinedAt
+     * proves nothing, so nothing is closed for it. Idempotent: always derived
+     * from 'settledWindowsGroup'.
+     *
+     * $uid also picks THIS member's obligations part-paid in a shared-out
+     * cycle ('settledPaidKeys', see payment_settled_paid_keys). That branch
+     * does not depend on joinedAt: the money paid proves the member was there,
+     * and the top-up refusal it mirrors does not read joinedAt either.
+     */
+    function payment_rules_for_member(?array $rules, ?string $joinedAt, string $uid): ?array
+    {
+        if ($rules === null) {
+            return null;
+        }
+        $rules['settledPaidKeys'] = $rules['settledPaidGroup'][$uid] ?? [];
+        $joinedDay = $joinedAt === null ? '' : substr(trim($joinedAt), 0, 10);
+        $windows = [];
+        if ($joinedDay !== '') {
+            foreach (($rules['settledWindowsGroup'] ?? []) as $w) {
+                if ($joinedDay <= $w['end']) {
+                    $windows[] = $w;
+                }
+            }
+        }
+        $rules['settledWindows'] = $windows;
+
+        return $rules;
+    }
+}
+
+if (!function_exists('payment_member_joined_map')) {
+    /** C2c: uid => joinedAt for every member row of the group (any status). */
+    function payment_member_joined_map(PDO $pdo, string $groupId): array
+    {
+        $stmt = $pdo->prepare('SELECT uid, joinedAt FROM members WHERE groupId = :groupId');
+        $stmt->execute([':groupId' => $groupId]);
+        $map = [];
+        foreach ($stmt->fetchAll() as $row) {
+            $map[(string) $row['uid']] = $row['joinedAt'] === null ? null : (string) $row['joinedAt'];
+        }
+
+        return $map;
+    }
+}
+
+if (!function_exists('payment_member_rules')) {
+    /** C2c: payment_rules_for_member() with this member's joinedAt read from members. */
+    function payment_member_rules(PDO $pdo, ?array $rules, string $groupId, string $uid): ?array
+    {
+        if ($rules === null) {
+            return null;
+        }
+        $stmt = $pdo->prepare('SELECT joinedAt FROM members WHERE groupId = :groupId AND uid = :uid LIMIT 1');
+        $stmt->execute([':groupId' => $groupId, ':uid' => $uid]);
+        $joinedAt = $stmt->fetchColumn();
+
+        return payment_rules_for_member($rules, ($joinedAt === false || $joinedAt === null) ? null : (string) $joinedAt, $uid);
+    }
+}
+
+if (!function_exists('payment_settled_windows')) {
+    /**
+     * Every SETTLED share-out window of the group as ['start' => 'Y-m-d',
+     * 'end' => 'Y-m-d'] (both inclusive). cycle_payouts holds one row per
+     * member, hence DISTINCT.
+     *
+     * @return array<int, array{start:string, end:string}>
+     */
+    function payment_settled_windows(PDO $pdo, string $groupId): array
+    {
+        $stmt = $pdo->prepare(
+            'SELECT DISTINCT cycleStartDate, cycleEndDate FROM cycle_payouts '
+            . "WHERE groupId = :groupId AND status = 'settled' "
+            . 'AND cycleStartDate IS NOT NULL AND cycleEndDate IS NOT NULL'
+        );
+        $stmt->execute([':groupId' => $groupId]);
+
+        $windows = [];
+        foreach ($stmt->fetchAll() as $row) {
+            $windows[] = [
+                'start' => substr((string) $row['cycleStartDate'], 0, 10),
+                'end' => substr((string) $row['cycleEndDate'], 0, 10),
+                // Full DATETIMEs: the share-out counts money in [start, end) (cycle.php), so the
+                // closed test uses the same half-open window (final review 2026-12-08).
+                'startAt' => (string) $row['cycleStartDate'],
+                'endAt' => (string) $row['cycleEndDate'],
+            ];
+        }
+
+        return $windows;
+    }
+}
+
+if (!defined('PAYMENT_CLOSED_LABEL')) {
+    /** C2c: the status history shows for an obligation closed at share-out. */
+    define('PAYMENT_CLOSED_LABEL', 'Not paid - cycle closed');
+}
+
+if (!function_exists('payment_obligation_key')) {
+    /**
+     * C2c: ONE obligation's identity, the same tuple payment_fetch_row() finds
+     * its row by: type + year + month (month null for seed money / service fee).
+     */
+    function payment_obligation_key(string $paymentType, int $year, ?string $month): string
+    {
+        return $paymentType . '|' . $year . '|' . ($month === null ? '' : $month);
+    }
+}
+
+if (!function_exists('payment_paid_in_settled_cycle')) {
+    /**
+     * C2c: was a verified payment row's money counted in an already settled
+     * share-out? The share-out counts paidAt < its cycleEndDate; $settledEnd is
+     * payment_last_settled_end(). A verified row with no paidAt is treated as
+     * counted (the safe side). THE one predicate behind both the top-up
+     * refusal (record step) and the "closed" rule (payment_settled_paid_keys),
+     * so the two always agree.
+     */
+    function payment_paid_in_settled_cycle(?string $paidAt, ?string $settledEnd): bool
+    {
+        return $settledEnd !== null && ($paidAt === null || $paidAt < $settledEnd);
+    }
+}
+
+if (!function_exists('payment_settled_paid_keys')) {
+    /**
+     * C2c (owner 2026-12-08, review blocker): obligations PART-paid in a cycle
+     * that has been shared out, uid => [payment_obligation_key => true]. The
+     * verified part was counted in that share-out and a top-up is refused
+     * (payment_paid_in_settled_cycle), so the rest is closed: not owed, no
+     * late fee, never blocks a loan - whatever its due day. A fully paid row
+     * is left out (it keeps its own status). Read only, nothing is written.
+     *
+     * @return array<string, array<string, bool>>
+     */
+    function payment_settled_paid_keys(PDO $pdo, string $groupId, array $rules): array
+    {
+        $settledEnd = payment_last_settled_end($pdo, $groupId);
+        if ($settledEnd === null) {
+            return [];
+        }
+        $stmt = $pdo->prepare(
+            'SELECT uid, paymentType, year, month, amountPaid, paidAt FROM payments '
+            . "WHERE groupId = :groupId AND approvalStatus IN ('approved', 'completed')"
+        );
+        $stmt->execute([':groupId' => $groupId]);
+
+        $keys = [];
+        foreach ($stmt->fetchAll() as $row) {
+            $paidAt = $row['paidAt'] === null ? null : (string) $row['paidAt'];
+            if (!payment_paid_in_settled_cycle($paidAt, $settledEnd)) {
+                continue;
+            }
+            $dueMinor = payment_rule_amount_minor($rules, (string) $row['paymentType']);
+            if ($dueMinor === null || money_to_minor(trim((string) $row['amountPaid'])) >= $dueMinor) {
+                continue;
+            }
+            $key = payment_obligation_key(
+                (string) $row['paymentType'],
+                (int) $row['year'],
+                $row['month'] === null ? null : (string) $row['month']
+            );
+            $keys[(string) $row['uid']][$key] = true;
+        }
+
+        return $keys;
+    }
+}
+
+if (!function_exists('payment_obligation_closed')) {
+    /**
+     * C2c, THE definition (owner 2026-12-08): an obligation is CLOSED when its
+     * due DAY falls inside an already-settled share-out window (both ends
+     * inclusive). A closed obligation is no longer owed, accrues no late fee
+     * and never blocks a loan; the share-out already paid each member from
+     * what they saved. Nothing is written: "closed" is derived on read, the
+     * payment rows stay as they are.
+     *
+     * $dueDate is the obligation's due date (payment_due_date() or a row's
+     * dueDate). A null/blank due date has no day, so it is never closed.
+     * Reads 'settledWindows', which only payment_rules_for_member() sets (the
+     * windows THIS member was in the group for). Rules not narrowed to a
+     * member close nothing.
+     *
+     * ALSO closed, whatever its due day: an obligation PART-paid in a cycle
+     * that has been shared out ($obligationKey in 'settledPaidKeys', see
+     * payment_settled_paid_keys) - it belongs to that cycle, and its top-up is
+     * refused by the same predicate.
+     */
+    function payment_obligation_closed(?array $rules, ?string $dueDate, string $obligationKey): bool
+    {
+        if (isset($rules['settledPaidKeys'][$obligationKey])) {
+            return true;
+        }
+        if ($dueDate === null || trim($dueDate) === '') {
+            return false;
+        }
+        $dayStart = substr(trim($dueDate), 0, 10) . ' 00:00:00';
+        foreach (($rules['settledWindows'] ?? []) as $w) {
+            // Half-open [start, end), the share-out's own window: a contribution due ON the
+            // day a settled cycle ends at 00:00 (= the next cycle's first day) is NOT closed.
+            $startAt = (string) ($w['startAt'] ?? ($w['start'] . ' 00:00:00'));
+            $endAt = (string) ($w['endAt'] ?? ($w['end'] . ' 23:59:59'));
+            if ($dayStart >= $startAt && $dayStart < $endAt) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+}
+
+if (!function_exists('payment_one_off_closed')) {
+    /** C2c: is the seed money / service fee obligation of $year closed? */
+    function payment_one_off_closed(?array $rules, string $paymentType, int $year): bool
+    {
+        return payment_obligation_closed(
+            $rules,
+            payment_due_date($rules, $paymentType, null, $year),
+            payment_obligation_key($paymentType, $year, null)
+        );
+    }
+}
+
+if (!function_exists('payment_month_closed')) {
+    /** C2c: is the monthly contribution of $month/$year closed? */
+    function payment_month_closed(?array $rules, string $month, int $year): bool
+    {
+        return payment_obligation_closed(
+            $rules,
+            payment_due_date($rules, 'monthly_contribution', $month, $year),
+            payment_obligation_key('monthly_contribution', $year, $month)
+        );
     }
 }
 
@@ -563,7 +818,13 @@ if (!function_exists('waive_contribution_penalty')) {
 
         $caller = require_role((string) $payment['groupId'], ['senior_admin']);
 
-        $rules = payment_fetch_rules($pdo, (string) $payment['groupId']);
+        // C2c: narrowed to the row's member (closed only for a window they were in).
+        $rules = payment_member_rules(
+            $pdo,
+            payment_fetch_rules($pdo, (string) $payment['groupId']),
+            (string) $payment['groupId'],
+            (string) $payment['uid']
+        );
         $arrearsMinor = money_to_minor(trim((string) $payment['arrears']));
         // BL-6(b): the percentage basis is this row's own FULL obligation
         // (totalAmount) — the same snapshot that produced $arrearsMinor above,
@@ -571,6 +832,14 @@ if (!function_exists('waive_contribution_penalty')) {
         // was recorded/updated.
         $obligationMinor = money_to_minor(trim((string) $payment['totalAmount']));
         $dueDate = $payment['dueDate'] === null ? null : (string) $payment['dueDate'];
+        // C2c: closed at share-out (owner 2026-12-08) - no late fee to waive.
+        if (payment_obligation_closed($rules, $dueDate, payment_obligation_key(
+            (string) $payment['paymentType'],
+            (int) $payment['year'],
+            $payment['month'] === null ? null : (string) $payment['month']
+        ))) {
+            $dueDate = null;
+        }
         $penalty = payment_penalty_or_501($rules, $dueDate, $arrearsMinor, $obligationMinor, $paymentId);
 
         $outstandingMinor = money_to_minor($penalty['amountOutstanding']);
@@ -778,13 +1047,15 @@ if (!function_exists('payment_cycle_months_to_date')) {
      *     December, which is how payments.groupArrears came to report 750,000
      *     against a group whose real position was 220,000.
      *   - the CYCLE END, when the group set one: obligations stop with the cycle.
+     *   - a SETTLED SHARE-OUT (C2c, owner 2026-12-08): a month whose due day
+     *     falls inside a settled window is closed (payment_obligation_closed).
      *
      * A group that has not set a cycle start date falls back to
      * January..current month — still bounded at today, never into the future.
      *
      * @return string[] month names from PAYMENT_MONTHS, in calendar order
      */
-    function payment_cycle_months_to_date(?array $rules, int $year): array
+    function payment_cycle_months_to_date(?array $rules, int $year, bool $includeClosed = false): array
     {
         $today = payment_day(date('Y-m-d'));
 
@@ -798,6 +1069,11 @@ if (!function_exists('payment_cycle_months_to_date')) {
 
             if ($monthStart > $today) {
                 break;
+            }
+            // C2c: closed at share-out (owner 2026-12-08) - not owed any more.
+            // $includeClosed: a money-RECEIVED chart that must keep every month.
+            if (!$includeClosed && payment_month_closed($rules, $name, $year)) {
+                continue;
             }
 
             $months[] = $name;
@@ -881,6 +1157,7 @@ if (!function_exists('payment_penalty_due_date')) {
      *     group's cycle (see payment_cycle_months_to_date). A month the cycle
      *     never raised was never owed, so it cannot be late — quoting a penalty
      *     on it would invent a charge no rule created.
+     *   - the obligation is CLOSED at a settled share-out (C2c).
      */
     function payment_penalty_due_date(
         ?array $rules,
@@ -892,6 +1169,9 @@ if (!function_exists('payment_penalty_due_date')) {
             if ($month === null || !in_array($month, payment_cycle_months_to_date($rules, $year), true)) {
                 return null;
             }
+        } elseif (payment_one_off_closed($rules, $paymentType, $year)) {
+            // C2c: closed at share-out (owner 2026-12-08) - no late fee.
+            return null;
         }
 
         return payment_due_date($rules, $paymentType, $month, $year);
@@ -1042,16 +1322,24 @@ if (!function_exists('payment_recompute_member_flags')) {
         string $uid,
         ?array $rules
     ): array {
+        // C2c: closed only for a share-out window this member was in.
+        $rules = payment_member_rules($pdo, $rules, $groupId, $uid);
+
         // --- seedMoneyPaid, from the seed_money rows. ---
         $seedRequired = (int) ($rules['seedMoneyRequired'] ?? 0) === 1;
         $seedDueMinor = payment_rule_amount_minor($rules, 'seed_money');
 
+        // C2c: closed at share-out (owner 2026-12-08). A closed seed obligation
+        // is not outstanding: seedMoneyPaid stays the truth about the money,
+        // but it no longer blocks eligibility.
+        $seedClosed = false;
         if (!$seedRequired || $seedDueMinor === null || $seedDueMinor <= 0) {
             // The group asks for no seed money, so there is none outstanding.
             $seedMoneyPaid = 1;
         } else {
             $seedPaidMinor = payment_settled_minor($pdo, $groupId, $uid, 'seed_money');
             $seedMoneyPaid = $seedPaidMinor >= $seedDueMinor ? 1 : 0;
+            $seedClosed = payment_one_off_closed($rules, 'seed_money', (int) date('Y'));
         }
 
         // --- monthlyContributionsCurrent, from the monthly_contribution rows. ---
@@ -1059,8 +1347,10 @@ if (!function_exists('payment_recompute_member_flags')) {
         // still in arrears or still awaiting approval. An unverified claim does not
         // make a member current: if a pending row could clear this flag, anyone
         // could unlock a loan by uploading a photo of nothing.
+        // C2c: a row whose due day lies in a settled share-out window is closed
+        // and never counts as behind (filtered below, on the row's own dueDate).
         $behindStmt = $pdo->prepare(
-            'SELECT COUNT(*) AS n FROM payments '
+            'SELECT dueDate, year, month FROM payments '
             . "WHERE groupId = :groupId AND uid = :uid AND paymentType = 'monthly_contribution' "
             . 'AND year = :year AND dueDate < :today '
             . "AND (arrears > 0 OR approvalStatus IN ('unpaid', 'pending', 'rejected'))"
@@ -1071,9 +1361,19 @@ if (!function_exists('payment_recompute_member_flags')) {
             ':year' => (int) date('Y'),
             ':today' => payment_day('now')->format('Y-m-d H:i:s'),
         ]);
-        $monthlyCurrent = (int) $behindStmt->fetch()['n'] === 0 ? 1 : 0;
+        $behind = 0;
+        foreach ($behindStmt->fetchAll() as $behindRow) {
+            if (!payment_obligation_closed($rules, (string) $behindRow['dueDate'], payment_obligation_key(
+                'monthly_contribution',
+                (int) $behindRow['year'],
+                $behindRow['month'] === null ? null : (string) $behindRow['month']
+            ))) {
+                $behind++;
+            }
+        }
+        $monthlyCurrent = $behind === 0 ? 1 : 0;
 
-        $eligible = ($seedMoneyPaid === 1 && $monthlyCurrent === 1) ? 1 : 0;
+        $eligible = (($seedMoneyPaid === 1 || $seedClosed) && $monthlyCurrent === 1) ? 1 : 0;
 
         $update = $pdo->prepare(
             'UPDATE members SET seedMoneyPaid = :seedMoneyPaid, '
@@ -1139,6 +1439,8 @@ if (!function_exists('list_payments')) {
         $stmt->execute($params);
 
         $rules = payment_fetch_rules($pdo, $groupId);
+        // C2c: each row is judged with its own member's windows.
+        $joinedByUid = payment_member_joined_map($pdo, $groupId);
 
         $payments = [];
         $collectedVerifiedMinor = 0;
@@ -1148,6 +1450,26 @@ if (!function_exists('list_payments')) {
         // status set below — a row is counted in exactly one of the two.
         $pendingMinor = 0;
         foreach ($stmt->fetchAll() as $row) {
+            // C2c: closed at share-out (owner 2026-12-08). Derived on read, the
+            // row is not changed: nothing owed, no late fee, history label.
+            // Only a row with money still unpaid is closed; a fully paid row
+            // keeps its own status.
+            $closed = money_to_minor(trim((string) $row['arrears'])) > 0
+                && payment_obligation_closed(
+                    payment_rules_for_member($rules, $joinedByUid[(string) $row['uid']] ?? null, (string) $row['uid']),
+                    $row['dueDate'] === null ? null : (string) $row['dueDate'],
+                    payment_obligation_key(
+                        (string) $row['paymentType'],
+                        (int) $row['year'],
+                        $row['month'] === null ? null : (string) $row['month']
+                    )
+                );
+            $row['closed'] = $closed;
+            $row['statusLabel'] = $closed ? PAYMENT_CLOSED_LABEL : null;
+            if ($closed) {
+                $row['arrears'] = '0.00';
+            }
+
             $arrearsMinor = money_to_minor(trim((string) $row['arrears']));
             // BL-6(b): this row's own FULL obligation (totalAmount) — the same
             // snapshot that produced this row's persisted arrears.
@@ -1156,7 +1478,7 @@ if (!function_exists('list_payments')) {
             // Computed on read — the charge grows every night and nothing stores it.
             $row['penalty'] = payment_penalty_or_501(
                 $rules,
-                $row['dueDate'] === null ? null : (string) $row['dueDate'],
+                $row['dueDate'] === null || $closed ? null : (string) $row['dueDate'],
                 $arrearsMinor,
                 $obligationMinor,
                 (string) $row['paymentId']
@@ -1299,18 +1621,21 @@ if (!function_exists('member_arrears_penalties_minor')) {
     function member_arrears_penalties_minor(string $groupId, string $uid): array
     {
         $pdo = getDbConnection();
-        $rules = payment_fetch_rules($pdo, $groupId);
+        // C2c: closed only for a share-out window this member was in.
+        $rules = payment_member_rules($pdo, payment_fetch_rules($pdo, $groupId), $groupId, $uid);
         $year = (int) date('Y');
 
         // --- Seed money. ---
         $seedDueMinor = payment_rule_amount_minor($rules, 'seed_money');
         $seedPaidMinor = payment_settled_minor($pdo, $groupId, $uid, 'seed_money');
-        $seedArrearsMinor = $seedDueMinor === null ? 0 : max(0, $seedDueMinor - $seedPaidMinor);
+        // C2c: closed at share-out (owner 2026-12-08) - nothing owed, no late fee.
+        $seedClosed = payment_one_off_closed($rules, 'seed_money', $year);
+        $seedArrearsMinor = ($seedDueMinor === null || $seedClosed) ? 0 : max(0, $seedDueMinor - $seedPaidMinor);
         $seedDueDate = payment_due_date($rules, 'seed_money', null, $year);
         $seedRow = payment_fetch_row($pdo, $groupId, $uid, 'seed_money', $year, null);
 
         $seed = [
-            'overdue' => payment_one_off_is_late($seedDueDate),
+            'overdue' => !$seedClosed && payment_one_off_is_late($seedDueDate),
             'amountPaid' => money_from_minor($seedPaidMinor),
             'arrears' => money_from_minor($seedArrearsMinor),
             // BL-6(b): the percentage basis is the payment type's rule cost —
@@ -1366,12 +1691,13 @@ if (!function_exists('member_arrears_penalties_minor')) {
         if ((int) ($rules['serviceFeeRequired'] ?? 0) === 1) {
             $feeDueMinor = payment_rule_amount_minor($rules, 'service_fee');
             $feePaidMinor = payment_settled_minor($pdo, $groupId, $uid, 'service_fee', $year);
-            $feeArrearsMinor = $feeDueMinor === null ? 0 : max(0, $feeDueMinor - $feePaidMinor);
+            $feeClosed = payment_one_off_closed($rules, 'service_fee', $year); // C2c
+            $feeArrearsMinor = ($feeDueMinor === null || $feeClosed) ? 0 : max(0, $feeDueMinor - $feePaidMinor);
             $feeDueDate = payment_due_date($rules, 'service_fee', null, $year);
             $feeRow = payment_fetch_row($pdo, $groupId, $uid, 'service_fee', $year, null);
 
             $serviceFee = [
-                'overdue' => payment_one_off_is_late($feeDueDate),
+                'overdue' => !$feeClosed && payment_one_off_is_late($feeDueDate),
                 'amountPaid' => money_from_minor($feePaidMinor),
                 'arrears' => money_from_minor($feeArrearsMinor),
                 // BL-6(b): full obligation basis = $feeDueMinor, same source as
@@ -1442,6 +1768,8 @@ if (!function_exists('my_obligations')) {
                 json_error('That member is not in this group.', 404);
             }
         }
+        // C2c: closed only for a share-out window this member was in.
+        $rules = payment_member_rules($pdo, $rules, $groupId, $uid);
 
         // Defaults to the current year. An explicit year lets an overview page ask
         // "what was outstanding in 2025?" — the obligation figures are derived from
@@ -1458,7 +1786,9 @@ if (!function_exists('my_obligations')) {
         // --- Seed money. ---
         $seedDueMinor = payment_rule_amount_minor($rules, 'seed_money');
         $seedPaidMinor = payment_settled_minor($pdo, $groupId, $uid, 'seed_money');
-        $seedArrearsMinor = $seedDueMinor === null ? 0 : max(0, $seedDueMinor - $seedPaidMinor);
+        // C2c: closed at share-out (owner 2026-12-08) - nothing owed, no late fee.
+        $seedClosed = payment_one_off_closed($rules, 'seed_money', $year);
+        $seedArrearsMinor = ($seedDueMinor === null || $seedClosed) ? 0 : max(0, $seedDueMinor - $seedPaidMinor);
         $seedDueDate = payment_due_date($rules, 'seed_money', null, $year);
         $seedRow = payment_fetch_row($pdo, $groupId, $uid, 'seed_money', $year, null);
 
@@ -1469,7 +1799,11 @@ if (!function_exists('my_obligations')) {
             'amountPaid' => money_from_minor($seedPaidMinor),
             'arrears' => money_from_minor($seedArrearsMinor),
             'dueDate' => $seedDueDate,
-            'overdue' => payment_one_off_is_late($seedDueDate),
+            'overdue' => !$seedClosed && payment_one_off_is_late($seedDueDate),
+            // C2c: closed at share-out - not owed, no late fee. The label is
+            // only for money NOT paid: a fully paid obligation stays "paid".
+            'closed' => $seedClosed && $seedPaidMinor < ($seedDueMinor ?? 0),
+            'statusLabel' => $seedClosed && $seedPaidMinor < ($seedDueMinor ?? 0) ? PAYMENT_CLOSED_LABEL : null,
             // BL-6(b): obligation basis = $seedDueMinor, same source as
             // $seedArrearsMinor above.
             'penalty' => payment_penalty_or_501(
@@ -1503,8 +1837,17 @@ if (!function_exists('my_obligations')) {
                 $year,
                 $month
             );
-            $arrearsMinor = $monthlyDueMinor === null ? 0 : max(0, $monthlyDueMinor - $paidMinor);
             $dueDate = payment_due_date($rules, 'monthly_contribution', $month, $year);
+            // C2c: a month closed at share-out owes nothing (owner 2026-12-08).
+            $monthClosed = payment_obligation_closed(
+                $rules,
+                $dueDate,
+                payment_obligation_key('monthly_contribution', $year, $month)
+            );
+            $arrearsMinor = ($monthlyDueMinor === null || $monthClosed) ? 0 : max(0, $monthlyDueMinor - $paidMinor);
+            // The label / flags only for money NOT paid: a fully paid month of
+            // a shared-out cycle stays an ordinary paid month.
+            $monthClosedUnpaid = $monthClosed && $paidMinor < ($monthlyDueMinor ?? 0);
 
             $row = payment_fetch_row($pdo, $groupId, $uid, 'monthly_contribution', $year, $month);
 
@@ -1516,7 +1859,11 @@ if (!function_exists('my_obligations')) {
                 // Whether the month is inside the cycle window at all, begun
                 // or not. False = never owed ("Not in cycle"); true with
                 // counts false = a later cycle month (may be paid ahead).
-                'inCycle' => in_array($month, $windowMonths, true),
+                // C2c: a closed month is not a cycle month any more (never
+                // "next payment", never paid ahead).
+                'inCycle' => !$monthClosedUnpaid && in_array($month, $windowMonths, true),
+                'closed' => $monthClosedUnpaid,
+                'statusLabel' => $monthClosedUnpaid ? PAYMENT_CLOSED_LABEL : null,
                 // Whether it is also past its due date, i.e. genuinely late.
                 'overdue' => in_array($month, $overdueMonths, true),
                 'totalAmount' => money_from_minor($monthlyDueMinor ?? 0),
@@ -1549,7 +1896,8 @@ if (!function_exists('my_obligations')) {
         if ($feeRequired) {
             $feeDueMinor = payment_rule_amount_minor($rules, 'service_fee');
             $feePaidMinor = payment_settled_minor($pdo, $groupId, $uid, 'service_fee', $year);
-            $feeArrearsMinor = $feeDueMinor === null ? 0 : max(0, $feeDueMinor - $feePaidMinor);
+            $feeClosed = payment_one_off_closed($rules, 'service_fee', $year); // C2c
+            $feeArrearsMinor = ($feeDueMinor === null || $feeClosed) ? 0 : max(0, $feeDueMinor - $feePaidMinor);
             $feeDueDate = payment_due_date($rules, 'service_fee', null, $year);
             $feeRow = payment_fetch_row($pdo, $groupId, $uid, 'service_fee', $year, null);
 
@@ -1560,7 +1908,11 @@ if (!function_exists('my_obligations')) {
                 'amountPaid' => money_from_minor($feePaidMinor),
                 'arrears' => money_from_minor($feeArrearsMinor),
                 'dueDate' => $feeDueDate,
-                'overdue' => payment_one_off_is_late($feeDueDate),
+                'overdue' => !$feeClosed && payment_one_off_is_late($feeDueDate),
+                // C2c: closed at share-out - not owed, no late fee (label only
+                // for money NOT paid).
+                'closed' => $feeClosed && $feePaidMinor < ($feeDueMinor ?? 0),
+                'statusLabel' => $feeClosed && $feePaidMinor < ($feeDueMinor ?? 0) ? PAYMENT_CLOSED_LABEL : null,
                 // BL-6(b): obligation basis = $feeDueMinor, same source as
                 // $feeArrearsMinor above.
                 'penalty' => payment_penalty_or_501(
@@ -1775,7 +2127,7 @@ if (!function_exists('group_member_breakdown')) {
             // same overdue-month rule as group_live_contribution_penalty_minor,
             // so these rows sum to the figure on the card above them.
             $memStmt = $pdo->prepare(
-                "SELECT m.uid, COALESCE(m.fullName, u.fullName) AS memberName "
+                "SELECT m.uid, m.joinedAt, COALESCE(m.fullName, u.fullName) AS memberName "
                 . "FROM members m LEFT JOIN users u ON u.uid = m.uid "
                 . "WHERE m.groupId = :groupId AND m.status = 'active'"
             );
@@ -1788,7 +2140,6 @@ if (!function_exists('group_member_breakdown')) {
 
             $seedDueDate = payment_due_date($rules, 'seed_money', null, $year);
             $feeDueDate = $feeRequired ? payment_due_date($rules, 'service_fee', null, $year) : null;
-            $overdueMonths = payment_overdue_months($rules, $year);
             // Seed / fee principal is arrears (late) only once its due date has
             // passed — the same rule as the card (group_live_contribution_penalty_minor).
             $seedLate = payment_one_off_is_late($seedDueDate);
@@ -1796,12 +2147,22 @@ if (!function_exists('group_member_breakdown')) {
 
             foreach ($memStmt->fetchAll() as $member) {
                 $uid = (string) $member['uid'];
+                // C2c: closed at share-out (owner 2026-12-08) - not owed, no
+                // late fee - only for a window THIS member was in.
+                $memberRules = payment_rules_for_member(
+                    $rules,
+                    $member['joinedAt'] === null ? null : (string) $member['joinedAt'],
+                    $uid
+                );
+                $overdueMonths = payment_overdue_months($memberRules, $year);
+                $seedClosed = payment_one_off_closed($memberRules, 'seed_money', $year);
+                $feeClosed = payment_one_off_closed($memberRules, 'service_fee', $year);
                 $nameRaw = trim((string) ($member['memberName'] ?? ''));
                 $name = $nameRaw === '' ? 'Unknown Member' : $nameRaw;
 
                 if ($seedDueMinor !== null) {
                     $paid = payment_settled_minor($pdo, $groupId, $uid, 'seed_money');
-                    $a = max(0, $seedDueMinor - $paid);
+                    $a = $seedClosed ? 0 : max(0, $seedDueMinor - $paid); // C2c
                     $row = payment_fetch_row($pdo, $groupId, $uid, 'seed_money', $year, null);
                     $pen = payment_penalty_or_501(
                         $rules,
@@ -1833,7 +2194,7 @@ if (!function_exists('group_member_breakdown')) {
 
                 if ($feeRequired && $feeDueMinor !== null) {
                     $paid = payment_settled_minor($pdo, $groupId, $uid, 'service_fee', $year);
-                    $a = max(0, $feeDueMinor - $paid);
+                    $a = $feeClosed ? 0 : max(0, $feeDueMinor - $paid); // C2c
                     $row = payment_fetch_row($pdo, $groupId, $uid, 'service_fee', $year, null);
                     $pen = payment_penalty_or_501(
                         $rules,
@@ -1945,10 +2306,14 @@ if (!function_exists('group_live_contribution_penalty_minor')) {
         // Active members only — a suspended/inactive member's obligations are not
         // the group's live receivable.
         $memStmt = $pdo->prepare(
-            "SELECT uid FROM members WHERE groupId = :groupId AND status = 'active'"
+            "SELECT uid, joinedAt FROM members WHERE groupId = :groupId AND status = 'active'"
         );
         $memStmt->execute([':groupId' => $groupId]);
-        $uids = array_column($memStmt->fetchAll(), 'uid');
+        $memRows = $memStmt->fetchAll();
+        $uids = array_column($memRows, 'uid');
+        // C2c: each member's joinedAt, so a share-out closes only what it
+        // closed for THAT member (payment_rules_for_member).
+        $joinedByUid = array_column($memRows, 'joinedAt', 'uid');
 
         $seedDueMinor = payment_rule_amount_minor($rules, 'seed_money');
         $monthlyDueMinor = payment_rule_amount_minor($rules, 'monthly_contribution');
@@ -1958,8 +2323,6 @@ if (!function_exists('group_live_contribution_penalty_minor')) {
         $seedDueDate = payment_due_date($rules, 'seed_money', null, $year);
         $feeDueDate = $feeRequired ? payment_due_date($rules, 'service_fee', null, $year) : null;
 
-        // Computed ONCE, outside the member loop — it depends only on the rules.
-        $overdueMonths = payment_overdue_months($rules, $year);
         $seedLate = payment_one_off_is_late($seedDueDate);
         $feeLate = payment_one_off_is_late($feeDueDate);
 
@@ -1978,10 +2341,19 @@ if (!function_exists('group_live_contribution_penalty_minor')) {
             $memberStartArrearsMinor = $arrearsMinor;
             $memberStartPenaltyMinor = $penaltyMinor;
 
+            // C2c: closed at share-out (owner 2026-12-08) - not owed, no late
+            // fee - only for a window THIS member was in. Per member, since
+            // joinedAt differs.
+            $joined = $joinedByUid[$uid] ?? null;
+            $memberRules = payment_rules_for_member($rules, $joined === null ? null : (string) $joined, $uid);
+            $overdueMonths = payment_overdue_months($memberRules, $year);
+            $seedClosed = payment_one_off_closed($memberRules, 'seed_money', $year);
+            $feeClosed = payment_one_off_closed($memberRules, 'service_fee', $year);
+
             // Seed money.
             if ($seedDueMinor !== null) {
                 $paid = payment_settled_minor($pdo, $groupId, $uid, 'seed_money');
-                $a = max(0, $seedDueMinor - $paid);
+                $a = $seedClosed ? 0 : max(0, $seedDueMinor - $paid); // C2c
                 if ($seedLate) {
                     $arrearsMinor += $a;
                 }
@@ -2034,7 +2406,7 @@ if (!function_exists('group_live_contribution_penalty_minor')) {
             // Service fee.
             if ($feeRequired && $feeDueMinor !== null) {
                 $paid = payment_settled_minor($pdo, $groupId, $uid, 'service_fee', $year);
-                $a = max(0, $feeDueMinor - $paid);
+                $a = $feeClosed ? 0 : max(0, $feeDueMinor - $paid); // C2c
                 if ($feeLate) {
                     $arrearsMinor += $a;
                 }
@@ -2209,7 +2581,7 @@ if (!function_exists('group_compliance_summary')) {
 
         // Active members only, with their names for the follow-up list.
         $memStmt = $pdo->prepare(
-            "SELECT m.uid, u.fullName FROM members m "
+            "SELECT m.uid, m.joinedAt, u.fullName FROM members m "
             . "LEFT JOIN users u ON u.uid = m.uid "
             . "WHERE m.groupId = :groupId AND m.status = 'active'"
         );
@@ -2223,13 +2595,23 @@ if (!function_exists('group_compliance_summary')) {
 
         // The obligation clock. Everything in the toDate scope is bounded by
         // these two lists, so a month outside the cycle can never become debt.
-        $cycleMonths = payment_cycle_months_to_date($rules, $year);
-        $overdueMonths = payment_overdue_months($rules, $year);
+        // C2c: the group-level month LISTS (monthsCounted / overdueMonths /
+        // monthIsOverdue labels) leave out every month closed at a settled
+        // share-out; what each MEMBER owes is judged per member in the loop
+        // (a member who joined after a share-out is not closed by it).
+        $rulesAllClosed = $rules;
+        if ($rulesAllClosed !== null) {
+            $rulesAllClosed['settledWindows'] = $rules['settledWindowsGroup'] ?? [];
+        }
+        $cycleMonths = payment_cycle_months_to_date($rulesAllClosed, $year);
+        $overdueMonths = payment_overdue_months($rulesAllClosed, $year);
         $monthIsDue = in_array($month, $overdueMonths, true);
         $monthDueDate = payment_due_date($rules, 'monthly_contribution', $month, $year);
         // Seed / fee: owed from the cycle's start, LATE once their due date passed.
         $seedLate = payment_one_off_is_late(payment_due_date($rules, 'seed_money', null, $year));
         $feeLate = payment_one_off_is_late($feeRequired ? payment_due_date($rules, 'service_fee', null, $year) : null);
+        // C2c: member-months the cycle has raised so far (per member, below).
+        $monthlyMonthsToDate = 0;
 
         // The selected month, on its own.
         $monthCollectedMinor = 0;
@@ -2242,6 +2624,18 @@ if (!function_exists('group_compliance_summary')) {
 
         foreach ($members as $m) {
             $uid = (string) $m['uid'];
+            // C2c: closed at share-out (owner 2026-12-08) - not owed, no late
+            // fee - only for a window THIS member was in.
+            $memberRules = payment_rules_for_member(
+                $rules,
+                $m['joinedAt'] === null ? null : (string) $m['joinedAt'],
+                $uid
+            );
+            $memberCycleMonths = payment_cycle_months_to_date($memberRules, $year);
+            $memberOverdueMonths = payment_overdue_months($memberRules, $year);
+            $monthlyMonthsToDate += count($memberCycleMonths);
+            $seedClosed = payment_one_off_closed($memberRules, 'seed_money', $year);
+            $feeClosed = payment_one_off_closed($memberRules, 'service_fee', $year);
             $missing = [];
             $overdueLabels = [];
             $owedMinor = 0;          // outstanding, whether late or not
@@ -2260,7 +2654,7 @@ if (!function_exists('group_compliance_summary')) {
             if ($seedDueMinor !== null) {
                 $paid = payment_settled_minor($pdo, $groupId, $uid, 'seed_money');
                 $seedCollectedMinor += $paid;
-                $short = max(0, $seedDueMinor - $paid);
+                $short = $seedClosed ? 0 : max(0, $seedDueMinor - $paid); // C2c
                 if ($short > 0) {
                     $missing[] = 'Seed money';
                     $owedMinor += $short;
@@ -2283,7 +2677,7 @@ if (!function_exists('group_compliance_summary')) {
             // the selected month. A member who skipped May still owes for May in
             // July, and the old single-month loop could not see it.
             if ($monthlyDueMinor !== null) {
-                foreach ($cycleMonths as $cycleMonth) {
+                foreach ($memberCycleMonths as $cycleMonth) {
                     $paid = payment_settled_minor(
                         $pdo,
                         $groupId,
@@ -2298,7 +2692,7 @@ if (!function_exists('group_compliance_summary')) {
                     if ($short > 0) {
                         $missing[] = $cycleMonth . ' contribution';
                         $owedMinor += $short;
-                        $late = in_array($cycleMonth, $overdueMonths, true);
+                        $late = in_array($cycleMonth, $memberOverdueMonths, true);
                         if ($late) {
                             $overdueLabels[] = $cycleMonth . ' contribution';
                             $overdueMinor += $short;
@@ -2333,7 +2727,7 @@ if (!function_exists('group_compliance_summary')) {
             if ($feeRequired && $feeDueMinor !== null) {
                 $paid = payment_settled_minor($pdo, $groupId, $uid, 'service_fee', $year);
                 $feeCollectedMinor += $paid;
-                $short = max(0, $feeDueMinor - $paid);
+                $short = $feeClosed ? 0 : max(0, $feeDueMinor - $paid); // C2c
                 if ($short > 0) {
                     $missing[] = 'Service fee';
                     $owedMinor += $short;
@@ -2391,7 +2785,8 @@ if (!function_exists('group_compliance_summary')) {
             $expectedToDateMinor += $feeDueMinor * $memberCount;
         }
         if ($monthlyDueMinor !== null) {
-            $expectedToDateMinor += $monthlyDueMinor * $memberCount * count($cycleMonths);
+            // C2c: summed per member (each member's own closed months left out).
+            $expectedToDateMinor += $monthlyDueMinor * $monthlyMonthsToDate;
         }
 
         $collectedToDateMinor = $seedCollectedMinor + $feeCollectedMinor + $cycleMonthlyCollectedMinor;
@@ -3341,7 +3736,8 @@ if (!function_exists('payment_approve_core_in_tx')) {
         $addedMinor = $paidMinor - ($priorVerifiedOpt ?? $priorVerifiedCol ?? 0);
         $verifiedBeforeMinor = $priorVerifiedOpt ?? $priorVerifiedCol ?? 0;
 
-        $rules = payment_fetch_rules($pdo, $groupId);
+        // C2c: closed only for a share-out window this member was in.
+        $rules = payment_member_rules($pdo, payment_fetch_rules($pdo, $groupId), $groupId, $uid);
 
         $penaltyClaimMinor = money_to_minor(trim((string) ($payment['penaltyAmountClaimed'] ?? '0.00')));
         $penaltySettlement = null;
@@ -3579,7 +3975,8 @@ if (!function_exists('payment_record_core_in_tx')) {
 
         // WHAT IS OWED COMES FROM THE GROUP'S RULES. A client-supplied "what I owe"
         // is not a fact — it is a number a member typed.
-        $rules = payment_fetch_rules($pdo, $groupId);
+        // C2c: closed only for a share-out window this member was in.
+        $rules = payment_member_rules($pdo, payment_fetch_rules($pdo, $groupId), $groupId, $targetUid);
         $totalMinor = payment_rule_amount_minor($rules, $paymentType);
         if ($totalMinor === null || $totalMinor <= 0) {
             throw new BnRefusal('This group has not configured an amount for this payment type.', 409);
@@ -3628,7 +4025,7 @@ if (!function_exists('payment_record_core_in_tx')) {
         if ($existing !== null && in_array((string) $existing['approvalStatus'], PAYMENT_SETTLED_STATUSES, true)) {
             $settledEnd = payment_last_settled_end($pdo, $groupId);
             $existingPaidAt = $existing['paidAt'] === null ? null : (string) $existing['paidAt'];
-            if ($settledEnd !== null && ($existingPaidAt === null || $existingPaidAt < $settledEnd)) {
+            if (payment_paid_in_settled_cycle($existingPaidAt, $settledEnd)) {
                 throw new BnRefusal(
                     'Part of this obligation was paid in a cycle that has already been shared out, '
                     . 'so it cannot be topped up.',
@@ -4460,7 +4857,9 @@ if (!function_exists('group_collections_breakdown')) {
 
         // The SAME obligation clock as group_compliance_summary(), so the two
         // cards cannot disagree about which months the group owes for.
-        $cycleMonths = payment_cycle_months_to_date($rules, $year);
+        // C2c: the collections chart shows money received, so a month closed
+        // at share-out keeps its column (and its target, as before).
+        $cycleMonths = payment_cycle_months_to_date($rules, $year, true);
 
         // ── Collected, per month, per stream ─────────────────────────────────
         // Contribution money is bucketed by the obligation it SETTLES (its own

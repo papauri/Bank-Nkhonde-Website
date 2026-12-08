@@ -81,7 +81,9 @@ if (!function_exists('sheet_contribution_grid')) {
         $feeDueMinor = $feeRequired ? payment_rule_amount_minor($rules, 'service_fee') : null;
 
         $windowMonths = payment_cycle_months_in_year($rules, $year);
-        $owedMonths = payment_cycle_months_to_date($rules, $year);
+        // C2c: what is owed / closed at a settled share-out is judged per
+        // member in the row loop (a member who joined after a share-out is
+        // not closed by it).
 
         // --- Columns. ---
         $columns = [['key' => 'seed_money', 'paymentType' => 'seed_money', 'month' => null, 'label' => 'Seed money']];
@@ -98,7 +100,7 @@ if (!function_exists('sheet_contribution_grid')) {
         // --- Members: every row, whatever its status (an inactive member's
         // money still shows; their cells are locked). ---
         $stmt = $pdo->prepare(
-            'SELECT uid, fullName, status FROM members WHERE groupId = :groupId ORDER BY fullName, uid'
+            'SELECT uid, fullName, status, joinedAt FROM members WHERE groupId = :groupId ORDER BY fullName, uid'
         );
         $stmt->execute([':groupId' => $groupId]);
         $members = $stmt->fetchAll();
@@ -184,6 +186,16 @@ if (!function_exists('sheet_contribution_grid')) {
             $active = (string) $member['status'] === 'active';
             $rowTotals = $zeroTotals;
             $cells = [];
+            // C2c: closed at share-out (owner 2026-12-08) - not owed, no late
+            // fee - only for a window THIS member was in.
+            $memberRules = payment_rules_for_member(
+                $rules,
+                $member['joinedAt'] === null ? null : (string) $member['joinedAt'],
+                $uid
+            );
+            $owedMonths = payment_cycle_months_to_date($memberRules, $year);
+            $seedClosed = payment_one_off_closed($memberRules, 'seed_money', $year);
+            $feeClosed = payment_one_off_closed($memberRules, 'service_fee', $year);
 
             foreach ($columns as $col) {
                 $key = $col['key'];
@@ -195,7 +207,8 @@ if (!function_exists('sheet_contribution_grid')) {
                     $dueMinor = $seedDueMinor;
                     $configured = $seedDueMinor !== null && $seedDueMinor > 0;
                     $inWindow = true;
-                    $counts = true;
+                    $counts = !$seedClosed;
+                    $closed = $seedClosed;
                     $inTotals = true;
                     $advance = false;
                 } elseif ($type === 'service_fee') {
@@ -203,7 +216,8 @@ if (!function_exists('sheet_contribution_grid')) {
                     $dueMinor = $feeDueMinor;
                     $configured = $feeRequired && $feeDueMinor !== null && $feeDueMinor > 0;
                     $inWindow = true;
-                    $counts = $feeRequired;
+                    $counts = $feeRequired && !$feeClosed;
+                    $closed = $feeRequired && $feeClosed;
                     $inTotals = $feeRequired;
                     $advance = false;
                 } else {
@@ -211,6 +225,7 @@ if (!function_exists('sheet_contribution_grid')) {
                     $configured = $monthlyDueMinor !== null && $monthlyDueMinor > 0;
                     $inWindow = in_array($month, $windowMonths, true);
                     $counts = in_array($month, $owedMonths, true);
+                    $closed = payment_month_closed($memberRules, $month, $year);
                     $inTotals = true;
                     $monthIndex = (int) array_search($month, PAYMENT_MONTHS, true);
                     $advance = payment_day(sprintf('%04d-%02d-01', $year, $monthIndex + 1)) > $today;
@@ -246,6 +261,10 @@ if (!function_exists('sheet_contribution_grid')) {
                     'verified' => money_from_minor($verifiedMinor),
                     'arrears' => money_from_minor($arrearsMinor),
                     'counts' => $counts,
+                    // C2c: closed at a settled share-out with money still unpaid
+                    // (a fully paid cell keeps its status); counts is false.
+                    'closed' => $closed && $verifiedMinor < $dueMinor,
+                    'statusLabel' => $closed && $verifiedMinor < $dueMinor ? PAYMENT_CLOSED_LABEL : null,
                     'pending' => money_from_minor($pendingMinor),
                     'priorVerified' => money_from_minor($a === null ? 0 : $a['priorVerified']),
                     'status' => $yearRow === null ? 'unpaid' : (string) $yearRow['approvalStatus'],
