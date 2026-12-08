@@ -45,7 +45,7 @@ import {
 import { getParam, setParam, bindCardLinks, setTabCount, markTabSelected } from "./bn_list_ui.js";
 import { attachColumnHelp } from "./column_help.js";
 import { enhanceTable } from "./bn_table_grid.js?v=20261209";
-import { hideIfSingleGroup, formatDate, actionBarRight } from "./ui.js?v=20261209";
+import { hideIfSingleGroup, formatDate, actionBarRight } from "./ui.js?v=20261217";
 // The exit panels show money, and a bare "100000.00" is not a figure anyone
 // should be asked to authorise a payout against.
 import { formatCurrency } from "./utils_financial.js";

@@ -751,6 +751,47 @@ async function memberPagesFlow(ctx) {
 }
 
 /**
+ * U10 dates and times: a loan repayment and a payment show WHEN they happened ("8 Dec 2026, 10:15"), not just the day.
+ * Fixture (test group only): rates set, the member asks for a loan, the chair approves it, then the chair records a
+ * repayment for the member (counts at once). Then: Loan payments history (member) and the Payments list (chair).
+ */
+async function dateTimeFlow(ctx) {
+  const { step, main } = ctx;
+  ctx.setPhase('date-time');
+  const post = (tab, action, body) => tab.js(`fetch('/api/index.php?action=${action}',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(${JSON.stringify(body)})}).then(async r=>({status:r.status,body:await r.text()}))`);
+  const mctx = await ctx.newContext();
+  const mem = await ctx.newTab('member-u10', mctx, 1280, 900, false);
+  const WHEN = /\d{1,2} [A-Z][a-z]{2} \d{4}, \d{1,2}:\d{2}/;
+  let ready = false;
+  await step('date time', 'fixture: rates set, member loan approved, repayment recorded for the member (counts at once)', async () => {
+    await ctx.login(mem, ctx.member.email, ctx.member.pw);
+    await mem.waitFor(`!/login\\.html/.test(location.pathname)`, 20000, 'leave login');
+    const rates = await post(main, 'rules.update', { groupId: ctx.gid, loanInterestRateMonth1: '10.00', loanInterestRateMonth2: '10.00', loanInterestRateMonth3: '10.00', loanInterestCalculationMethod: 'flat_rate' });
+    const req = await post(mem, 'loans.request', { groupId: ctx.gid, principalAmount: '1000.00', repaymentPeriod: 1, purpose: '[TEST] date and time' });
+    let loanId = null;
+    try { loanId = JSON.parse(req.body).data.loan.loanId; } catch { /* reported below */ }
+    if (!loanId) return { ok: false, detail: `rules=${rates.status} request=${req.status} ${req.body.slice(0, 200)}` };
+    const ap = await post(main, 'loans.approve', { loanId });
+    const rp = await post(main, 'repayments.record', { loanId, amount: '100.00', paymentMethod: 'cash' });
+    ready = ap.status === 200 && rp.status === 201;
+    return { ok: ready, detail: `rules=${rates.status} request=${req.status} approve=${ap.status} record=${rp.status} ${rp.status === 201 ? '' : rp.body.slice(0, 200)}` };
+  });
+  if (!ready) return;
+  await step('date time', 'Loan payments history shows date and time (paid and counted)', async () => {
+    await mem.nav('/pages/loan_payments.html');
+    await mem.waitFor(`!!document.querySelector('#paymentHistoryList .list-item')`, 30000, 'history row');
+    const t = await mem.js(`document.querySelector('#paymentHistoryList .list-item').innerText`);
+    return { ok: WHEN.test(t) && /Counted/.test(t) && /\d{1,2}:\d{2}/.test(t), detail: t.replace(/\s+/g, ' ').slice(0, 160) };
+  });
+  await step('date time', 'Payments list shows date and time', async () => {
+    await main.nav('/pages/manage_payments.html');
+    await main.waitFor(`!!document.querySelector('#pendingPaymentsList tr[data-payment-id]')`, 45000, 'payment rows');
+    const t = await main.js(`document.querySelector('#pendingPaymentsList tr[data-payment-id]').innerText`);
+    return { ok: WHEN.test(t), detail: t.replace(/\s+/g, ' ').slice(0, 160) };
+  });
+}
+
+/**
  * C8 rates in ONE place: Rules > Group settings saves the amounts, interest and late fees (rules.get shows them as
  * typed), the late-fee guard refuses an enabled fee with no price and writes nothing, Payments and Loans only link
  * there, and the retired interest_penalties.html lands on Rules keeping its query. Restores the group's original
@@ -937,5 +978,6 @@ export async function runSheetFlows(ctx) {
   await memberPagesFlow(ctx); // flow "member pages" (U1c: 3 cards, plain words)
   await ratesFlow(ctx);       // flow "rates" (C8: rates and late fees in ONE place, Rules > Group settings)
   await settingsViewFlow(ctx); // flow "settings view" (U12: Settings keeps the shell the person came from)
+  await dateTimeFlow(ctx);     // flow "date time" (U10: repayment and payment rows show date and time)
   // =================================================
 }

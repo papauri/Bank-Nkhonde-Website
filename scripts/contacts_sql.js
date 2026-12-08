@@ -54,7 +54,7 @@ import {
   redirectToLogin,
   logout,
 } from "./api.js";
-import { hideIfSingleGroup, formatDate } from "./ui.js?v=20261209";
+import { hideIfSingleGroup, formatDate } from "./ui.js?v=20261217";
 
 // ── Global state ────────────────────────────────────────────────────────────
 let currentUser = null;

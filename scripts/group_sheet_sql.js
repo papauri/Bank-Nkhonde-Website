@@ -29,7 +29,7 @@
 
 import {apiGet, apiPost, requireSession, listMyGroups, ApiError, redirectToLogin} from "./api.js";
 import {createSheetGrid, parseAmountText} from "./sheet_grid.js?v=20261213";
-import {hideIfSingleGroup} from "./ui.js?v=20261210";
+import {hideIfSingleGroup} from "./ui.js?v=20261217";
 
 const ADMIN_ROLES = ["admin", "senior_admin", "treasurer"];
 const MEMBER_FIELDS = [

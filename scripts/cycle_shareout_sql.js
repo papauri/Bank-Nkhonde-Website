@@ -26,7 +26,7 @@ import {attachCardInfo, infoContent} from "./card_info.js";
 import {attachColumnHelp} from "./column_help.js";
 import {enhanceTable} from "./bn_table_grid.js?v=20261209";
 import {attachAmountInput, setAmountValue, plainAmountText} from "./amount_input.js?v=20261213";
-import {emptyState, sectionHead, formatDate, hideIfSingleGroup} from "./ui.js?v=20261209";
+import {emptyState, sectionHead, formatDateTime, hideIfSingleGroup} from "./ui.js?v=20261217";
 
 const SHAREOUT_ADMIN_ROLES = ["admin", "senior_admin", "treasurer"];
 const AMOUNT_RE = /^\d+(\.\d{1,2})?$/;
@@ -274,7 +274,7 @@ function renderSettled(data) {
 
   const state = byId("stateLine");
   if (state) {
-    const when = formatDate(data && data.settledAt);
+    const when = data && data.settledAt ? formatDateTime(data.settledAt) : "";
     state.textContent = when
       ? `Settled on ${when}. This is the final record.`
       : "Settled. This is the final record.";

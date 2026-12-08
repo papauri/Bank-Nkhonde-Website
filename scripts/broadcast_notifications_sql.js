@@ -49,7 +49,7 @@
  */
 
 import {apiGet, apiPost, requireSession, listMyGroups, ApiError, redirectToLogin} from "./api.js";
-import { hideIfSingleGroup } from "./ui.js?v=20261209";
+import { hideIfSingleGroup, formatDateTime } from "./ui.js?v=20261217";
 
 const BROADCAST_ADMIN_ROLES = ["admin", "senior_admin", "treasurer"];
 
@@ -243,12 +243,7 @@ function createBroadcastElement(broadcast) {
   title.textContent = broadcast.title || "No title";
   info.appendChild(title);
 
-  const when = broadcast.createdAt ? new Date(broadcast.createdAt) : null;
-  const dateStr = when && !Number.isNaN(when.getTime()) ?
-      when.toLocaleDateString("en-US", {
-        year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit",
-      }) :
-      "N/A";
+  const dateStr = formatDateTime(broadcast.createdAt);
 
   const subtitle = el("div", "list-item-subtitle");
   subtitle.textContent = dateStr;

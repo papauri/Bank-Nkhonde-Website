@@ -32,6 +32,7 @@ import {
   ApiError,
   redirectToLogin,
 } from "./api.js";
+import { formatDateTime } from "./ui.js?v=20261217";
 
 // ── Global state ────────────────────────────────────────────────────────────
 let currentUser = null;
@@ -179,8 +180,8 @@ function createCodeCard(code) {
   body.append(
     detail("Group", code.groupName || "N/A"),
     detail("Used", `${code.usedCount ?? 0}${code.maxUses ? ` / ${code.maxUses}` : ""}`),
-    detail("Expires", code.expiresAt ? new Date(code.expiresAt).toLocaleString() : "Never"),
-    detail("Created", code.createdAt ? new Date(code.createdAt).toLocaleString() : "N/A"),
+    detail("Expires", code.expiresAt ? formatDateTime(code.expiresAt) : "Never"),
+    detail("Created", code.createdAt ? formatDateTime(code.createdAt) : "N/A"),
   );
 
   const actions = el("div", "code-card-actions");

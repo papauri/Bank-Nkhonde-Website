@@ -262,6 +262,12 @@ Plan detail and progress live in `.claude/LAUNCH_PLAN.md` (created by the planne
       sheet_grid.js, money modals). QUEUE: C2b reverse entry -> C3 expenses API -> C4 share-out expenses -> S3 + C5
       meeting sheet read -> C10 preview line -> C11 batch/mixed methods + C6 Take payment -> U5 meeting sheet screen ->
       B1 fold Contributions/Seed -> C9 Invite/Broadcast -> U7 Reports merge -> B2 sidebar 10.
+    - 2026-12-08 COMMITTED: C2c closed cycles 89eacf6; U8/U9 commas + Discard 4f3679a; C15 Payments "Money by type"
+      + U12 Settings keeps your layout 7b55a69 (suite 294/0/0, full_pass 97/0, 0 test users; rc PASS both). Tree clean.
+      C15 LATER: Due so far leaves out seed/fee closed by a settled share-out (compliance expected keeps them);
+      quick period switching can let an older reply overwrite the table.
+      QUEUE NOW: U10 dates+times -> U14 sortable/resizable columns -> C13 Activity -> C14 statement -> U11 Rules
+      redesign -> U13 follow-up table -> then the C2b..B2 queue above.
     - C1a-c root causes found (SIMPLIFY_PLAN "C1 root causes"); fixes BUILT, reviewer-critical RUNNING (builder-critical; payments.php,
       loans.php, dashboard/analytics/payments/interest pages, ContributionsTest).
     - Table fix BUILT (uncommitted: styles/design-system.css "TABLE v3" block at the end, scripts/bn_table_grid.js):

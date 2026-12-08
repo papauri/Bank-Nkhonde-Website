@@ -28,7 +28,7 @@
 
 import { requireSession, apiGet, apiPost, logout, ApiError, redirectToLogin, listMyGroups, apiUrl } from "./api.js";
 import { attachCardInfo, infoContent } from "./card_info.js";
-import { renderQuickAmounts } from "./ui.js?v=20261209";
+import { renderQuickAmounts, formatDateTime, isoSortKey } from "./ui.js?v=20261217";
 import { formatCurrency } from "./utils_financial.js";
 import { owedMonths, cycleMonths, isCycleMonth, isOutOfCycleMonth } from "./obligation_months.js";
 import { enhanceTable } from "./bn_table_grid.js?v=20261209";
@@ -742,7 +742,7 @@ function renderPendingPopover(payments) {
     const row = document.createElement("div");
     row.className = "hero-stat-popover-row";
     const label = document.createElement("span");
-    label.textContent = p.date ? `${p.type} (${formatDate(p.date)})` : p.type;
+    label.textContent = p.date ? `${p.type} (${formatDateTime(p.date)})` : p.type;
     const amount = document.createElement("span");
     amount.textContent = formatCurrency(p.amountStr);
     row.appendChild(label);
@@ -781,7 +781,7 @@ function renderPendingList(rows) {
     title.textContent = p.month ? `${type} - ${p.month}` : type;
     const sub = document.createElement("p");
     const when = p.paidAt ? parseServerDate(p.paidAt) : null;
-    sub.textContent = when ? `Sent ${formatDate(when)}. Not counted until an admin approves it.` : "Not counted until an admin approves it.";
+    sub.textContent = when ? `Sent ${formatDateTime(when)}. Not counted until an admin approves it.` : "Not counted until an admin approves it.";
     info.append(title, sub);
     const amt = document.createElement("div");
     amt.className = "payment-amount-value";
@@ -864,7 +864,7 @@ function applyDashboardMonthFilter() {
       const days = Math.floor((now - top.when.getTime()) / 86400000);
       const ago = days === 0 ? "today" : days === 1 ? "yesterday" : `${days} days ago`;
       contribDetail.textContent =
-        `Last paid ${formatDate(top.when)} (${ago}) · ${formatCurrency(top.row.amountPaid)}`;
+        `Last paid ${formatDateTime(top.when)} (${ago}) · ${formatCurrency(top.row.amountPaid)}`;
     } else {
       contribDetail.textContent = "No payments recorded yet";
     }
@@ -2072,6 +2072,7 @@ function showAllPaymentsModal() {
         // What the member actually parted with, or what they still owe.
         amountStr: cleared || status === "pending" ? String(row.amountPaid) : String(row.arrears),
         paidDate,
+        paidRaw: row.paidAt || row.approvedAt,
         dueDate,
         status,
         cleared,
@@ -2098,7 +2099,7 @@ function showAllPaymentsModal() {
       const tr = document.createElement("tr");
       tr.appendChild(makeCell(p.month ? `${p.type} — ${p.month}` : p.type, "Type"));
       tr.appendChild(makeCell(p.dueDate ? formatDate(p.dueDate) : "—", "Due"));
-      tr.appendChild(makeCell(p.paidDate ? formatDate(p.paidDate) : "—", "Paid"));
+      tr.appendChild(makeCell(p.paidDate ? formatDateTime(p.paidRaw) : "—", "Paid", isoSortKey(p.paidRaw)));
       tr.appendChild(makeCell(formatCurrency(p.amountStr), "Amount"));
 
       // Plain words, not jargon: a member should not have to decode
@@ -2879,11 +2880,13 @@ const MODAL_MONEY_LABELS = new Set(["Amount", "Arrears", "Late penalty"]);
  * A td with a data-label, built with textContent.
  * @param {string} value
  * @param {string} label
+ * @param {string=} sortKey optional data-sort value
  * @return {HTMLElement}
  */
-function makeCell(value, label) {
+function makeCell(value, label, sortKey) {
   const td = document.createElement("td");
   td.setAttribute("data-label", label);
+  if (sortKey) td.dataset.sort = sortKey;
   // Money columns line up on their decimals, same as every other table in the
   // app. This helper applied no alignment, so the arrears and upcoming-payment
   // modals rendered their figures left-aligned against right-aligned headers.

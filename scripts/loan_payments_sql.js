@@ -18,7 +18,7 @@
  */
 
 import {apiGet, apiPost, requireSession, listMyGroups, ApiError, redirectToLogin, logout, apiUrl} from "./api.js";
-import { emptyState as uiEmptyState, hideIfSingleGroup, skeletonRows, renderQuickAmounts, renderUpcomingInstalments } from "./ui.js?v=20261209";
+import { emptyState as uiEmptyState, hideIfSingleGroup, skeletonRows, renderQuickAmounts, renderUpcomingInstalments, formatDateTime } from "./ui.js?v=20261217";
 import { formatCurrency } from "./utils_financial.js";
 import { getParam, setParam, setTabCount, markTabSelected } from "./bn_list_ui.js";
 import { enhanceTable } from "./bn_table_grid.js?v=20261209";
@@ -537,8 +537,14 @@ async function showLoanHistory(loanId) {
       row.style.cssText = "display: flex; justify-content: space-between; align-items: center; padding: var(--bn-space-2) 0; border-bottom: 1px solid var(--bn-gray-100); font-size: var(--bn-text-sm);";
 
       const left = el("span");
-      const when = p.paidAt ? new Date(p.paidAt).toLocaleDateString() : "N/A";
-      left.textContent = `${when} · ${formatCurrency(p.amount)}`;
+      const when = formatDateTime(p.paidAt || p.createdAt);
+      left.textContent = `Paid ${when} · ${formatCurrency(p.amount)}`;
+      if (p.approvedAt) {
+        const counted = el("span");
+        counted.style.cssText = "display: block; color: var(--bn-gray); font-size: var(--bn-text-xs);";
+        counted.textContent = `Counted ${formatDateTime(p.approvedAt)}`;
+        left.appendChild(counted);
+      }
       row.appendChild(left);
 
       const right = el("span");
@@ -581,7 +587,7 @@ async function showLoanHistory(loanId) {
       const note = el("div");
       note.style.cssText = "color: var(--bn-gray); font-size: var(--bn-text-xs);";
       note.textContent = settled
-        ? (s.paidAt ? `Paid ${formatDateOnly(s.paidAt)}` : "Paid")
+        ? (s.paidAt ? `Paid ${formatDateTime(s.paidAt)}` : "Paid")
         : `${formatCurrency(s.balance)} still to pay`;
       left.append(when, note);
 
@@ -715,8 +721,9 @@ function createPaymentRow(payment, status) {
 
   const subtitle = el("div", "list-item-subtitle");
   const loanRef = payment.loanNumber || `#${String(payment.loanId || "").substring(0, 8)}`;
-  const paidDate = payment.paidAt ? new Date(payment.paidAt).toLocaleDateString() : "N/A";
-  subtitle.textContent = `Loan ${loanRef} • Paid ${paidDate}`;
+  const paidDate = formatDateTime(payment.paidAt || payment.createdAt);
+  subtitle.textContent = `Loan ${loanRef} • Paid ${paidDate}`
+    + (payment.approvedAt ? ` • Counted ${formatDateTime(payment.approvedAt)}` : "");
 
   body.append(title, subtitle);
 

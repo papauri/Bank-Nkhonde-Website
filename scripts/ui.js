@@ -453,6 +453,65 @@ export function formatDate(value) {
 }
 
 /**
+ * Reads a Date / timestamp / server string into {d, hasTime}. "YYYY-MM-DD HH:MM[:SS]" is read as local time
+ * (space replaced by "T", no UTC shift); a bare "YYYY-MM-DD" has no time. Unreadable gives null.
+ * @param {(Date|string|number|null|undefined)} value
+ * @return {?{d: Date, hasTime: boolean}}
+ */
+function readMoment(value) {
+  if (value === null || value === undefined || value === "") return null;
+  let d;
+  let hasTime = true;
+  if (value instanceof Date) {
+    d = value;
+  } else if (typeof value === "string") {
+    const s = value.trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(s)) {
+      const p = s.split("-");
+      d = new Date(Number(p[0]), Number(p[1]) - 1, Number(p[2]));
+      hasTime = false;
+    } else if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}(:\d{2})?$/.test(s)) {
+      d = new Date(s.replace(" ", "T"));
+    } else {
+      d = new Date(s);
+    }
+  } else {
+    d = new Date(value);
+  }
+  if (isNaN(d.getTime())) return null;
+  return {d, hasTime};
+}
+
+function pad2(n) {
+  return n < 10 ? "0" + n : String(n);
+}
+
+/**
+ * A moment on every history/list screen: "8 Dec 2026, 10:15" (24-hour). A date-only value shows the date alone
+ * (no invented 00:00). Display only. Empty or unreadable gives "-".
+ * @param {(Date|string|number|null|undefined)} value
+ * @return {string}
+ */
+export function formatDateTime(value) {
+  const m = readMoment(value);
+  if (!m) return "-";
+  const day = `${m.d.getDate()} ${MONTHS_SHORT[m.d.getMonth()]} ${m.d.getFullYear()}`;
+  return m.hasTime ? `${day}, ${pad2(m.d.getHours())}:${pad2(m.d.getMinutes())}` : day;
+}
+
+/**
+ * Sort key for a date cell (data-sort): "YYYY-MM-DDTHH:MM:SS" in local time, or "" when empty/unreadable.
+ * @param {(Date|string|number|null|undefined)} value
+ * @return {string}
+ */
+export function isoSortKey(value) {
+  const m = readMoment(value);
+  if (!m) return "";
+  const d = m.d;
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
+}
+
+/**
  * "More" menu for the page action bar and any button row: one toggle button that opens a short list of plain
  * actions. Closes on outside click, Escape, or choosing an item. Items are links (href) or buttons (onClick).
  * @param {Array<{label: string, onClick: (function()|undefined), href: (string|undefined)}>} items

@@ -57,7 +57,7 @@ import { formatCurrency } from "./utils_financial.js";
 import { attachCardInfo, infoContent } from "./card_info.js";
 import { attachColumnHelp } from "./column_help.js";
 import { enhanceTable } from "./bn_table_grid.js?v=20261209";
-import { hideIfSingleGroup } from "./ui.js?v=20261209";
+import { hideIfSingleGroup } from "./ui.js?v=20261217";
 
 const ANALYTICS_ADMIN_ROLES = ["admin", "senior_admin", "treasurer"];
 const MONTH_NAMES = [

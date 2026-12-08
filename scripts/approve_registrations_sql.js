@@ -28,7 +28,7 @@ import {
   ApiError,
   redirectToLogin,
 } from "./api.js";
-import {statusPill} from "./ui.js?v=20261209";
+import {statusPill, formatDateTime, isoSortKey} from "./ui.js?v=20261217";
 import {getParam, setParam, bindCardLinks, setTabCount, markTabSelected} from "./bn_list_ui.js";
 import {pageStatInfo} from "./card_info.js";
 import {enhanceTable} from "./bn_table_grid.js?v=20261209";
@@ -488,12 +488,14 @@ function createInvitationRow(invitation) {
 
   const invitedCell = el("td");
   invitedCell.dataset.label = "Invited";
-  invitedCell.textContent = invitation.createdAt ? new Date(invitation.createdAt).toLocaleString() : "Unknown";
+  invitedCell.textContent = invitation.createdAt ? formatDateTime(invitation.createdAt) : "Unknown";
+  invitedCell.dataset.sort = isoSortKey(invitation.createdAt);
   row.appendChild(invitedCell);
 
   const respondedCell = el("td");
   respondedCell.dataset.label = invitation.respondedAt ? "Answered" : "";
-  respondedCell.textContent = invitation.respondedAt ? new Date(invitation.respondedAt).toLocaleString() : "";
+  respondedCell.textContent = invitation.respondedAt ? formatDateTime(invitation.respondedAt) : "";
+  respondedCell.dataset.sort = isoSortKey(invitation.respondedAt);
   row.appendChild(respondedCell);
 
   const noteCell = el("td");

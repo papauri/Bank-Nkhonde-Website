@@ -41,7 +41,7 @@
 import { requireSession, apiGet, apiPost, logout, ApiError, redirectToLogin } from "./api.js";
 import { formatCurrency } from "./utils_financial.js";
 import { cycleMonths } from "./obligation_months.js";
-import { emptyState } from "./ui.js?v=20261210";
+import { emptyState, formatDateTime } from "./ui.js?v=20261217";
 import { attachAmountInput, setAmountValue, plainAmountText } from "./amount_input.js?v=20261213";
 import { attachCardInfo, infoContent, closeInfoPanel } from "./card_info.js";
 
@@ -1153,7 +1153,7 @@ function buildActiveLoanItems() {
       }
       facts.push(
         l.lastPaymentAt
-          ? `Last paid ${formatServerDate(l.lastPaymentAt)}${l.lastPaymentAmount != null ? ` · ${formatCurrency(l.lastPaymentAmount)}` : ""}`
+          ? `Last paid ${formatDateTime(l.lastPaymentAt)}${l.lastPaymentAmount != null ? ` · ${formatCurrency(l.lastPaymentAmount)}` : ""}`
           : "No repayment received yet",
       );
       if (l.penaltiesCharged != null && String(l.penaltiesCharged) !== "0.00") {
@@ -2604,7 +2604,7 @@ function renderStatCardDetails() {
   if (received.length) {
     const days = Math.floor((now - received[0].getTime()) / 86400000);
     const ago = days === 0 ? "today" : days === 1 ? "yesterday" : `${days} days ago`;
-    setDetail("totalCollections", `Last received ${formatServerDate(received[0].toISOString())} (${ago})`);
+    setDetail("totalCollections", `Last received ${formatDateTime(received[0])} (${ago})`);
   } else {
     setDetail("totalCollections", "No payments received yet");
   }

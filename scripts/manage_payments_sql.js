@@ -79,7 +79,7 @@ import { formatCurrency, formatCurrencyFromMinor } from "./utils_financial.js";
 import { isOutOfCycleMonth } from "./obligation_months.js";
 import { attachColumnHelp } from "./column_help.js";
 import { setTabCount, markTabSelected, setParam } from "./bn_list_ui.js";
-import { emptyState, skeletonRows, renderQuickAmounts, actionBarRight, hideIfSingleGroup } from "./ui.js?v=20261210";
+import { emptyState, skeletonRows, renderQuickAmounts, actionBarRight, hideIfSingleGroup, formatDateTime, isoSortKey } from "./ui.js?v=20261217";
 import { attachAmountInput, plainAmountText } from "./amount_input.js?v=20261213";
 import { enhanceTable, revealRow } from "./bn_table_grid.js?v=20261209";
 
@@ -1198,7 +1198,17 @@ function createPaymentRow(payment, showActions = true) {
 
   const amountCell = el("td", "cell-right");
   amountCell.dataset.label = "Amount";
-  amountCell.textContent = `${formatCurrency(payment.amountPaid)} of ${formatCurrency(payment.totalAmount)} · ${formatDate(payment.paidAt || payment.createdAt)}`;
+  amountCell.textContent = `${formatCurrency(payment.amountPaid)} of ${formatCurrency(payment.totalAmount)}`;
+  const paidLine = document.createElement("small");
+  paidLine.style.cssText = "display: block; color: var(--bn-gray);";
+  paidLine.textContent = `Paid ${formatDateTime(payment.paidAt || payment.createdAt)}`;
+  amountCell.appendChild(paidLine);
+  if (payment.approvedAt) {
+    const countedLine = document.createElement("small");
+    countedLine.style.cssText = "display: block; color: var(--bn-gray);";
+    countedLine.textContent = `Counted ${formatDateTime(payment.approvedAt)}`;
+    amountCell.appendChild(countedLine);
+  }
   row.appendChild(amountCell);
 
   const arrears = numberOf(payment.arrears);
@@ -2128,7 +2138,7 @@ function renderAllPaymentDetailsTable() {
       formatCurrency(p.amountPaid),
       formatCurrency(p.arrears),
       p.approvalStatus || "",
-      formatDate(p.createdAt),
+      formatDateTime(p.paidAt || p.createdAt),
     ];
     cells.forEach((value, i) => {
       const td = document.createElement("td");
@@ -2141,6 +2151,7 @@ function renderAllPaymentDetailsTable() {
       td.className = MONEY_COLS.has(label) ? "cell-right cell-nowrap" : "cell-nowrap";
       td.textContent = value;
       td.dataset.label = label;
+      if (label === "Date") td.dataset.sort = isoSortKey(p.paidAt || p.createdAt);
       tr.appendChild(td);
     });
     tbody.appendChild(tr);
@@ -2214,12 +2225,6 @@ function el(tag, className) {
 function numberOf(value) {
   const n = parseFloat(value);
   return Number.isFinite(n) ? n : 0;
-}
-
-function formatDate(value) {
-  if (!value) return "N/A";
-  const d = new Date(value);
-  return Number.isNaN(d.getTime()) ? "N/A" : d.toLocaleDateString();
 }
 
 function setText(id, value) {

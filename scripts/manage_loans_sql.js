@@ -53,7 +53,7 @@ import {
 import { formatCurrency } from "./utils_financial.js";
 import { attachAmountInput, setAmountValue, plainAmountText } from "./amount_input.js?v=20261213";
 import { attachCardInfo, infoContent, pageStatInfo } from "./card_info.js";
-import { renderQuickAmounts, renderUpcomingInstalments, actionBarRight, hideIfSingleGroup } from "./ui.js?v=20261210";
+import { renderQuickAmounts, renderUpcomingInstalments, actionBarRight, hideIfSingleGroup, formatDateTime, isoSortKey } from "./ui.js?v=20261217";
 import { getParam, setParam, bindCardLinks, setTabCount, markTabSelected, makeRowClickable } from "./bn_list_ui.js";
 import { enhanceTable } from "./bn_table_grid.js?v=20261209";
 
@@ -523,7 +523,8 @@ function createPendingPaymentRow(payment) {
 
   const dateCell = el("td");
   dateCell.dataset.label = "Date";
-  dateCell.textContent = formatDate(payment.paidAt || payment.createdAt);
+  dateCell.textContent = formatDateTime(payment.paidAt || payment.createdAt);
+  dateCell.dataset.sort = isoSortKey(payment.paidAt || payment.createdAt);
   row.appendChild(dateCell);
 
   const detailsCell = el("td");
@@ -898,7 +899,7 @@ function createLoanRow(loan) {
   const fullySettled = remaining <= 0;
   const progressPercent = fullySettled ? rawPercent : Math.min(rawPercent, 99);
 
-  const createdDate = formatDate(loan.requestedAt);
+  const createdDate = formatDateTime(loan.requestedAt);
 
   // A cleared balance beats the stored status: never badge a loan as owing when
   // there is nothing left to collect.
@@ -917,6 +918,7 @@ function createLoanRow(loan) {
   const appliedCell = el("td");
   appliedCell.dataset.label = "Applied";
   appliedCell.textContent = createdDate;
+  appliedCell.dataset.sort = isoSortKey(loan.requestedAt);
   row.appendChild(appliedCell);
 
   const statusCell = el("td");
@@ -1652,10 +1654,11 @@ function appendLoanPaymentLog(parent, rows) {
       const parts = [];
       if (row.scheduledMonth) parts.push(`Month ${row.scheduledMonth}`);
       if (row.paymentMethod) parts.push(String(row.paymentMethod).replace(/_/g, " "));
+      if (row.approvedAt) parts.push(`counted ${formatDateTime(row.approvedAt)}`);
       const pending = row.status === "pending";
       listEl.appendChild(
         loanLogRow(
-          formatDate(row.paidAt),
+          formatDateTime(row.paidAt),
           parts.join(" · "),
           formatCurrency(row.amount),
           pending ? "awaiting approval" : "",
@@ -1693,7 +1696,7 @@ function appendLoanScheduleLog(parent, rows) {
     else if (!settled) { tag = "due"; colour = "var(--bn-gray)"; }
 
     const note = settled
-      ? (row.paidAt ? `Paid ${formatDate(row.paidAt)}` : "Paid")
+      ? (row.paidAt ? `Paid ${formatDateTime(row.paidAt)}` : "Paid")
       : `${formatCurrency(row.balance)} still owed`;
 
     listEl.appendChild(
@@ -1746,12 +1749,18 @@ function renderRepaymentHistory(container, rows) {
 
     const left = document.createElement("span");
     // The DATE is the point of this list — it leads.
-    left.textContent = formatDate(row.paidAt);
+    left.textContent = formatDateTime(row.paidAt);
     if (row.scheduledMonth) {
       const m = document.createElement("small");
       m.style.cssText = "color: var(--bn-gray); margin-left: 6px;";
       m.textContent = `month ${row.scheduledMonth}`;
       left.appendChild(m);
+    }
+    if (row.approvedAt) {
+      const counted = document.createElement("small");
+      counted.style.cssText = "color: var(--bn-gray); margin-left: 6px;";
+      counted.textContent = `counted ${formatDateTime(row.approvedAt)}`;
+      left.appendChild(counted);
     }
 
     const right = document.createElement("span");
@@ -2407,7 +2416,7 @@ async function showLoanDetails(loanId) {
      Both come straight from the server (`remainingBalance`, `lastPaymentAt`,
      `lastPaymentAmount` on loans.get) — nothing is subtracted in the browser. */
   const lastPaidText = loan.lastPaymentAt
-    ? `${formatDate(loan.lastPaymentAt)}${loan.lastPaymentAmount != null ? ` · ${formatCurrency(loan.lastPaymentAmount)}` : ""}`
+    ? `${formatDateTime(loan.lastPaymentAt)}${loan.lastPaymentAmount != null ? ` · ${formatCurrency(loan.lastPaymentAmount)}` : ""}`
     : "No repayment yet";
 
   grid.append(
@@ -2418,7 +2427,7 @@ async function showLoanDetails(loanId) {
     detailPair("Outstanding", formatCurrency(loan.remainingBalance != null ? loan.remainingBalance : "0.00")),
     detailPair("Last Paid", lastPaidText),
     detailPair("Status", loan.status || "N/A"),
-    detailPair("Requested", formatDate(loan.requestedAt)),
+    detailPair("Requested", formatDateTime(loan.requestedAt)),
   );
   modalBody.appendChild(grid);
 

@@ -51,7 +51,7 @@ import { formatCurrency } from "./utils_financial.js";
 import { owedMonths } from "./obligation_months.js";
 import { mountAccountingDownload } from "./accounting_download.js";
 import { enhanceTable } from "./bn_table_grid.js?v=20261209";
-import { hideIfSingleGroup } from "./ui.js?v=20261209";
+import { hideIfSingleGroup, formatDateTime } from "./ui.js?v=20261217";
 
 const REPORT_ADMIN_ROLES = ["admin", "senior_admin", "treasurer"];
 const SETTLED_STATUSES = ["approved", "completed"];
@@ -786,8 +786,8 @@ function renderPenaltiesLedger(penalties) {
 
 function formatDateLabel(value) {
   if (!value) return "N/A";
-  const d = new Date(value);
-  return Number.isNaN(d.getTime()) ? String(value) : d.toLocaleDateString();
+  const text = formatDateTime(value);
+  return text === "-" ? String(value) : text;
 }
 
 function moneyCell(label, amount, cssClass) {
