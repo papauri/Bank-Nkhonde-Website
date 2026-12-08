@@ -792,6 +792,116 @@ async function dateTimeFlow(ctx) {
 }
 
 /**
+ * U14 table grid on Manage Loans (a body with a "Borrower standing" detail row under each pending loan): every head
+ * sorts, the Applied column starts newest first, each detail row stays directly under its loan; a column edge drags
+ * (full text shown, hover title on a cut cell), double-click fits, the width survives a reload; 375px is unchanged.
+ */
+async function gridFlow(ctx) {
+  const { step, main } = ctx;
+  ctx.setPhase('table-grid');
+  const post = (tab, action, body) => tab.js(`fetch('/api/index.php?action=${action}',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(${JSON.stringify(body)})}).then(async r=>({status:r.status,body:await r.text()}))`);
+  let ready = false;
+  // One snapshot of the loans body: each loan row's Applied key, and for every detail row the key of the row above it.
+  const SNAP = `(()=>{const tb=document.getElementById('loansContainer');const kids=[...tb.children];
+    const isDetail=r=>r.classList.contains('loan-standing-row');
+    const key=r=>r.cells[1].getAttribute('data-sort')||'';
+    const data=kids.filter(r=>!isDetail(r)&&r.cells.length>1);
+    const th=[...document.querySelectorAll('#loansTable thead th')].find(t=>[...t.childNodes].filter(n=>n.nodeType===3).map(n=>n.textContent).join('').trim()==='Applied');
+    return {sort:th?th.getAttribute('aria-sort'):null,keys:data.map(key),
+      under:kids.map((r,i)=>isDetail(r)?(kids[i-1]&&!isDetail(kids[i-1])&&kids[i-1].cells.length>1?key(kids[i-1]):'ORPHAN'):null).filter(v=>v!==null),
+      standing:kids.filter(isDetail).length};})()`;
+  const HEAD_CLICK = (label) => `(()=>{const th=[...document.querySelectorAll('#loansTable thead th')].find(t=>[...t.childNodes].filter(n=>n.nodeType===3).map(n=>n.textContent).join('').trim()===${JSON.stringify(label)});if(!th)return 'MISSING';th.click();return 'ok'})()`;
+  await step('table grid', 'fixture: the chair requests a loan for self (the member already has one), so Manage Loans has a pending loan with a detail row', async () => {
+    const req = await post(main, 'loans.request', { groupId: ctx.gid, principalAmount: '500.00', repaymentPeriod: 1, purpose: '[TEST] table grid' });
+    ready = req.status === 200 || req.status === 201;
+    return { ok: ready, detail: `request=${req.status} ${ready ? '' : req.body.slice(0, 200)}` };
+  });
+  if (!ready) return;
+  await step('table grid', 'sort by date column, newest first, detail rows stay under their loan', async () => {
+    await main.send('Page.bringToFront');
+    await main.nav('/pages/manage_loans.html?tab=all');
+    await main.waitFor(`!!document.querySelector('#loansContainer tr.loan-standing-row') && document.querySelectorAll('#loansContainer tr:not(.loan-standing-row)').length>=2`, 45000, 'loans with a detail row');
+    await ctx.sleep(600);
+    const noOrphan = (x) => x.standing > 0 && !x.under.includes('ORPHAN');
+    const desc = (k) => k.every((v, i) => i === 0 || k[i - 1] >= v);
+    const asc = (k) => k.every((v, i) => i === 0 || k[i - 1] <= v);
+    const a = await main.js(SNAP); // as opened: newest first
+    await main.js(HEAD_CLICK('Applied'));  // 1st click on the head the table started sorted on: ascending
+    await ctx.sleep(300);
+    const b = await main.js(SNAP);
+    await main.js(HEAD_CLICK('Applied'));  // 2nd: descending again
+    await ctx.sleep(300);
+    const c = await main.js(SNAP);
+    await main.js(HEAD_CLICK('Borrower')); // another head sorts too
+    await ctx.sleep(300);
+    const d = await main.js(SNAP);
+    const checks = {
+      openedNewestFirst: a.sort === 'descending' && desc(a.keys) && noOrphan(a),
+      ascending: b.sort === 'ascending' && asc(b.keys) && noOrphan(b),
+      sameDetailRows: JSON.stringify([...a.under].sort()) === JSON.stringify([...b.under].sort()),
+      descendingAgain: c.sort === 'descending' && desc(c.keys) && noOrphan(c),
+      borrowerSort: d.sort === 'none' && noOrphan(d) && d.keys.length === a.keys.length,
+    };
+    return { ok: Object.values(checks).every(Boolean), detail: JSON.stringify({ checks, first: a, asc: b }).slice(0, 700) };
+  });
+  await step('table grid', 'drag a column wider -> full text shown, width kept after reload', async () => {
+    await main.nav('/pages/manage_loans.html?tab=all');
+    await main.waitFor(`!!document.querySelector('#loansTable .bntg-rz') && !!document.querySelector('#loansContainer td[data-label="Borrower"]')`, 45000, 'resize handles and loan rows');
+    await main.js(`Object.keys(localStorage).filter(k=>/^bntg:w:/.test(k)).forEach(k=>localStorage.removeItem(k));true`);
+    const col = 'Borrower';
+    const COLCELLS = `(()=>{const th=[...document.querySelectorAll('#loansTable thead th')].find(t=>[...t.childNodes].filter(n=>n.nodeType===3).map(n=>n.textContent).join('').trim()===${JSON.stringify(col)});const i=th.cellIndex;return {th,tds:[...document.querySelectorAll('#loansContainer tr')].filter(t=>t.cells.length>1).map(t=>t.cells[i])}})()`;
+    const geom = () => main.js(`(()=>{const {th,tds}=${COLCELLS};th.scrollIntoView({block:'center'});
+      const r=th.querySelector('.bntg-rz').getBoundingClientRect();
+      return {x:r.left+r.width/2,y:r.top+r.height/2,w:Math.round(th.getBoundingClientRect().width),cut:tds.filter(td=>[td,...td.querySelectorAll('*')].some(e=>e.scrollWidth>e.clientWidth+1)).length,n:tds.length}})()`);
+    const move = (x, y, down) => main.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y, button: down ? 'left' : 'none', buttons: down ? 1 : 0 });
+    const dragBy = async (g, dx) => {
+      await move(g.x, g.y, false);
+      await main.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: g.x, y: g.y, button: 'left', buttons: 1, clickCount: 1 });
+      for (let i = 1; i <= 8; i++) await move(g.x + (dx * i) / 8, g.y, true);
+      await main.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: g.x + dx, y: g.y, button: 'left', buttons: 0, clickCount: 1 });
+      await ctx.sleep(250);
+    };
+    const g0 = await geom();
+    await dragBy(g0, 70 - g0.w); // narrow: the names are cut
+    const g1 = await geom();
+    const narrowOk = g1.w <= 80 && g1.cut > 0;
+    // hover a cut cell: its full text becomes its title
+    const hov = await main.js(`(()=>{const {tds}=${COLCELLS};const td=tds.find(td=>[td,...td.querySelectorAll('*')].some(e=>e.scrollWidth>e.clientWidth+1));if(!td)return null;td.scrollIntoView({block:'center'});const r=td.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}})()`);
+    if (hov) { await move(hov.x, hov.y, false); await ctx.sleep(250); }
+    const titled = await main.js(`(()=>{const {tds}=${COLCELLS};return tds.filter(td=>[td,...td.querySelectorAll('*')].some(e=>e.scrollWidth>e.clientWidth+1)&&td.title.length>0).length})()`);
+    const g2 = await geom();
+    await dragBy(g2, 380); // wider: every name shows in full
+    const g3 = await geom();
+    const wideOk = g3.w >= g1.w + 300 && g3.cut === 0;
+    const stored = await main.js(`Object.entries(localStorage).filter(([k])=>/^bntg:w:/.test(k)).map(([k,v])=>k+'='+v).join(';')`);
+    await main.nav('/pages/manage_loans.html?tab=all');
+    await main.waitFor(`!!document.querySelector('#loansTable .bntg-rz') && !!document.querySelector('#loansContainer td[data-label="Borrower"]')`, 45000, 'resize handles and rows after reload');
+    await ctx.sleep(500);
+    const g4 = await geom();
+    const keptOk = Math.abs(g4.w - g3.w) <= 2 && g4.cut === 0;
+    // double-click the edge: fits to the text (narrower than the wide drag, nothing cut)
+    await move(g4.x, g4.y, false);
+    for (const n of [1, 2]) {
+      await main.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: g4.x, y: g4.y, button: 'left', buttons: 1, clickCount: n });
+      await main.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: g4.x, y: g4.y, button: 'left', buttons: 0, clickCount: n });
+    }
+    await ctx.sleep(300);
+    const g5 = await geom();
+    const fitOk = g5.cut === 0 && g5.w < g4.w;
+    // phone width: card layout untouched (no handles, no inline widths), no sideways scroll
+    await main.send('Page.bringToFront'); // a hidden tab never fires media-query change events
+    await main.emulate(375, 812, true);
+    await main.waitFor(`!matchMedia('(min-width: 769px)').matches && document.querySelectorAll('.bntg-rz').length===0`, 8000, 'grid torn down at phone width').catch(() => {}); // the change event needs a visible tab
+    const ph = await main.js(`({handles:document.querySelectorAll('.bntg-rz').length,sized:document.querySelectorAll('#loansTable .bntg-w').length,sw:document.documentElement.scrollWidth,iw:window.innerWidth})`);
+    await main.emulate(1280, 900, false);
+    await ctx.sleep(600);
+    const phoneOk = ph.handles === 0 && ph.sized === 0 && ph.sw <= ph.iw + 1;
+    await main.js(`Object.keys(localStorage).filter(k=>/^bntg:w:/.test(k)).forEach(k=>localStorage.removeItem(k));true`);
+    return { ok: narrowOk && titled > 0 && wideOk && keptOk && fitOk && phoneOk, detail: JSON.stringify({ narrow: [g0.w, g1.w, g1.cut], titled, wide: [g3.w, g3.cut], reload: [g4.w, g4.cut], fit: [g5.w, g5.cut], phone: ph, stored }).slice(0, 600) };
+  });
+}
+
+/**
  * C8 rates in ONE place: Rules > Group settings saves the amounts, interest and late fees (rules.get shows them as
  * typed), the late-fee guard refuses an enabled fee with no price and writes nothing, Payments and Loans only link
  * there, and the retired interest_penalties.html lands on Rules keeping its query. Restores the group's original
@@ -979,5 +1089,6 @@ export async function runSheetFlows(ctx) {
   await ratesFlow(ctx);       // flow "rates" (C8: rates and late fees in ONE place, Rules > Group settings)
   await settingsViewFlow(ctx); // flow "settings view" (U12: Settings keeps the shell the person came from)
   await dateTimeFlow(ctx);     // flow "date time" (U10: repayment and payment rows show date and time)
+  await gridFlow(ctx);         // flow "table grid" (U14: sort any head, detail rows glued, resizable columns)
   // =================================================
 }

@@ -3249,6 +3249,13 @@ button.bn-chip.is-selected {
 .bntg-scroll table.bntg th[aria-sort="ascending"]::after { content: " \25B2"; font-size: 9px; color: var(--bn-accent); }
 .bntg-scroll table.bntg th[aria-sort="descending"]::after { content: " \25BC"; font-size: 9px; color: var(--bn-accent); }
 
+/* Resize: a thin edge on the right of each heading (mouse / touch only, aria-hidden). Added by bn_table_grid.js on wide screens. */
+.bntg-scroll table.bntg th .bntg-rz { position: absolute; top: 0; right: 0; bottom: 0; width: 9px; cursor: col-resize; touch-action: none; z-index: 2; }
+.bntg-scroll table.bntg th .bntg-rz::after { content: ""; position: absolute; top: 20%; bottom: 20%; right: 3px; width: 2px; background: transparent; }
+.bntg-scroll table.bntg th:hover .bntg-rz::after { background: var(--bn-gray-400); }
+.bntg-scroll table.bntg th .bntg-rz.is-active::after, .bntg-scroll table.bntg th .bntg-rz:hover::after { background: var(--bn-accent); }
+table.bntg.bntg-resizing, table.bntg.bntg-resizing * { cursor: col-resize !important; user-select: none; }
+
 /* Filter row: td cells (never th). */
 .bntg-f { width: 100%; min-width: 72px; height: 28px; padding: 0 8px; font: inherit; font-size: 12px; color: var(--bn-dark); background: var(--bn-white); border: 1px solid var(--bn-gray-300); border-radius: var(--bn-radius-sm); box-sizing: border-box; }
 .bntg-f:focus { border-color: var(--bn-accent); outline: 2px solid var(--bn-accent-border); outline-offset: 0; }

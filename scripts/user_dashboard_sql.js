@@ -31,7 +31,7 @@ import { attachCardInfo, infoContent } from "./card_info.js";
 import { renderQuickAmounts, formatDateTime, isoSortKey } from "./ui.js?v=20261217";
 import { formatCurrency } from "./utils_financial.js";
 import { owedMonths, cycleMonths, isCycleMonth, isOutOfCycleMonth } from "./obligation_months.js";
-import { enhanceTable } from "./bn_table_grid.js?v=20261209";
+import { enhanceTable } from "./bn_table_grid.js?v=20261218";
 
 // Admin-equivalent roles: decide the admin toggle and the admin-switch button.
 const ADMIN_ROLES = ["admin", "senior_admin", "treasurer"];
@@ -1322,6 +1322,8 @@ function buildUpcomingTable(items) {
   table.appendChild(tbody);
 
   wrap.appendChild(table);
+  // The caller puts the wrapper in the page right after this returns; the grid needs the table in the page.
+  queueMicrotask(() => { if (table.isConnected) enhanceTable(table, { label: "Upcoming payments", key: "upcoming" }); });
   return wrap;
 }
 
@@ -1972,6 +1974,7 @@ function openArrearsModal() {
   }
   table.appendChild(tbody);
   container.appendChild(table);
+  enhanceTable(table, { label: "What I owe", key: "arrears" });
 
   /* J2 Slice 3 — make the modal reconcile with the tile that opened it.
      The Arrears tile shows `totalOwed` (arrears + penalties); this modal's
@@ -2049,6 +2052,9 @@ function showAllPaymentsModal() {
   const totalEl = document.getElementById("allPaymentsTotal");
   const data = window.__dashboardData;
   if (!modal || !tbody || !data) return;
+  // Same grid as the other lists (sort any head, resize, paging); the rows below are already newest first.
+  const paymentsTable = tbody.closest("table");
+  if (paymentsTable) enhanceTable(paymentsTable, { label: "My payments", key: "my-payments" });
 
   /* EVERY OBLIGATION, NOT JUST THE SETTLED ONES.
      This listed approved payments only, so a member could see what had cleared

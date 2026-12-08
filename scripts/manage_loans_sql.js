@@ -55,7 +55,7 @@ import { attachAmountInput, setAmountValue, plainAmountText } from "./amount_inp
 import { attachCardInfo, infoContent, pageStatInfo } from "./card_info.js";
 import { renderQuickAmounts, renderUpcomingInstalments, actionBarRight, hideIfSingleGroup, formatDateTime, isoSortKey } from "./ui.js?v=20261217";
 import { getParam, setParam, bindCardLinks, setTabCount, markTabSelected, makeRowClickable } from "./bn_list_ui.js";
-import { enhanceTable } from "./bn_table_grid.js?v=20261209";
+import { enhanceTable } from "./bn_table_grid.js?v=20261218";
 
 // ── Global state ────────────────────────────────────────────────────────────
 let currentUser = null;
@@ -118,11 +118,12 @@ export async function init() {
   setupEventListeners();
   // Spreadsheet view of both tables. This page has no pager of its own, so the grid pages them. A plain click on a
   // loan row only selects it; a double-click opens the loan (the page's own handler, kept); buttons act at once.
-  // The loans table has a detail row under each pending loan, so the grid keeps its order (no sort/filter/paging).
+  // The loans table has a detail row ("Borrower standing") under each pending loan: every head sorts, and a detail
+  // row always stays directly under its loan. Both are history lists, newest first until the user clicks a head.
   const pendingPaymentsTable = document.getElementById("pendingLoanPaymentsTable");
-  if (pendingPaymentsTable) enhanceTable(pendingPaymentsTable, { label: "Pending loan payments" });
+  if (pendingPaymentsTable) enhanceTable(pendingPaymentsTable, { label: "Pending loan payments", defaultSort: { label: "Date", dir: -1 } });
   const loansTable = document.getElementById("loansTable");
-  if (loansTable) enhanceTable(loansTable, { label: "Loans" });
+  if (loansTable) enhanceTable(loansTable, { label: "Loans", defaultSort: { label: "Applied", dir: -1 } });
   try {
     currentUser = await requireSession(); // redirects to login on 401
   } catch (error) {

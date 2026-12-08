@@ -10,13 +10,21 @@
  *     opts.pager     false = the page paginates by itself, so the grid only sorts/filters the rows it is given
  *                    (approve_registrations, platform_groups). Default true: 10 / 25 / 50 / All, 25 in grid view.
  *     opts.pageSize  starting page size (default 25)
+ *     opts.defaultSort  { label: "Date", dir: -1 }: the column (by its heading text) the table starts sorted on, once,
+ *                    when it has rows (history tables: newest first). The user's own clicks win afterwards.
  *   revealRow(tr)    makes sure a row is on the shown page (clears filters if they hide it); for deep links.
  *
  * Wide screens only (min-width 769px, the card CSS breakpoint). Below it nothing is added and the page's own card
  * layout stays. "Table view | Cards view" (only on .table-responsive tables) is remembered per page in localStorage.
  *
- * Sort: click a head = ascending, again = descending, third = page order. Numbers sort as numbers, dates as dates,
- * text natural and case-insensitive, blanks last. Filter row (td cells, never th: column_help.js walks `thead th`):
+ * Sort: click a head = ascending, again = descending, third = page order. Numbers sort as numbers (the number
+ * read from the shown text), dates as dates and times (a cell's data-sort "YYYY-MM-DDTHH:MM:SS" wins over its text),
+ * text natural and case-insensitive, blanks last. Tables that mix data rows with detail rows (a colspan row right under
+ * its parent) sort by the parent row: each detail row stays directly under its parent; totals rows (data-bntg-skip)
+ * stay last. Such tables are sorted only (no filter boxes, no paging).
+ *
+ * Resize: drag the right edge of a heading; double-click the edge = fit to content. Widths are saved per table in
+ * localStorage (bntg:w:<page>:<key>). The edge is a mouse/touch handle only: keyboard use is unchanged. Filter row (td cells, never th: column_help.js walks `thead th`):
  * a select for columns with few values, a box otherwise; numbers also take >, <, >=, <=. Select: click a cell, drag,
  * Shift+click or Shift+arrows; Ctrl/Cmd+C copies tab-separated text; "Copy table" copies every filtered row.
  *
@@ -32,8 +40,8 @@
  * "More" menu inside the same cell. Cards view / narrow screens put them back in their original order.
  * Long text is cut by CSS (one line per row); its full text is set as the cell's title on hover.
  *
- * Rows with a colspan cell (empty / "select a group" / subtotal rows) are structural: left where they are. When a
- * body mixes them with data rows the grid keeps its look and copy, but does not sort, filter or page it.
+ * Rows with a colspan cell (empty / "select a group" / detail rows) are structural: a colspan row that follows a data
+ * row travels with it when the body is sorted; one before the first data row stays at the top.
  * Text reaches the page only through textContent. No API calls.
  */
 
@@ -43,6 +51,8 @@ const instances = new WeakMap();
 const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
 const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
 let uid = 0;
+const MIN_W = 48, MAX_W = 1200; // saved / dragged column width limits, px
+const clampW = (w) => Math.min(MAX_W, Math.max(MIN_W, Math.round(w)));
 
 /* ---------- text helpers (pure) ---------- */
 
@@ -91,18 +101,57 @@ const LOCALE_DMY = (() => {
 })();
 const SLASH_DATE = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4})/;
 
+// "8 Dec 2026, 10:15" / "2026-12-08 10:15:30" / "8/12/2026 3:05 pm": the time that follows the date, in milliseconds.
+const TIME_AFTER = /^[\sT,]*(\d{1,2}):(\d{2})(?::(\d{2}))?\s*(am|pm)?/i;
+function timeMs(rest) {
+  const m = TIME_AFTER.exec(rest || "");
+  if (!m) return 0;
+  let h = +m[1];
+  if (m[4]) { h %= 12; if (m[4].toLowerCase() === "pm") h += 12; }
+  return ((h * 60 + +m[2]) * 60 + +(m[3] || 0)) * 1000;
+}
+
 function parseDate(t, dmy = LOCALE_DMY) {
   let m = /^(\d{4})-(\d{2})-(\d{2})/.exec(t);
-  if (m) return Date.UTC(+m[1], +m[2] - 1, +m[3]);
+  if (m) return Date.UTC(+m[1], +m[2] - 1, +m[3]) + timeMs(t.slice(m[0].length));
   m = SLASH_DATE.exec(t);
-  if (m) return dmy ? Date.UTC(+m[3], +m[2] - 1, +m[1]) : Date.UTC(+m[3], +m[1] - 1, +m[2]);
+  if (m) return (dmy ? Date.UTC(+m[3], +m[2] - 1, +m[1]) : Date.UTC(+m[3], +m[1] - 1, +m[2])) + timeMs(t.slice(m[0].length));
   m = /^(?:(\d{1,2})(?:st|nd|rd|th)?\s+)?([A-Za-z]{3,9})\.?,?\s+(?:(\d{1,2})(?:st|nd|rd|th)?,?\s+)?(\d{4})/.exec(t);
   if (m) {
     const mi = MONTHS.indexOf(m[2].slice(0, 3).toLowerCase());
-    if (mi >= 0) return Date.UTC(+m[4], mi, +(m[1] || m[3] || 1));
+    if (mi >= 0) return Date.UTC(+m[4], mi, +(m[1] || m[3] || 1)) + timeMs(t.slice(m[0].length));
   }
   return NaN;
 }
+
+// data-sort written by ui.js isoSortKey: "YYYY-MM-DDTHH:MM:SS" (or a bare date). NaN when it is not one.
+function isoToMs(v) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2}))?)?$/.exec(String(v).trim());
+  return m ? Date.UTC(+m[1], +m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0), +(m[6] || 0)) : NaN;
+}
+
+/** Sort rows by { col, dir }: numbers by value, text natural, blanks last, ties keep page order (idx). Pure. */
+function sortRows(rows, sort) {
+  const { col, dir } = sort;
+  return rows.slice().sort((a, b) => {
+    const x = a.sorts[col], y = b.sorts[col];
+    if (x == null && y == null) return a.idx - b.idx;
+    if (x == null) return 1; // blanks last, whichever way it sorts
+    if (y == null) return -1;
+    const d = typeof x === "number" && typeof y === "number" ? x - y : collator.compare(String(x), String(y));
+    return d !== 0 ? d * dir : a.idx - b.idx;
+  });
+}
+
+/** Body order for a list of rows: leading structural rows, then each row followed by its detail rows, then totals. Pure. */
+function layoutOrder(lead, rows, foot) {
+  const out = lead.slice();
+  for (const r of rows) { out.push(r.tr); for (const t of r.tail) out.push(t); }
+  return out.concat(foot);
+}
+
+// Pure helpers, exported for tests/browser/grid_unit.mjs.
+export const __test = { parseNumber, parseDate, isoToMs, sortRows, layoutOrder, isBlank };
 
 const tsv = (s) => (/["\t\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s);
 
@@ -146,6 +195,13 @@ function createInstance(table, opts) {
     cols: [], // [{ th, label, kind, sortable, filterable, options }]
     rows: [], // [{ tr, idx, texts[], sorts[] }]
     mixed: false,
+    lead: [], // structural rows above the first data row (stay at the top)
+    foot: [], // totals rows (data-bntg-skip) and what follows them (stay last)
+    defaulted: false, // opts.defaultSort already applied
+    defaultCol: -1, // the column opts.defaultSort sorted, until the user first clicks a head (that click goes to ascending)
+    widths: loadWidths(), // column key -> saved px
+    drag: null, // { c, startX, startW, w, moved } while a heading edge is dragged
+    swallowHead: false,
     shown: [], // rows on the current page, in display order
     filtered: 0,
     sel: null, // { a:{r,c}, f:{r,c} }
@@ -157,8 +213,9 @@ function createInstance(table, opts) {
   };
   const rowIdx = new WeakMap();
   const addedLabels = [];
+  const autoTitled = new WeakSet(); // cells whose title we set because their text was cut
 
-  let box = null, bar = null, pager = null, emptyMsg = null, filterRow = null;
+  let box = null, bar = null, pager = null, emptyMsg = null, filterRow = null, ro = null;
   let hintEl, expandBtn, layer = null, home = null, prevScroll = null;
   let countEl, clearBtn, copyBtn, noteEl, switchEl, sizeSel, pageInfo, prevBtn, nextBtn;
   let wrapped = null; // our wrapper div, when the table had no .table-container
@@ -278,6 +335,12 @@ function createInstance(table, opts) {
       emptyMsg.parentNode.insertBefore(pager, emptyMsg.nextSibling);
     }
 
+    // A table drawn while hidden (a modal) has no measurable header height: lay the sticky rows out again once it shows.
+    if (typeof ResizeObserver !== "undefined") {
+      ro = new ResizeObserver(() => { if (st.mode === "grid") quiet(layoutSticky); });
+      ro.observe(box);
+    }
+
     wireEvents();
   }
 
@@ -383,6 +446,7 @@ function createInstance(table, opts) {
     quiet(() => {
       if (!box) return;
       restoreOrder();
+      clearWidths();
       st.rows.forEach((r) => { r.tr.classList.remove("bntg-off"); unfoldActions(r.tr); });
       box.classList.remove("bntg-scroll", "bntg-cards");
       table.classList.remove("bntg");
@@ -436,14 +500,26 @@ function createInstance(table, opts) {
     const data = trs.filter(isData);
     st.mixed = data.length > 0 && data.length !== trs.length;
 
-    // Original (page) order: a row seen for the first time takes the next number in DOM order.
-    const rows = [];
-    for (const tr of data) {
-      let idx = rowIdx.get(tr);
-      if (idx == null) { idx = st.nextIdx++; rowIdx.set(tr, idx); }
-      const texts = Array.from(tr.cells).map(cellText);
-      rows.push({ tr, idx, texts, sorts: [] });
+    // Original (page) order: a row seen for the first time takes the next number in DOM order. A structural row
+    // (colspan / totals) after a data row is that row's detail row (tail) and moves with it; a totals row, and what
+    // follows it, stays last (foot); structural rows above the first data row stay on top (lead).
+    const rows = [], lead = [], foot = [];
+    let into = lead;
+    for (const tr of trs) {
+      if (isData(tr)) {
+        let idx = rowIdx.get(tr);
+        if (idx == null) { idx = st.nextIdx++; rowIdx.set(tr, idx); }
+        const texts = Array.from(tr.cells).map(cellText);
+        const row = { tr, idx, texts, sorts: [], tail: [] };
+        rows.push(row);
+        into = row.tail;
+      } else if (tr.hasAttribute("data-bntg-skip")) {
+        foot.push(tr);
+        into = foot;
+      } else into.push(tr);
     }
+    st.lead = lead;
+    st.foot = foot;
     // Rows that came back from the page already in order but with fresh numbers keep their order via idx.
     rows.sort((a, b) => a.idx - b.idx);
 
@@ -471,6 +547,12 @@ function createInstance(table, opts) {
         const nums = filled.filter((v) => !Number.isNaN(parseNumber(v))).length;
         const dates = filled.filter((v) => !Number.isNaN(parseDate(v))).length;
         kind = nums / filled.length >= 0.8 ? "number" : dates / filled.length >= 0.8 ? "date" : "text";
+        // A cell's own data-sort says what the column is: ISO date-times are dates, plain numbers are numbers.
+        const forcedVals = rows.filter((r) => !isBlank(r.texts[c])).map((r) => r.tr.cells[c] && r.tr.cells[c].getAttribute("data-sort")).filter((v) => v);
+        if (forcedVals.length / filled.length >= 0.8) {
+          if (forcedVals.every((v) => !Number.isNaN(isoToMs(v)))) kind = "date";
+          else if (forcedVals.every((v) => v.trim() !== "" && Number.isFinite(Number(v)))) kind = "number";
+        }
       }
       let dmy = LOCALE_DMY;
       for (const v of filled) {
@@ -484,7 +566,7 @@ function createInstance(table, opts) {
         label: th ? cellText(th) || `Column ${c + 1}` : `Column ${c + 1}`,
         kind,
         dmy,
-        sortable: kind !== "none" && !st.mixed && !!headCell,
+        sortable: kind !== "none" && !!headCell,
         filterable: kind !== "none" && !st.mixed,
         options: kind === "text" && filled.length >= 3 && distinct.length <= 8 && distinct.length < filled.length
           ? distinct.sort((a, b) => collator.compare(a, b)) : null,
@@ -498,6 +580,8 @@ function createInstance(table, opts) {
         if (isBlank(t) || col.kind === "none") return null;
         const forced = td && td.getAttribute("data-sort");
         if (forced != null && forced !== "") {
+          const iso = isoToMs(forced);
+          if (!Number.isNaN(iso)) return iso;
           const n = Number(forced);
           return Number.isNaN(n) ? forced.toLowerCase() : n;
         }
@@ -511,7 +595,19 @@ function createInstance(table, opts) {
     if (sig !== st.sig) {
       st.sig = sig;
       st.sort = null;
+      st.defaultCol = -1;
+      st.defaulted = false;
       st.filters.clear();
+    }
+    // opts.defaultSort: start on this column once (history tables: newest first). Waits for rows and a sortable head.
+    if (!st.defaulted && opts.defaultSort && rows.length) {
+      const want = String(opts.defaultSort.label || "").trim().toLowerCase();
+      const dc = cols.findIndex((col) => col.sortable && col.label.toLowerCase() === want);
+      if (dc >= 0) {
+        st.sort = { col: dc, dir: opts.defaultSort.dir === 1 ? 1 : -1 };
+        st.defaultCol = dc;
+        st.defaulted = true;
+      }
     }
     // The filter boxes are rebuilt when a column becomes (or stops being) filterable or changes box type.
     const fsig = cols.map((c) => `${c.label}:${c.filterable ? (c.options ? "s" : "t") : "-"}`).join("|");
@@ -534,6 +630,7 @@ function createInstance(table, opts) {
       buildHead(grid);
       buildFilterRow();
       if (filterRow && filterRow.cells[last]) filterRow.cells[last].classList.toggle("bntg-pin", pin);
+      applyWidths();
     });
     clearSelection();
     apply();
@@ -663,14 +760,16 @@ function createInstance(table, opts) {
   }
 
   function onHeadClick(e) {
-    if (e.target.closest("button, a, input, select, textarea")) return;
+    if (e.target.closest("button, a, input, select, textarea, .bntg-rz")) return;
+    if (st.swallowHead) { st.swallowHead = false; return; } // the click that ends a column drag is not a sort
     const th = e.target.closest("th");
     if (!th || !table.tHead.contains(th)) return;
     const c = colOfTh(th);
     if (c < 0 || !st.cols[c].sortable) return;
     if (!st.sort || st.sort.col !== c) st.sort = { col: c, dir: 1 };
-    else if (st.sort.dir === 1) st.sort = { col: c, dir: -1 };
+    else if (st.sort.dir === 1 || st.defaultCol === c) st.sort = { col: c, dir: st.sort.dir === 1 ? -1 : 1 }; // the started-newest-first head goes to ascending next
     else st.sort = null;
+    st.defaultCol = -1;
     clearSelection();
     quiet(buildHead);
     apply();
@@ -681,6 +780,133 @@ function createInstance(table, opts) {
       e.preventDefault();
       onHeadClick(e);
     }
+  }
+
+  /* ----- column widths: drag a heading's right edge; double-click = fit to content ----- */
+  function loadWidths() {
+    try {
+      const o = JSON.parse(readStore(store("w")) || "{}");
+      const out = {};
+      if (o && typeof o === "object") for (const [k, v] of Object.entries(o)) if (Number.isFinite(v)) out[k] = clampW(v);
+      return out;
+    } catch (_) { return {}; }
+  }
+  function saveWidths() { writeStore(store("w"), JSON.stringify(st.widths)); }
+
+  // Same label twice in one head: the second is "Label#1".
+  function colKeys() {
+    const seen = new Map();
+    return st.cols.map((col) => {
+      const n = seen.get(col.label) || 0;
+      seen.set(col.label, n + 1);
+      return n ? `${col.label}#${n}` : col.label;
+    });
+  }
+
+  const SIZED_PROPS = ["width", "min-width", "max-width", "box-sizing", "overflow", "text-overflow"];
+  function sizeCell(td, w) {
+    td.classList.add("bntg-w");
+    td.style.boxSizing = "border-box";
+    td.style.width = td.style.minWidth = td.style.maxWidth = `${w}px`;
+    if (!td.classList.contains("bntg-acts")) { td.style.overflow = "hidden"; td.style.textOverflow = "ellipsis"; }
+    if (autoTitled.has(td)) { td.removeAttribute("title"); autoTitled.delete(td); } // re-measured on the next hover
+  }
+  function setColWidth(c, w) {
+    const col = st.cols[c];
+    if (!col) return;
+    if (col.th) sizeCell(col.th, w);
+    if (filterRow && filterRow.cells[c]) sizeCell(filterRow.cells[c], w);
+    for (const r of st.rows) if (r.tr.cells[c]) sizeCell(r.tr.cells[c], w);
+  }
+  function clearWidths() {
+    table.querySelectorAll(".bntg-w").forEach((n) => {
+      n.classList.remove("bntg-w");
+      for (const p of SIZED_PROPS) n.style.removeProperty(p);
+    });
+    table.querySelectorAll(".bntg-rz").forEach((n) => n.remove());
+  }
+  /** Handles on every sortable-or-not heading cell (grid mode only) and the saved widths on every cell. */
+  function applyWidths() {
+    if (st.mode !== "grid") { clearWidths(); return; }
+    const keys = colKeys();
+    st.cols.forEach((col, c) => {
+      if (!col.th) return;
+      if (!col.th.querySelector(":scope > .bntg-rz")) {
+        const h = el("span", "bntg-rz");
+        h.setAttribute("aria-hidden", "true");
+        h.title = "Drag to resize. Double-click to fit the text.";
+        col.th.appendChild(h);
+      }
+      const w = st.widths[keys[c]];
+      if (w) setColWidth(c, w);
+    });
+  }
+
+  /** Width that shows every cell of column c in full: the cells are let go for a moment and the table measured at its natural width. */
+  function fitWidth(c) {
+    const col = st.cols[c];
+    if (!col || !col.th) return MIN_W;
+    const cells = [col.th];
+    for (const r of st.rows) if (r.tr.cells[c]) cells.push(r.tr.cells[c]);
+    const saved = cells.map((n) => n.style.cssText);
+    const tableWidth = table.style.width;
+    table.style.width = "max-content";
+    for (const n of cells) { n.style.width = "auto"; n.style.minWidth = "0"; n.style.maxWidth = "none"; n.style.overflow = "visible"; }
+    let need = 0;
+    for (const n of cells) if (n.getClientRects().length) need = Math.max(need, n.getBoundingClientRect().width);
+    cells.forEach((n, i) => { n.style.cssText = saved[i]; });
+    table.style.width = tableWidth;
+    return clampW(Math.ceil(need) + 2);
+  }
+
+  function onRzDown(e) {
+    const h = e.target.closest && e.target.closest(".bntg-rz");
+    if (!h || e.button > 0 || st.mode !== "grid") return;
+    const th = h.parentNode;
+    const c = colOfTh(th);
+    if (c < 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    st.drag = { c, startX: e.clientX, startW: th.getBoundingClientRect().width, w: null, moved: false };
+    h.classList.add("is-active");
+    table.classList.add("bntg-resizing");
+    document.addEventListener("pointermove", onRzMove);
+    document.addEventListener("pointerup", onRzUp);
+    document.addEventListener("pointercancel", onRzUp);
+  }
+  function onRzMove(e) {
+    const d = st.drag;
+    if (!d) return;
+    const dx = e.clientX - d.startX;
+    if (!d.moved && Math.abs(dx) < 3) return;
+    d.moved = true;
+    d.w = clampW(d.startW + dx);
+    setColWidth(d.c, d.w);
+  }
+  function onRzUp() {
+    const d = st.drag;
+    st.drag = null;
+    document.removeEventListener("pointermove", onRzMove);
+    document.removeEventListener("pointerup", onRzUp);
+    document.removeEventListener("pointercancel", onRzUp);
+    table.classList.remove("bntg-resizing");
+    table.querySelectorAll(".bntg-rz.is-active").forEach((n) => n.classList.remove("is-active"));
+    if (!d || !d.moved) return;
+    st.widths[colKeys()[d.c]] = d.w;
+    saveWidths();
+    st.swallowHead = true; // the mouse-up lands on the heading and would sort it
+    setTimeout(() => { st.swallowHead = false; }, 0);
+  }
+  function onRzDblClick(e) {
+    const h = e.target.closest && e.target.closest(".bntg-rz");
+    if (!h || st.mode !== "grid") return;
+    const c = colOfTh(h.parentNode);
+    if (c < 0) return;
+    e.preventDefault();
+    const w = fitWidth(c);
+    st.widths[colKeys()[c]] = w;
+    saveWidths();
+    setColWidth(c, w);
   }
 
   /* ----- filter row ----- */
@@ -780,27 +1006,11 @@ function createInstance(table, opts) {
     return true;
   }
 
-  function compare(a, b) {
-    const { col, dir } = st.sort;
-    const x = a.sorts[col], y = b.sorts[col];
-    if (x == null && y == null) return a.idx - b.idx;
-    if (x == null) return 1; // blanks last, whichever way it sorts
-    if (y == null) return -1;
-    let d;
-    if (typeof x === "number" && typeof y === "number") d = x - y;
-    else d = collator.compare(String(x), String(y));
-    return d !== 0 ? d * dir : a.idx - b.idx;
-  }
-
   /* ----- apply: filter -> sort -> page -> DOM ----- */
   function restoreOrder() {
     const tb = tbody();
     if (!tb) return;
-    // A mixed body (detail / totals rows between the data rows, e.g. the borrower-standing row under each pending
-    // loan) is never sorted, filtered or paged, so the page's own order is the right one: moving only the data rows
-    // would detach each detail row from the row it belongs to.
-    if (st.mixed) return;
-    placeRows(st.rows.slice().sort((a, b) => a.idx - b.idx).map((r) => r.tr));
+    placeRows(layoutOrder(st.lead, st.rows.slice().sort((a, b) => a.idx - b.idx), st.foot));
   }
 
   function placeRows(order) {
@@ -816,12 +1026,11 @@ function createInstance(table, opts) {
     if (st.mode === "off") return;
     closeMenu();
     const total = st.rows.length;
-    const live = st.mode === "grid" && !st.mixed;
+    const live = st.mode === "grid" && !st.mixed; // filter + page
     let list = st.rows.slice();
-    if (live) {
-      list = list.filter(passes);
-      if (st.sort) list.sort(compare);
-    }
+    if (live) list = list.filter(passes);
+    // Sorting also works on a body with detail rows: a row moves together with its detail rows (row.tail).
+    if (st.mode === "grid" && st.sort) list = sortRows(list, st.sort);
     st.filtered = list.length;
     let slice = list;
     let pages = 1;
@@ -834,14 +1043,18 @@ function createInstance(table, opts) {
     st.shown = slice;
 
     quiet(() => {
-      if (st.mode === "cards" || st.mixed) {
+      if (st.mode === "cards") {
         restoreOrder();
         st.rows.forEach((r) => r.tr.classList.remove("bntg-off"));
         st.shown = st.rows;
+      } else if (st.mixed) {
+        placeRows(layoutOrder(st.lead, list, st.foot));
+        st.rows.forEach((r) => r.tr.classList.remove("bntg-off"));
+        st.shown = list;
       } else {
         const inList = new Set(list);
         const rest = st.rows.filter((r) => !inList.has(r)).sort((a, b) => a.idx - b.idx);
-        placeRows(list.concat(rest).map((r) => r.tr));
+        placeRows(layoutOrder(st.lead, list.concat(rest), st.foot));
         st.rows.forEach((r) => r.tr.classList.toggle("bntg-off", !shownSet.has(r)));
       }
       // Count, empty note, pager.
@@ -891,7 +1104,7 @@ function createInstance(table, opts) {
     if (!passes(row)) { clearFilters(); }
     if (usePager && st.size !== "all") {
       let list = st.rows.filter(passes);
-      if (st.sort) list.sort(compare);
+      if (st.sort) list = sortRows(list, st.sort);
       const i = list.indexOf(row);
       if (i >= 0) { st.page = Math.floor(i / st.size); apply(); }
     }
@@ -949,8 +1162,8 @@ function createInstance(table, opts) {
 
   function allText() {
     const head = st.cols.map((c) => tsv(c.label)).join("\t");
-    const list = st.rows.filter((r) => (st.mixed ? true : passes(r)));
-    if (st.sort && !st.mixed) list.sort(compare);
+    let list = st.rows.filter((r) => (st.mixed ? true : passes(r)));
+    if (st.sort) list = sortRows(list, st.sort);
     return [head].concat(list.map((r) => r.texts.map(tsv).join("\t"))).join("\n") + "\n";
   }
 
@@ -1001,7 +1214,12 @@ function createInstance(table, opts) {
 
   function onMouseOver(e) {
     const cell = e.target.closest && e.target.closest("tbody td");
-    if (cell && !cell.title && cell.scrollWidth > cell.clientWidth + 1) cell.title = cellText(cell); // full text of a cut-off cell
+    if (cell && !cell.title) {
+      // Cut off by the cell itself, or by a box inside it (a name with its own ellipsis): the full text is the title.
+      let cut = cell.scrollWidth > cell.clientWidth + 1;
+      if (!cut) for (const n of cell.querySelectorAll("*")) { if (n.scrollWidth > n.clientWidth + 1) { cut = true; break; } }
+      if (cut) { cell.title = cellText(cell); autoTitled.add(cell); }
+    }
     if (!st.dragging) return;
     const td = e.target.closest && e.target.closest("tbody td");
     if (!td) return;
@@ -1107,6 +1325,8 @@ function createInstance(table, opts) {
     if (table.tHead) {
       table.tHead.addEventListener("click", onHeadClick);
       table.tHead.addEventListener("keydown", onHeadKey);
+      table.tHead.addEventListener("pointerdown", onRzDown);
+      table.tHead.addEventListener("dblclick", onRzDblClick);
     }
   }
 
@@ -1124,6 +1344,7 @@ function createInstance(table, opts) {
     destroy() {
       if (mq.removeEventListener) mq.removeEventListener("change", onMq); else mq.removeListener(onMq);
       st.mode = "off";
+      if (ro) { ro.disconnect(); ro = null; }
       if (layer) collapse(false);
       document.removeEventListener("keydown", onLayerKey);
       document.removeEventListener("copy", onCopy);

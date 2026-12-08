@@ -81,7 +81,7 @@ import { attachColumnHelp } from "./column_help.js";
 import { setTabCount, markTabSelected, setParam } from "./bn_list_ui.js";
 import { emptyState, skeletonRows, renderQuickAmounts, actionBarRight, hideIfSingleGroup, formatDateTime, isoSortKey } from "./ui.js?v=20261217";
 import { attachAmountInput, plainAmountText } from "./amount_input.js?v=20261213";
-import { enhanceTable, revealRow } from "./bn_table_grid.js?v=20261209";
+import { enhanceTable, revealRow } from "./bn_table_grid.js?v=20261218";
 
 // ── Global state ────────────────────────────────────────────────────────────
 let currentUser = null;
@@ -119,7 +119,7 @@ export async function init() {
   // Spreadsheet view of the payments list. This page has no pager of its own, so the grid pages it (10/25/50/All).
   const paymentsTable = pendingPaymentsList()?.closest("table");
   if (paymentsTable) enhanceTable(paymentsTable, { label: "Payments" });
-  // "Money by type" (C15): a "?" on each column; the grid sorts nothing here because the All row is a totals row.
+  // "Money by type" (C15): a "?" on each column; every head sorts and the All row (a totals row) always stays last.
   const byTypeTable = document.getElementById("moneyByTypeTable");
   if (byTypeTable) {
     attachColumnHelp(byTypeTable, BY_TYPE_HELP);
@@ -610,10 +610,13 @@ const BY_TYPE_HELP = {
 
 /** Latest payments.byType response for the selected group and period, or null. */
 let byTypeData = null;
+/** Bumped on every load; only the newest reply may draw the table. */
+let byTypeRequestSeq = 0;
 
 /** Load the "Money by type" figures for the picked period. */
 async function loadByType() {
   if (!selectedGroupId) return;
+  const seq = ++byTypeRequestSeq;
   const groupAtCall = selectedGroupId;
   const period = document.getElementById("acctPeriodFilter")?.value || "month";
   let data = null;
@@ -622,6 +625,8 @@ async function loadByType() {
   } catch (error) {
     data = null;
   }
+  // A quicker, later pick (another period or group) already asked again: this older reply is dropped.
+  if (seq !== byTypeRequestSeq) return;
   if (groupAtCall !== selectedGroupId) return; // the admin picked another group meanwhile
   byTypeData = data;
   renderByType();
@@ -2158,6 +2163,8 @@ function renderAllPaymentDetailsTable() {
   });
   table.appendChild(tbody);
   container.appendChild(table);
+  // Same grid as the other lists (sort any head, resize, 10/25/50/All); a history list, so newest first.
+  enhanceTable(table, { label: "All payments", key: "all-payments", defaultSort: { label: "Date", dir: -1 } });
 }
 
 // ── Generic reason-prompt modal (replaces prompt()) ─────────────────────────
