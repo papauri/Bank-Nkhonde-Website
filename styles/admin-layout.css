@@ -859,22 +859,9 @@ body {
 
 /* ============================================
    SPINNER OVERLAY
-   Base .spinner-overlay / .spinner / .hidden come from design-system.css
-   so the page-level #spinner matches user_dashboard.html exactly.
+   The loader (a thin ink rule under the top bar + a muted "Loading..." line) is
+   defined once in design-system.css; nothing to override here.
    ============================================ */
-
-/* Section-level spinners inside the admin layout stay FIXED TO THE VIEWPORT, so
-   the loader always lands in the middle of the screen. It was `absolute`, which
-   stretched the overlay to the full height of the content column and pushed the
-   flex-centred loader roughly 1100px down the page — usually off screen.
-   Loads here are short and blocking, so covering the chrome while one runs is
-   the honest signal; a loader you cannot see is not. */
-.main-content .spinner-overlay,
-.dashboard-content .spinner-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 100;
-}
 
 .main-content {
   position: relative;
@@ -1379,7 +1366,7 @@ body {
   z-index: 100;
   overflow: hidden;
   border-radius: 0 0 2px 2px;
-  background: var(--bn-gray-200);
+  background: var(--bn-rule);
 }
 .spa-loading-bar::after {
   content: '';

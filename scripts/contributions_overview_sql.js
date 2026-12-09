@@ -43,7 +43,7 @@ import { formatCurrency } from "./utils_financial.js";
 import { isOutOfCycleMonth } from "./obligation_months.js";
 import { attachCardInfo, infoContent, pageStatInfo } from "./card_info.js";
 import { getParam, setParam, bindCardLinks, renderChips, makeRowClickable, scrollToEl } from "./bn_list_ui.js";
-import { enhanceTable } from "./bn_table_grid.js?v=20261218";
+import { enhanceTable } from "./bn_table_grid.js?v=20261225";
 
 const CONTRIBUTION_ADMIN_ROLES = ["admin", "senior_admin", "treasurer"];
 const MONTH_NAMES = [

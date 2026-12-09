@@ -178,17 +178,20 @@ function ensureLoaderStyles() {
   if (document.getElementById("bn-spa-loader-style")) return;
   const style = document.createElement("style");
   style.id = "bn-spa-loader-style";
+  // Same loader as the page spinner (design-system.css): a thin ink rule under the top bar, nothing dims.
+  // The transparent layer still catches clicks while the next page is on its way.
   style.textContent =
-      ".bn-spa-loader-overlay{position:absolute;inset:0;display:flex;" +
-      "align-items:center;justify-content:center;" +
-      "background:var(--glass-bg, rgba(255, 255, 255, 0.72));z-index:20;" +
-      "animation:bn-spa-loader-fade-in .15s ease forwards;}" +
-      "@keyframes bn-spa-loader-fade-in{from{opacity:0;}to{opacity:1;}}" +
-      ".bn-spa-loader-spinner{width:36px;height:36px;border-radius:50%;" +
-      "border:3px solid var(--bn-gray-lighter, #E2E8F0);" +
-      "border-top-color:var(--bn-accent, #C9A227);" +
-      "animation:bn-spa-loader-spin .8s linear infinite;}" +
-      "@keyframes bn-spa-loader-spin{to{transform:rotate(360deg);}}";
+      ".bn-spa-loader-overlay{position:fixed;top:var(--topbar-height,64px);" +
+      "left:var(--sidebar-width,0px);right:0;bottom:0;background:transparent;" +
+      "cursor:progress;z-index:100;}" +
+      "@media (max-width:1024px){.bn-spa-loader-overlay{left:0;}}" +
+      ".bn-spa-loader-overlay::before{content:'';position:absolute;top:0;left:0;" +
+      "right:0;height:2px;background:var(--bn-rule,#D9DFE5);}" +
+      ".bn-spa-loader-bar{position:absolute;top:0;left:0;width:0;height:2px;" +
+      "background:var(--bn-ink,#1C2B3A);animation:bn-spa-loader-rule 1.4s ease-in-out infinite;}" +
+      "@keyframes bn-spa-loader-rule{0%{left:0;width:0;}45%{left:15%;width:55%;}" +
+      "100%{left:100%;width:0;}}" +
+      "@media (prefers-reduced-motion:reduce){.bn-spa-loader-bar{animation:none;width:25%;}}";
   document.head.appendChild(style);
 }
 
@@ -213,9 +216,9 @@ function showLoader(container) {
     }
     const overlay = document.createElement("div");
     overlay.className = "bn-spa-loader-overlay";
-    const spinner = document.createElement("div");
-    spinner.className = "bn-spa-loader-spinner";
-    overlay.appendChild(spinner);
+    const bar = document.createElement("div");
+    bar.className = "bn-spa-loader-bar";
+    overlay.appendChild(bar);
     container.appendChild(overlay);
     loaderEl = overlay;
   }, LOADER_SHOW_DELAY_MS);

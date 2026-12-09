@@ -41,7 +41,7 @@
 import { requireSession, apiGet, apiPost, logout, ApiError, redirectToLogin } from "./api.js";
 import { formatCurrency } from "./utils_financial.js";
 import { cycleMonths } from "./obligation_months.js";
-import { emptyState, formatDateTime } from "./ui.js?v=20261217";
+import { emptyState, formatDate, formatDateTime } from "./ui.js?v=20261217";
 import { attachAmountInput, setAmountValue, plainAmountText } from "./amount_input.js?v=20261213";
 import { attachCardInfo, infoContent, closeInfoPanel } from "./card_info.js";
 
@@ -663,7 +663,11 @@ async function loadDuePayments() {
   }
 
   // Show a loading placeholder while the server call is in flight.
-  const loading = emptyState({ title: "Loading members who owe..." });
+  const loading = document.createElement("div");
+  loading.className = "bn-loading-lines";
+  loading.setAttribute("role", "status");
+  loading.setAttribute("aria-label", "Loading members who owe");
+  for (let i = 0; i < 3; i++) loading.appendChild(document.createElement("span"));
   container.appendChild(loading);
 
   let breakdown;
@@ -2307,12 +2311,7 @@ function updateTopbarGroupName() {
 
   const sub = document.createElement("span");
   sub.className = "topbar-title-sub";
-  const today = new Date().toLocaleDateString("en-US", {
-    weekday: "long",
-    year: "numeric",
-    month: "long",
-    day: "numeric",
-  });
+  const today = formatDate(new Date()); // "10 Dec 2026", the one date format
   sub.textContent = `${currentGroup.groupName || "Group"} \u00B7 ${today}`;
 
   topbarTitle.appendChild(name);
@@ -2476,12 +2475,7 @@ function showSpinner(show) {
 function updateCurrentDate() {
   const el = document.getElementById("currentDate");
   if (!el) return;
-  el.textContent = new Date().toLocaleDateString("en-US", {
-    weekday: "long",
-    year: "numeric",
-    month: "long",
-    day: "numeric",
-  });
+  el.textContent = formatDate(new Date()); // "10 Dec 2026", the one date format
 }
 
 /* ---- money (integer minor units — never float) ---- */
@@ -2662,22 +2656,28 @@ function renderStatCardDetails() {
       + (ls.asOf ? ` · as of ${formatDateTime(ls.asOf)}` : ""));
   }
 
-  // ── Pending: how long the oldest claim has been waiting ───────────────────
+  // ── Pending: say what the figure counts (loan requests + payments) ────────
+  // The card figure is pending payments + pending loan requests, so the line
+  // names both counts and never says "nothing" while the figure is above 0.
   const pending = (Array.isArray(groupData.payments) ? groupData.payments : [])
     .filter((p) => String(p.approvalStatus) === "pending");
-  if (!pending.length) {
+  const pendingLoanCount = (Array.isArray(groupData.loans) ? groupData.loans : [])
+    .filter((l) => String(l.status) === "pending").length;
+  if (!pending.length && !pendingLoanCount) {
     setDetail("pendingApprovals", "Nothing waiting for review");
   } else {
+    const counts = `${pendingLoanCount} ${pendingLoanCount === 1 ? "loan request" : "loan requests"}`
+      + ` · ${pending.length} ${pending.length === 1 ? "payment" : "payments"}`;
     const dates = pending.map((p) => parseServerDate(p.paidAt)).filter(Boolean);
     if (dates.length) {
       const oldest = new Date(Math.min(...dates.map((d) => d.getTime())));
       const days = Math.floor((Date.now() - oldest.getTime()) / 86400000);
-      // DATES_PLAN D2: the date the oldest claim was sent, not only how long ago.
-      setDetail("pendingApprovals", days > 0
-        ? `Oldest sent ${formatDateTime(oldest)} (${days} ${days === 1 ? "day" : "days"} ago)`
-        : `Sent today, ${formatDateTime(oldest)}`);
+      // DATES_PLAN D2: the date the oldest payment was sent, not only how long ago.
+      setDetail("pendingApprovals", `${counts} · ` + (days > 0
+        ? `oldest sent ${formatDateTime(oldest)}`
+        : `sent today, ${formatDateTime(oldest)}`));
     } else {
-      setDetail("pendingApprovals", `${pending.length} awaiting review`);
+      setDetail("pendingApprovals", counts);
     }
   }
 }

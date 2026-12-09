@@ -81,7 +81,7 @@ import { attachColumnHelp } from "./column_help.js";
 import { setTabCount, markTabSelected, setParam } from "./bn_list_ui.js";
 import { emptyState, skeletonRows, renderQuickAmounts, actionBarRight, hideIfSingleGroup, formatDateTime, isoSortKey } from "./ui.js?v=20261217";
 import { attachAmountInput, plainAmountText } from "./amount_input.js?v=20261213";
-import { enhanceTable, revealRow } from "./bn_table_grid.js?v=20261218";
+import { enhanceTable, revealRow } from "./bn_table_grid.js?v=20261225";
 
 // ── Global state ────────────────────────────────────────────────────────────
 let currentUser = null;

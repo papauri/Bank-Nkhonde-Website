@@ -80,7 +80,7 @@ export async function runStatementFlows(ctx) {
     await mem.waitFor(mem.visible('#groupLendingBody'), 10000, 'group lending body');
     await mem.js(`document.getElementById('groupLendingCard').scrollIntoView({block:'start'})`);
     const txt = await mem.js(`document.body.innerText`);
-    const i = txt.indexOf('Money in the group');
+    const i = txt.toLowerCase().indexOf('money in the group');
     const near = i >= 0 ? txt.slice(i, i + 160) : '';
     const digits = (s) => String(s).replace(/[^0-9]/g, '');
     await mem.shot('money_dashboard');

@@ -31,7 +31,7 @@ import {
   redirectToLogin,
 } from "./api.js";
 import {imageProblem, postImageForm, safeLocalPath} from "./image_upload.js?v=20261204";
-import {initSpaRouter} from "./spa-router.js?v=20261223";
+import {initSpaRouter} from "./spa-router.js?v=20261225";
 import {formatDate} from "./ui.js?v=20261217";
 import {initializeNotifications, cleanupNotifications} from "./notifications-handler_sql.js";
 

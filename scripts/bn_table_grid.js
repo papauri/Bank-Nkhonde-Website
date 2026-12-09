@@ -217,6 +217,7 @@ function createInstance(table, opts) {
 
   let box = null, bar = null, pager = null, emptyMsg = null, filterRow = null, ro = null;
   let hintEl, expandBtn, layer = null, home = null, prevScroll = null;
+  let filterBtn, filtersOpen = false; // 10 or fewer rows: the filter boxes stay hidden until "Filter" is pressed
   let countEl, clearBtn, copyBtn, noteEl, switchEl, sizeSel, pageInfo, prevBtn, nextBtn;
   let wrapped = null; // our wrapper div, when the table had no .table-container
   let obs = null, timer = null, noteTimer = null;
@@ -280,6 +281,10 @@ function createInstance(table, opts) {
     bar = el("div", "bntg-bar");
     countEl = el("span", "bntg-count");
     countEl.setAttribute("role", "status");
+    filterBtn = button("Filter", "btn btn-ghost btn-sm", () => { filtersOpen = !filtersOpen; apply(); });
+    filterBtn.title = "Show or hide the filter boxes above each column";
+    filterBtn.setAttribute("aria-expanded", "false");
+    filterBtn.hidden = true;
     clearBtn = button("Clear filters", "btn btn-ghost btn-sm", clearFilters);
     copyBtn = button("Copy table", "btn btn-secondary btn-sm", copyAll);
     copyBtn.title = "Copies every row that passes the filters, with the headings, ready to paste into Excel";
@@ -291,7 +296,7 @@ function createInstance(table, opts) {
     expandBtn = button("Expand", "btn btn-secondary btn-sm", () => (layer ? collapse() : expand()));
     expandBtn.title = "Open the table full screen (Esc closes it)";
     expandBtn.setAttribute("aria-haspopup", "dialog");
-    bar.append(countEl, hintEl, noteEl, spacer, clearBtn, copyBtn, expandBtn);
+    bar.append(countEl, hintEl, noteEl, spacer, filterBtn, clearBtn, copyBtn, expandBtn);
     if (responsive) {
       switchEl = el("div", "bntg-switch");
       switchEl.setAttribute("role", "group");
@@ -1064,6 +1069,13 @@ function createInstance(table, opts) {
       bar.hidden = total === 0; // nothing but an empty / loading message: no toolbar
       clearBtn.hidden = st.mode === "cards" || st.mixed;
       clearBtn.disabled = nFilters === 0;
+      // Small tables (10 rows or fewer) hide the per-column filter row until "Filter" is pressed; a filter that is
+      // already typed keeps the row open so it can be seen and cleared.
+      const canFilter = live && st.cols.some((c) => c.filterable);
+      const small = total <= 10;
+      filterBtn.hidden = !(canFilter && small);
+      filterBtn.setAttribute("aria-expanded", String(filtersOpen || nFilters > 0));
+      if (filterRow && canFilter) filterRow.hidden = small && !filtersOpen && nFilters === 0;
       copyBtn.hidden = st.mode === "cards";
       expandBtn.hidden = st.mode !== "grid";
       hintEl.hidden = !(st.mode === "grid" && st.rows.some((r) => r.tr.classList.contains("is-clickable")));

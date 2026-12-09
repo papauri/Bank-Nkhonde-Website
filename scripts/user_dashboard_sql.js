@@ -31,7 +31,7 @@ import { attachCardInfo, infoContent } from "./card_info.js";
 import { renderQuickAmounts, formatDateTime, isoSortKey } from "./ui.js?v=20261217";
 import { formatCurrency } from "./utils_financial.js";
 import { owedMonths, cycleMonths, isCycleMonth, isOutOfCycleMonth } from "./obligation_months.js";
-import { enhanceTable } from "./bn_table_grid.js?v=20261218";
+import { enhanceTable } from "./bn_table_grid.js?v=20261225";
 
 // Admin-equivalent roles: decide the admin toggle and the admin-switch button.
 const ADMIN_ROLES = ["admin", "senior_admin", "treasurer"];
@@ -186,6 +186,9 @@ function openPendingDeepLink() {
 function showSpinner(show) {
   const spinner = document.getElementById("spinner");
   if (!spinner) return;
+  // Only the first load covers the page. Once the cards hold data (flag set in
+  // loadDashboard), a refresh (group switch, after a payment) leaves them visible.
+  if (show && document.getElementById("statGrid")?.dataset.loaded === "1") return;
   if (show) spinner.classList.remove("hidden");
   else spinner.classList.add("hidden");
 }
@@ -361,6 +364,11 @@ async function selectUserGroup(groupId) {
   renderGroupsList();
   updateCurrentGroupDisplay();
   applyRole();
+  // A different group: the cards and Pay rows on screen belong to the OLD group,
+  // so cover them like a first load (review 2026-12-10: a Pay click during the
+  // switch opened the form for the new group with the old group's item).
+  const statGrid = document.getElementById("statGrid");
+  if (statGrid) delete statGrid.dataset.loaded;
   showSpinner(true);
   try {
     await loadDashboard(groupId);
@@ -442,7 +450,6 @@ async function loadDashboard(groupId) {
   renderGroupLending(transparency, groupMoney);
   renderFinancialOverview(obligationRows, paymentRows, loanRows, paymentsSummary);
   renderGroupMembers(memberRows);
-  renderPaymentSplit(obligationRows);  // overdue + upcoming, split
   renderActiveLoans(loanRows, loansSummary);
   renderBorrowingPower(groupId);
   renderWhatIOwe(obligationRows, obligationsSummary);
@@ -468,6 +475,12 @@ async function loadDashboard(groupId) {
   // Re-scope Contributed/Pending to the month-filter's current selection
   // (defaults to the current month) now that payments are cached.
   applyDashboardMonthFilter();
+
+  // The cards are drawn: drop the first-load overlay now rather than after the
+  // notifications call, and never cover these cards again on a refresh.
+  const statGrid = document.getElementById("statGrid");
+  if (statGrid) statGrid.dataset.loaded = "1";
+  showSpinner(false);
 
   await loadNotifications(groupId);
 }
@@ -665,53 +678,19 @@ function renderFinancialOverview(ob, payments, loans, paymentsSummary) {
     }
   }
 
-  // Arrears = outstanding arrears + accrued live penalties across obligations
-  // (seed + months + service fee), read directly from the server-computed
-  // summary.
-  setText("totalArrears", formatCurrency(summary.totalOwed));
-  // Red figure only when something is owed (CSS: #totalArrearsStat.is-owed).
-  document.getElementById("totalArrearsStat")?.classList.toggle("is-owed", toMinor(summary.totalOwed) > 0);
-  // Total arrears opens the What I owe list on this page.
+  // Overdue = the server's past-due figure only (summary.overdue: arrears whose
+  // due date has passed; money not yet due is NOT in it). It used to show
+  // totalOwed, so seed money due next month read "Overdue" in red.
+  setText("totalArrears", formatCurrency(summary.overdue || "0.00"));
+  // Red figure only when something is past due (CSS: #totalArrearsStat.is-owed).
+  document.getElementById("totalArrearsStat")?.classList.toggle("is-owed", toMinor(summary.overdue) > 0);
+  // Opens the What I owe list whenever it has rows (it lists not-yet-due items too).
   setStatLink("totalArrearsStat", toMinor(summary.totalOwed) > 0 ? "#whatIOweCard" : null);
   renderArrearsPopover(summary);
 
-  // Plain‑language breakdown under the tile: split arrears from penalties.
   const arrearsDetailEl = document.getElementById("totalArrearsStat");
-  if (arrearsDetailEl) {
-    const detail = arrearsDetailEl.querySelector(".hero-stat-details");
-    if (detail) {
-      /* A2: read the split the server already sends; do NOT re-derive it.
-         This used to compute `totalOwed - penaltyAccrued` in the browser and
-         display the result — but the server sends that exact figure as
-         `summary.arrears`, and builds totalOwed FROM it
-         (totalOwed = arrears + penaltyAccrued), so the subtraction was
-         re-deriving a number it had already been given. The toMinor() calls
-         below only choose a branch; no displayed figure is computed here. */
-      /* SAY WHAT IT IS FOR, not just how much.
-         This line read "MWK 9,900.00 still to pay" — the same figure already
-         printed above it in a larger font, which is not a breakdown. A member
-         needs to know WHICH obligation and HOW LATE, and the rows are already
-         in memory. The full list is one tap away in the drill-down; this is
-         the one-line version for the card itself. */
-      const items = overdueObligationItems(window.__dashboardData?.obligations || ob);
-
-      if (toMinor(summary.totalOwed) <= 0) {
-        detail.textContent = "All paid up — nothing owed";
-      } else if (items.length) {
-        const first = items[0];
-        const late = first.due ? Math.floor((Date.now() - first.due.getTime()) / 86400000) : null;
-        const what = first.month === first.type ? first.type : `${first.month} ${first.type.toLowerCase()}`;
-        const lateBit = late && late > 0 ? ` · ${late} ${late === 1 ? "day" : "days"} late` : "";
-        detail.textContent = items.length === 1
-          ? `${what}${lateBit}`
-          : `${what}${lateBit}, +${items.length - 1} more`;
-      } else if (toMinor(summary.penaltyAccrued) > 0) {
-        detail.textContent = `${formatCurrency(summary.arrears)} to pay + ${formatCurrency(summary.penaltyAccrued)} in late penalties`;
-      } else {
-        detail.textContent = `${formatCurrency(summary.totalOwed)} still to pay`;
-      }
-    }
-  }
+  const arrearsDetail = arrearsDetailEl && arrearsDetailEl.querySelector(".hero-stat-details");
+  if (arrearsDetail) arrearsDetail.textContent = overdueSubLine(summary);
 
   // Active-loans count (approved / disbursed).
   const active = loans.filter((l) => isActiveLoan(l.status)).length;
@@ -905,6 +884,29 @@ function applyDashboardMonthFilter() {
  * a breakdown the arrears modal's row table doesn't otherwise surface.
  * @param {Object} summary ob.summary
  */
+/**
+ * The line under the Overdue card. Every figure is a server string from
+ * payments.obligations summary; toMinor() only picks the branch.
+ *   nothing owed                -> "All paid up, nothing owed"
+ *   nothing overdue, owed later -> "Nothing overdue · MWK X owed in total"
+ *   overdue, more owed in total -> "of MWK X owed in total"
+ * Late penalties (not inside the overdue figure) are named when any are owed.
+ * @param {Object} summary payments.obligations summary
+ * @return {string}
+ */
+function overdueSubLine(summary) {
+  const s = summary || {};
+  const overdue = toMinor(s.overdue);
+  const owed = toMinor(s.totalOwed);
+  const pen = toMinor(s.penaltyAccrued) > 0
+    ? ` · incl. ${formatCurrency(s.penaltyAccrued)} late penalties`
+    : "";
+  if (owed <= 0) return "All paid up, nothing owed";
+  if (overdue <= 0) return `Nothing overdue · ${formatCurrency(s.totalOwed)} owed in total${pen}`;
+  if (owed > overdue) return `of ${formatCurrency(s.totalOwed)} owed in total${pen}`;
+  return "All of it is past its due date";
+}
+
 function renderArrearsPopover(summary) {
   const popover = document.getElementById("totalArrearsPopover");
   if (!popover) return;
@@ -953,6 +955,7 @@ function renderWhatIOwe(ob, summary) {
       month: null,
       amountStr: String(ob.seedMoney.arrears),
       dueDate: ob.seedMoney.dueDate,
+      overdue: ob.seedMoney.overdue,
       penalty: ob.seedMoney.penalty || null,
     });
   }
@@ -967,6 +970,7 @@ function renderWhatIOwe(ob, summary) {
       month: m.month,
       amountStr: String(m.arrears),
       dueDate: m.dueDate,
+      overdue: m.overdue,
       penalty: m.penalty || null,
     });
   }
@@ -979,16 +983,39 @@ function renderWhatIOwe(ob, summary) {
       month: null,
       amountStr: String(ob.serviceFee.arrears),
       dueDate: ob.serviceFee.dueDate,
+      overdue: ob.serviceFee.overdue,
       penalty: ob.serviceFee.penalty || null,
+    });
+  }
+
+  // Cycle months not begun yet but falling due within 60 days (pay ahead). They
+  // were only in the old "Upcoming payments" section; listed here so nothing
+  // payable disappeared with it. Not in the server's totalOwed (not owed yet).
+  const today = startOfToday();
+  for (const m of cycleMonths(ob)) {
+    if (m.counts === true || toMinor(m.arrears) <= 0) continue;
+    const daysAway = calendarDaysUntil(m.dueDate);
+    if (daysAway === null || daysAway < 0 || daysAway > 60) continue;
+    rows.push({
+      type: "monthly_contribution",
+      label: `Monthly Contribution — ${m.month}`,
+      month: m.month,
+      amountStr: String(m.arrears),
+      dueDate: m.dueDate,
+      overdue: false,
+      payAhead: true,
+      penalty: null,
     });
   }
 
   body.replaceChildren();
 
-  // Summary total: the server's own totalOwed (arrears + penalties).
+  // Summary total: the server's own totalOwed (arrears + penalties). Pay-ahead
+  // rows are not in it, so the chip says "owed now" rather than posing as the
+  // sum of every row.
   if (totalEl) {
-    totalEl.textContent = formatCurrency(summary.totalOwed || "0.00");
-    totalEl.hidden = !rows.length;
+    totalEl.textContent = `${formatCurrency(summary.totalOwed || "0.00")} owed now`;
+    totalEl.hidden = !rows.length || toMinor(summary.totalOwed) <= 0;
   }
   const breakdownBtn = document.getElementById("owedBreakdownBtn");
   if (breakdownBtn) breakdownBtn.hidden = !rows.length;
@@ -1033,8 +1060,10 @@ function renderWhatIOwe(ob, summary) {
     title.appendChild(titleText);
 
     const due = parseServerDate(row.dueDate);
-    // Overdue chip: the date has passed and the server counted the row as owed.
-    if (due && due < startOfToday()) {
+    // Overdue chip: the server's own late flag (the same rule as the Overdue
+    // card's figure); a row without the flag falls back to its due date.
+    const isLate = typeof row.overdue === "boolean" ? row.overdue : !!(due && due < today);
+    if (isLate) {
       const chip = document.createElement("span");
       chip.className = "bn-chip bn-chip-danger";
       chip.textContent = "Overdue";
@@ -1043,7 +1072,14 @@ function renderWhatIOwe(ob, summary) {
     info.appendChild(title);
 
     const dueText = document.createElement("p");
-    dueText.textContent = due ? `Due ${formatDate(due)}` : "Due now";
+    if (!due) {
+      dueText.textContent = "Due now";
+    } else {
+      const days = calendarDaysUntil(row.dueDate);
+      const when = days === null ? "" : isLate ? (days < 0 ? daysText({ overdue: true, days }) : "Overdue")
+        : days < 0 ? "Due now" : daysText({ overdue: false, days });
+      dueText.textContent = `Due ${formatDate(due)}${when ? ` · ${when}` : ""}${row.payAhead ? " (pay ahead)" : ""}`;
+    }
     info.appendChild(dueText);
 
     if (row.penalty && toMinor(row.penalty.amountOutstanding) > 0) {
@@ -1417,7 +1453,7 @@ function renderLoanBookings(body, data) {
   table.appendChild(tbody);
   wrap.appendChild(table);
   body.appendChild(wrap);
-  enhanceTable(table, { label: "Loan bookings", key: "loan-bookings" });
+  enhanceTable(table, { label: "Loan bookings", key: "loan-bookings", pageSize: 10 });
 }
 
 function renderGroupMembers(members) {
@@ -1435,23 +1471,6 @@ function renderGroupMembers(members) {
    per-member lending totals, used so the Loans card's figures describe the
    same person as its count. Null until the call returns. */
 let myLendingRow = null;
-
-/**
- * Upcoming payments: obligations falling due within 60 days. Overdue items are not listed here;
- * they are in What I owe. The section is hidden when there is nothing upcoming.
- * @param {Object} ob
- */
-function renderPaymentSplit(ob) {
-  const today = startOfToday();
-  const upcoming = upcomingObligationItems(ob, 60).filter((item) => item.due >= today);
-
-  const card = document.getElementById("upcomingPaymentsCard");
-  const upcomingContainer = document.getElementById("upcomingPayments");
-  if (!card || !upcomingContainer) return;
-  upcomingContainer.replaceChildren();
-  card.hidden = upcoming.length === 0;
-  if (upcoming.length) upcomingContainer.appendChild(buildUpcomingTable(upcoming.slice(0, 10)));
-}
 
 /**
  * Upcoming payments list — obligations due within ~60 days, or overdue.
@@ -1507,7 +1526,7 @@ function buildUpcomingTable(items) {
 
   wrap.appendChild(table);
   // The caller puts the wrapper in the page right after this returns; the grid needs the table in the page.
-  queueMicrotask(() => { if (table.isConnected) enhanceTable(table, { label: "Upcoming payments", key: "upcoming" }); });
+  queueMicrotask(() => { if (table.isConnected) enhanceTable(table, { label: "Upcoming payments", key: "upcoming", pageSize: 10 }); });
   return wrap;
 }
 
@@ -1728,7 +1747,12 @@ function renderActiveLoans(loans, summary = {}) {
   if (!detailsEl) return;
 
   if (!active.length) {
-    detailsEl.style.display = "none";
+    // Always a sub line, so this card's figure sits level with its neighbours.
+    const settled = loans.length;
+    detailsEl.replaceChildren(makeLine(settled > 0
+      ? `${settled} settled loan${settled === 1 ? "" : "s"}`
+      : "No loans"));
+    detailsEl.style.display = "block";
     if (statEl) statEl.classList.remove("flash");
     if (badgeEl) badgeEl.style.display = "none";
     return;
@@ -2159,7 +2183,7 @@ function openArrearsModal() {
   }
   table.appendChild(tbody);
   container.appendChild(table);
-  enhanceTable(table, { label: "What I owe", key: "arrears" });
+  enhanceTable(table, { label: "What I owe", key: "arrears", pageSize: 10 });
 
   /* J2 Slice 3 — make the modal reconcile with the tile that opened it.
      The Arrears tile shows `totalOwed` (arrears + penalties); this modal's
@@ -2239,7 +2263,7 @@ function showAllPaymentsModal() {
   if (!modal || !tbody || !data) return;
   // Same grid as the other lists (sort any head, resize, paging); the rows below are already newest first.
   const paymentsTable = tbody.closest("table");
-  if (paymentsTable) enhanceTable(paymentsTable, { label: "My payments", key: "my-payments" });
+  if (paymentsTable) enhanceTable(paymentsTable, { label: "My payments", key: "my-payments", pageSize: 10 });
 
   /* EVERY OBLIGATION, NOT JUST THE SETTLED ONES.
      This listed approved payments only, so a member could see what had cleared
@@ -2855,7 +2879,7 @@ function heroStatInfoSpec(cardId, label) {
   if (cardId === "totalArrearsStat") {
     return {
       description:
-        "What you owe the group and have not yet paid, plus any late penalties that have built up on it.",
+        "Money past its due date (the figure on the card), with the late penalties on it and what is not due yet listed below. Total owed is everything you owe now; months you may pay ahead are not in it.",
       rows: [
         ["Overdue now", formatCurrency(sum.overdue || "0.00")],
         ["Not yet due", formatCurrency(sum.notYetDue || "0.00")],
@@ -3101,7 +3125,7 @@ function makeCell(value, label, sortKey) {
  * @return {string}
  */
 function daysText(item) {
-  if (item.overdue) return `${Math.abs(item.days)} days overdue`;
+  if (item.overdue) return `${Math.abs(item.days)} ${Math.abs(item.days) === 1 ? "day" : "days"} overdue`;
   if (item.days === 0) return "Due today";
   if (item.days === 1) return "Due tomorrow";
   return `Due in ${item.days} days`;
@@ -4213,6 +4237,20 @@ function parseServerDate(value) {
   const s = String(value).trim().replace(" ", "T");
   const d = new Date(s);
   return isNaN(d.getTime()) ? null : d;
+}
+
+/**
+ * Whole calendar days from today to a server date ("Y-m-d", optional time):
+ * 0 = today, negative = past. Counted on the date itself, so a "Y-m-d" read as
+ * UTC midnight cannot add a day in a time zone ahead of UTC. Null if unreadable.
+ * @param {*} value
+ * @return {?number}
+ */
+function calendarDaysUntil(value) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(value || "").trim());
+  if (!m) return null;
+  const day = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  return Math.round((day - startOfToday()) / 86400000);
 }
 
 /**

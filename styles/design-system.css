@@ -1212,105 +1212,157 @@ table.data-table tbody tr:last-child td {
 }
 
 /* ============================================
-   LOADING & SPINNER
+   LOADING (one calm style everywhere)
+   A thin ink rule that slides along the top of the content area, plus a muted
+   "Loading..." line. No backdrop, no box, no spinner wheel, nothing dims. The
+   overlay is transparent but still catches clicks, so a save cannot be pressed
+   twice while it runs. Inside the signed-in shell the rule sits right under the
+   top bar; on a stand-alone page (sign in, sign up) it sits at the top of the screen.
    ============================================ */
 .spinner-overlay {
   position: fixed;
-  inset: 0;
-  /* Light, calm backdrop that matches the page (--bn-off-white), not a dark scrim. */
-  background: rgba(250, 247, 240, 0.85);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-direction: column;
-  gap: var(--bn-space-4);
+  top: var(--bn-load-top, 0);
+  left: var(--bn-load-left, 0);
+  right: 0;
+  bottom: 0;
+  background: transparent;
+  cursor: progress;
   z-index: var(--z-modal);
-  opacity: 1;
-  transition: opacity 0.3s ease;
 }
 
 .spinner-overlay.hidden {
-  opacity: 0;
-  pointer-events: none;
+  display: none;
 }
 
-.spinner-content {
-  text-align: center;
-  background: var(--bn-white);
-  border: 1px solid var(--bn-gray-lighter);
-  border-radius: var(--bn-radius-xl);
-  padding: var(--bn-space-8) var(--bn-space-10);
-  max-width: 320px;
-  width: calc(100% - var(--bn-space-8));
+/* The track and the moving piece of the rule. */
+.spinner-overlay::before,
+.spinner-overlay::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  height: 2px;
 }
 
-/* Plain ring: grey track, one brand-accent arc. No glow, no gradient. */
-.spinner {
-  width: 44px;
-  height: 44px;
-  border: 4px solid var(--bn-gray-lighter);
-  border-top-color: var(--bn-accent);
-  border-radius: 50%;
-  margin: 0 auto var(--bn-space-4);
-  animation: spin 0.8s linear infinite;
+.spinner-overlay::before {
+  left: 0;
+  right: 0;
+  background: var(--bn-rule);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .spinner { animation-duration: 2.4s; }
-  .spinner-content { animation: none; }
-}
-
-.loading-text {
-  color: var(--bn-gray-700);
-  font-size: var(--bn-text-base);
-  font-weight: 600;
-  margin: 0;
-}
-
-.loading-group-name {
-  font-family: var(--bn-font-sans);
-  font-size: var(--bn-text-lg);
-  font-weight: 700;
-  color: var(--bn-accent-dark);
-  letter-spacing: 0;
-  margin-bottom: var(--bn-space-2);
-  line-height: 1.2;
-}
-
-.loading-subtitle {
-  color: var(--bn-gray-500);
-  font-size: var(--bn-text-xs);
-  font-weight: 500;
+.spinner-overlay::after {
+  left: 0;
+  width: 0;
+  background: var(--bn-ink);
+  animation: bn-load-rule 1.4s ease-in-out infinite;
 }
 
 @keyframes spin {
   to { transform: rotate(360deg); }
 }
 
-@keyframes bn-loader-pop {
-  from { opacity: 0; transform: scale(0.92) translateY(8px); }
-  to { opacity: 1; transform: scale(1) translateY(0); }
+@keyframes bn-load-rule {
+  0%   { left: 0; width: 0; }
+  45%  { left: 15%; width: 55%; }
+  100% { left: 100%; width: 0; }
 }
 
-/* Spinner inside main content. Keeps the lighter in-content backdrop, but stays
-   FIXED TO THE VIEWPORT.
-   It was `position: absolute`, which sizes the overlay to the whole content
-   column — measured at 2196px tall on the admin dashboard. The overlay centres
-   its content with flex, so "centred" meant ~1100px down the page: on screen
-   only if you happened to be scrolled to the middle of the section, and
-   completely out of sight at the top or bottom.
-   Fixing the OVERLAY (rather than the .spinner-content inside it) is deliberate:
-   .spinner-content carries a transform animation, so translate-centring would be
-   overridden mid-animation, and this overlay's own `backdrop-filter` makes it a
-   containing block — a `position: fixed` child would anchor to the overlay, not
-   the screen, and nothing would change. */
+@media (prefers-reduced-motion: reduce) {
+  /* No movement: a short ink piece rests at the start of the rule. */
+  .spinner-overlay::after { animation: none; width: 25%; }
+}
+
+.spinner-content {
+  position: absolute;
+  top: 6px;
+  left: var(--bn-load-gutter, 0);
+  right: var(--bn-load-gutter, 0);
+  padding: 0;
+  text-align: center;
+  background: transparent;
+  border: 0;
+}
+
+.spinner-content .spinner,
+.spinner-content .loading-group-name,
+.spinner-content .loading-subtitle {
+  display: none;
+}
+
+.loading-text {
+  margin: 0;
+  font-size: var(--bn-text-xs);
+  font-style: italic;
+  font-weight: 400;
+  line-height: 1.2;
+  color: var(--bn-ink-muted);
+}
+
+.loading-group-name {
+  font-family: var(--bn-font-sans);
+  font-size: var(--bn-text-lg);
+  font-weight: 700;
+  color: var(--bn-ink);
+  line-height: 1.2;
+}
+
+.loading-subtitle {
+  color: var(--bn-ink-muted);
+  font-size: var(--bn-text-xs);
+  font-weight: 500;
+}
+
+/* Inside the signed-in shell: under the top bar, right of the sidebar, text on the content's left gutter. */
 main#mainContent .spinner-overlay,
+.main-content .spinner-overlay,
 .dashboard-content .spinner-overlay,
 .content-section-body .spinner-overlay {
-  position: fixed;
-  inset: 0;
-  border-radius: 0;
+  --bn-load-top: var(--topbar-height, 64px);
+  --bn-load-left: var(--sidebar-width, 0px);
+  --bn-load-gutter: var(--bn-space-8);
+  z-index: 100;
 }
+main#mainContent .spinner-content,
+.main-content .spinner-content,
+.dashboard-content .spinner-content,
+.content-section-body .spinner-content {
+  right: auto;
+  text-align: left;
+}
+@media (max-width: 1024px) {
+  main#mainContent .spinner-overlay,
+  .main-content .spinner-overlay,
+  .dashboard-content .spinner-overlay,
+  .content-section-body .spinner-overlay { --bn-load-left: 0px; }
+}
+@media (max-width: 768px) {
+  main#mainContent .spinner-overlay,
+  .main-content .spinner-overlay,
+  .dashboard-content .spinner-overlay,
+  .content-section-body .spinner-overlay { --bn-load-gutter: var(--bn-space-4); }
+  main#mainContent .spinner-content,
+  .main-content .spinner-content,
+  .dashboard-content .spinner-content,
+  .content-section-body .spinner-content { top: 4px; }
+}
+
+/* Placeholder lines for a card that is still waiting for its rows (use instead of "Loading..." text). */
+.bn-loading-lines {
+  display: flex;
+  flex-direction: column;
+  gap: var(--bn-space-3);
+  padding: var(--bn-space-4) var(--bn-space-4);
+  border-top: 1px solid var(--bn-rule);
+  border-bottom: 1px solid var(--bn-rule);
+}
+.bn-loading-lines > span {
+  display: block;
+  height: 10px;
+  background: var(--bn-rule);
+  border-radius: 1px;
+}
+.bn-loading-lines > span:nth-child(1) { width: 62%; }
+.bn-loading-lines > span:nth-child(2) { width: 88%; }
+.bn-loading-lines > span:nth-child(3) { width: 45%; }
 
 /* ============================================
    TOAST NOTIFICATIONS
@@ -3716,11 +3768,6 @@ button.bn-chip.is-selected { background: var(--bn-accent); border-color: var(--b
 .bn-empty, .bn-empty.empty-state, .empty-state { border-top: 1px solid var(--bn-rule); border-bottom: 1px solid var(--bn-rule); }
 .bn-empty-icon, .empty-state-icon { color: var(--bn-rule-strong); }
 .bn-empty-text, .empty-state-text { color: var(--bn-ink-muted); }
-.spinner-overlay { background: rgba(250, 247, 240, 0.92); }
-.spinner-content { background: var(--bn-paper-raised); border: 1px solid var(--bn-ink); border-radius: var(--bn-radius-md); }
-.spinner { border-color: var(--bn-rule); border-top-color: var(--bn-ink); }
-.loading-text { color: var(--bn-ink); }
-.loading-group-name { color: var(--bn-ink); }
 
 /* --- Sign-in, sign-up, reset, verify, invitation, profile pages: a sheet of paper, not a dark band --- */
 html body { background: var(--bn-paper); }
@@ -3749,3 +3796,77 @@ html body { background: var(--bn-paper); }
 .form-message.error.error { background: var(--bn-danger-light); color: var(--bn-danger-dark); border: 1px solid #DDA9A3; border-radius: var(--bn-radius-md); }
 .form-message.success.success { background: var(--bn-success-light); color: var(--bn-success-dark); border: 1px solid #A9C8AC; border-radius: var(--bn-radius-md); }
 .error-suggestion.error-suggestion { color: var(--bn-danger-dark); }
+
+/* ============================================================================
+   L1b POLISH PASS (owner 2026-12-10 "polish perfect"). Loaded last, so these win.
+   ============================================================================ */
+
+/* --- Totals rows: bold, in the serif, wherever they are (footer, "All types" row, data-bntg-skip rows) --- */
+.table tfoot td, .table tfoot th, .table tr.table-totals td, .table tr.is-total td, table tr.is-total td,
+.table tfoot.totals-gray td, .table tr.table-totals-gray td, .table tr[data-bntg-skip] td,
+.bntg-scroll.bntg-scroll table.bntg.bntg tfoot td,
+.bntg-scroll.bntg-scroll table.bntg.bntg tbody tr.is-total td,
+.bntg-scroll.bntg-scroll table.bntg.bntg tbody tr[data-bntg-skip] td {
+  font-weight: 700;
+  font-family: var(--bn-font-serif);
+  font-variant-numeric: lining-nums tabular-nums;
+  color: var(--bn-ink);
+}
+.table tr.is-total td:first-child, .table tr[data-bntg-skip] td:first-child { font-family: var(--bn-font-sans); }
+@media (min-width: 769px) {
+  .table tr.is-total td, .table tr[data-bntg-skip] td { border-top: 3px double var(--bn-ink); }
+}
+
+/* --- Figure cards: label / figure / small line sit on the same three rows in every card of a row,
+       even when one card has no small line or a longer label (subgrid; older browsers keep the old stacking). --- */
+.bn-stat-label { text-wrap: balance; }
+.bn-stat-sub:empty { display: none; }
+@supports (grid-template-rows: subgrid) {
+  .bn-stat-grid { grid-auto-rows: auto; }
+  .bn-stat-grid > .bn-stat, .bn-stat-grid > .bn-stat-link {
+    display: grid;
+    grid-row: span 3;
+    grid-template-rows: subgrid;
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: var(--bn-space-1);
+    align-content: start;
+    justify-items: start;
+  }
+  .bn-stat-grid > .bn-stat > .bn-stat-label, .bn-stat-grid > .bn-stat-link > .bn-stat-label { grid-row: 1; }
+  .bn-stat-grid > .bn-stat > .bn-stat-value, .bn-stat-grid > .bn-stat-link > .bn-stat-value { grid-row: 2; margin-top: 0; align-self: start; }
+  .bn-stat-grid > .bn-stat > .bn-stat-sub, .bn-stat-grid > .bn-stat-link > .bn-stat-sub { grid-row: 3; }
+  /* An empty small line still holds its row (display:none above would drop it and collapse the row). */
+  .bn-stat-grid > .bn-stat > .bn-stat-sub:empty, .bn-stat-grid > .bn-stat-link > .bn-stat-sub:empty { display: block; }
+}
+@media (max-width: 480px) {
+  .bn-stat-label { letter-spacing: 0.04em; }
+}
+
+/* --- A label with a figure beside it (Cash left, Interest charged): label left, figure right in the serif,
+       the "as of" line muted under the figure. --- */
+.health-figure-row.health-figure-row, .loan-line.loan-line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  column-gap: var(--bn-space-4);
+  row-gap: 2px;
+}
+.health-figure-row.health-figure-row > :first-child, .loan-line.loan-line > :first-child { grid-column: 1; }
+.health-figure-value.health-figure-value, .loan-line-value.loan-line-value { grid-column: 2; text-align: right; }
+.health-figure-row.health-figure-row > .bn-stat-sub, .loan-line.loan-line > .bn-stat-sub { grid-column: 2; text-align: right; }
+
+/* --- Table headings never break letter by letter (a narrow "Details" column read D-E-T-A-I-L-S) --- */
+.bntg-scroll.bntg-scroll table.bntg.bntg thead th { white-space: nowrap; overflow-wrap: normal; word-break: normal; }
+
+/* --- Phone cards: a totals footer is one full-width card with a double rule on top (it shrank to its text) --- */
+@media (max-width: 768px) {
+  .table-responsive tfoot { display: block; width: 100%; }
+  .table-responsive tfoot tr, .table-responsive tr.table-totals {
+    display: block;
+    background: var(--bn-paper-raised) !important;
+    border-top: 3px double var(--bn-ink);
+    border-radius: 0;
+    padding: var(--bn-space-2) 0;
+  }
+  .table-responsive tfoot td, .table-responsive tfoot tr:first-child td, .table-responsive tr.table-totals td { border-top: 0; padding-left: 0; padding-right: 0; }
+}
