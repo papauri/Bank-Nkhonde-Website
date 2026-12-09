@@ -345,6 +345,12 @@ Plan detail and progress live in `.claude/LAUNCH_PLAN.md` (created by the planne
         LIVE DB needs the email_change_requests CREATE TABLE in .claude/MEMBER_EDIT_PLAN.md (plus loans.targetMonth)
         before deploy.
       - 41d8d5c: no unstyled flash between pages (router order, one module copy, Inter link, cache keys 20261223). rc PASS.
+      - 2026-12-10: cb18c14 "The ledger book" (owner: no generic AI look). Paper and ink, ruled rows, Source Serif 4
+        figures, stamps; whole shell + landing; spec in DATES_PLAN L1, memory clean-finance-look. Also DATES_PLAN D2
+        (asOf + date columns on every money screen). 2545e66 SECURITY_PLAN B: bank details with password + emailed code +
+        masked alert to all; Rules-page toasts fixed. Suite 346/0, rc PASS on each.
+        The DB p601229 is the ONLY Bank Nkhonde DB (checked 2026-12-10). The owner said apply needed changes there; all
+        tables and columns are present.
       - NOT browser-verified since d1b95ce. NEXT:
         1. The owner runs `! node tests/browser/full_pass.mjs`.
         2. DATES_PLAN D2.
