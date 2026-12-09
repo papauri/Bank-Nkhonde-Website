@@ -336,7 +336,7 @@ const LOCAL_STYLE_ATTR = "data-spa-page-style";
  * stylesheet <link>s to load before revealing the swapped-in content
  * regardless. Keeps a 404 or a slow CDN from hanging navigation.
  */
-const STYLESHEET_LOAD_TIMEOUT_MS = 1800;
+const STYLESHEET_LOAD_TIMEOUT_MS = 5000; // the loader shows after 180ms; a slow host must not reveal an unstyled page
 
 /**
  * Selector for page-local <style> elements outside the swapped
@@ -642,9 +642,16 @@ async function navigateTo(href, opts = {}) {
   // unstyled — repeat navigations that add zero new links resolve with no
   // delay.
   const newlyAppendedLinks = syncStylesheetLinks(doc, url.href);
+  await waitForStylesheets(newlyAppendedLinks, STYLESHEET_LOAD_TIMEOUT_MS);
+
+  // Owner 2026-12-09: "When loading other pages the CSS looks like there is
+  // no css and then it loads". The outgoing page's local <style> blocks and
+  // body elements used to be swapped BEFORE the wait above, so while a new
+  // stylesheet loaded the old page showed without its own styles (and the new
+  // page's hero/modals appeared unstyled). Swap them only now, in the same
+  // task as the content swap, so the browser never paints a half-styled page.
   swapLocalStyles(doc);
   swapLocalBodyElements(doc);
-  await waitForStylesheets(newlyAppendedLinks, STYLESHEET_LOAD_TIMEOUT_MS);
 
   // The new content is about to become visible in the same spot the loader
   // (if it ever actually showed) occupies — remove it right at the swap.
@@ -656,12 +663,12 @@ async function navigateTo(href, opts = {}) {
     window.history.pushState({bnSpa: true}, "", url.href);
   }
 
-  const {updateActiveNav} = await import("./nav_sql.js?v=20261219");
+  const {updateActiveNav} = await import("./nav_sql.js?v=20261223");
   updateActiveNav(config.nav, config.title);
 
   let mod;
   try {
-    mod = await import(config.module);
+    mod = await import(pageModuleUrl(config, doc, url.href));
   } catch (error) {
     window.location.href = url.href;
     return true;
@@ -723,6 +730,25 @@ function onPopState() {
  * must call the current page's exported init() itself here, once, in
  * addition to on every later swap.
  */
+/**
+ * The URL to import a page module by: the SAME URL the page's own
+ * <script type="module"> tag uses (with its ?v= cache key), resolved against
+ * the page's address. The first load (initSpaRouter) and every in-app visit
+ * (navigateTo) both use this one helper, so they always share ONE module copy
+ * (the one the page's own tag already evaluated), and a deploy's new ?v= is
+ * picked up on in-app navigation too. Falls back to the bare config path.
+ * @param {{module: string}} config PAGE_CONFIG entry.
+ * @param {!Document} pageDoc The page's document (live or freshly fetched).
+ * @param {string} baseHref The page's absolute URL.
+ * @return {string}
+ */
+function pageModuleUrl(config, pageDoc, baseHref) {
+  const modName = config.module.replace(/^\.\//, "");
+  const tag = Array.from(pageDoc.querySelectorAll("script[type=\"module\"][src]"))
+      .find((el) => el.getAttribute("src").split("?")[0].endsWith("/" + modName));
+  return tag ? new URL(tag.getAttribute("src"), baseHref).href : config.module;
+}
+
 export function initSpaRouter() {
   if (routerStarted) return;
   routerStarted = true;
@@ -733,7 +759,7 @@ export function initSpaRouter() {
     // cached module (no re-execution of its top-level code) — but init()
     // itself has not been called yet for this first load, since the page's
     // own guarded bootstrap saw __bnSpa already true and skipped itself.
-    import(PAGE_CONFIG[basename].module)
+    import(pageModuleUrl(PAGE_CONFIG[basename], document, window.location.href))
         .then(async (mod) => {
           currentModule = {basename, mod};
           if (mod && typeof mod.init === "function") {
