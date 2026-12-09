@@ -1,16 +1,16 @@
 /*
- * Bank Nkhonde design system (UI v2, 2026-12-07)
- * Plain finance-tool look: Inter, ink + stone neutrals, ONE petrol accent,
- * white cards with 1px borders, no gradients/glows/shadows (except modals and clickable-card hover).
- * Identity is decided in .claude/UI_V2_PLAN.md section 1.
+ * Bank Nkhonde design system (L1 THE LEDGER BOOK, owner 2026-12-10)
+ * A treasurer's ledger made digital: warm paper, blue-black ink, ruled lines, a serif for headings and every
+ * money figure (lining + tabular numerals), status as stamps (green PAID, red LATE, ochre WAITING).
+ * ONE action colour (deep ink-blue). Flat: no gradients, glows, shadows or pills. Spec: .claude/DATES_PLAN.md "L1".
+ * Fonts (Inter + Source Serif 4) come from the <link> in every page head, not from an @import here.
  */
 
 /* ============================================
-   FONT: Inter (400/500/600/700)
+   FONT: Inter (UI text) + Source Serif 4 (headings, money). Both loaded by each page's <link>.
    ============================================ */
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
-@import url('mobile-modals.css');
-@import url('unified-mobile-nav.css');
+@import url('mobile-modals.css?v=20261224');
+@import url('unified-mobile-nav.css?v=20261224');
 
 /* Global overflow fixes for mobile - prevent border-radius from hiding content */
 @media (max-width: 768px) {
@@ -30,59 +30,71 @@
    DESIGN TOKENS (names are used by every page; only values move)
    ============================================ */
 :root {
-  /* Brand: ONE accent, petrol teal. Primary/dark = ink (text and dark surfaces). */
-  --bn-primary: #1C1917;
-  --bn-primary-dark: #0C0A09;
-  --bn-primary-light: #292524;
-  --bn-accent: #0E5E6F;
-  --bn-accent-dark: #0B4C5A;      /* hover; also text on tints */
-  --bn-accent-light: #B9D6DC;     /* tint border */
-  --bn-accent-subtle: #E7F1F3;    /* tint background */
-  --bn-accent-hover: #0B4C5A;
-  --bn-accent-pressed: #093E4A;
-  --bn-accent-tint: #E7F1F3;
-  --bn-accent-border: #B9D6DC;
+  /* Brand: ONE action colour, deep ink-blue. Primary/dark = blue-black ink (text and dark surfaces). */
+  --bn-primary: #1C2B3A;
+  --bn-primary-dark: #111C27;
+  --bn-primary-light: #2A3B4D;
+  --bn-accent: #1B4F72;
+  --bn-accent-dark: #143D58;      /* hover; also text on tints */
+  --bn-accent-light: #BFD0DE;     /* tint border */
+  --bn-accent-subtle: #E8EEF3;    /* tint background */
+  --bn-accent-hover: #143D58;
+  --bn-accent-pressed: #0F2F45;
+  --bn-accent-tint: #E8EEF3;
+  --bn-accent-border: #BFD0DE;
 
-  /* Ink and stone neutrals */
-  --bn-dark: #1C1917;
-  --bn-dark-secondary: #44403C;
-  --bn-text-secondary: #44403C;
-  --bn-text-muted: #78716C;
-  --bn-gray-900: #1C1917;
-  --bn-gray-800: #292524;
-  --bn-gray-700: #44403C;
-  --bn-gray-600: #57534E;
-  --bn-gray-500: #78716C;
-  --bn-gray: #78716C;
-  --bn-gray-400: #A8A29E;
-  --bn-gray-300: #D6D3D1;
-  --bn-gray-light: #D6D3D1;
-  --bn-gray-200: #E7E5E4;
-  --bn-gray-lighter: #E7E5E4;
-  --bn-gray-100: #F5F5F4;
-  --bn-gray-50: #FAFAF9;
-  --bn-white: #FFFFFF;
-  --bn-off-white: #F5F5F4;        /* page surface */
+  /* Ledger tokens (L1): paper, ink, ruled lines, stamp inks */
+  --bn-paper: #FAF7F0;            /* page */
+  --bn-paper-raised: #FFFDF8;     /* surfaces: cards, inputs, modals */
+  --bn-ink: #1C2B3A;              /* text */
+  --bn-ink-muted: #5A6C80;        /* labels, dates, helper text (5.1:1 on paper) */
+  --bn-rule: #D9DFE5;             /* soft blue-grey ruled-paper line */
+  --bn-rule-strong: #7C8DA0;      /* input outlines, strong dividers (3:1) */
+  --bn-red-ink: #A8201A;          /* overdue, owed, refused */
+  --bn-green-ink: #1E6B3A;        /* PAID */
+  --bn-ochre: #8F5E00;            /* WAITING */
+  --bn-font-serif: 'Source Serif 4', Georgia, 'Times New Roman', serif;
 
-  /* Status: meaning only. -light = tint background, -dark = text on that tint. */
-  --bn-success: #15803D;
-  --bn-success-light: #DCFCE7;
-  --bn-success-dark: #166534;
-  --bn-warning: #B45309;
-  --bn-warning-light: #FEF3C7;
-  --bn-warning-dark: #92400E;
-  --bn-danger: #B91C1C;
-  --bn-danger-light: #FEE2E2;
-  --bn-danger-dark: #991B1B;
+  /* Ink and paper neutrals (blue-grey ink, warm paper). Every step is defined: -200/-300/-500/-600 too. */
+  --bn-dark: #1C2B3A;
+  --bn-dark-secondary: #3F5163;
+  --bn-text-secondary: #3F5163;
+  --bn-text-muted: #5A6C80;
+  --bn-gray-900: #1C2B3A;
+  --bn-gray-800: #2A3B4D;
+  --bn-gray-700: #3F5163;
+  --bn-gray-600: #4A5D70;
+  --bn-gray-500: #5A6C80;
+  --bn-gray: #5A6C80;
+  --bn-gray-400: #7C8DA0;
+  --bn-gray-300: #B8C3CD;
+  --bn-gray-light: #B8C3CD;
+  --bn-gray-200: #D9DFE5;
+  --bn-gray-lighter: #D9DFE5;
+  --bn-gray-100: #F1EEE5;
+  --bn-gray-50: #F6F3EA;
+  --bn-white: #FFFDF8;            /* raised paper (also text on accent fills) */
+  --bn-off-white: #FAF7F0;        /* page paper */
+
+  /* Status inks: meaning only. -light = faint wash, -dark = text on that wash. */
+  --bn-success: #1E6B3A;
+  --bn-success-light: #E3EDE3;
+  --bn-success-dark: #17542D;
+  --bn-warning: #8F5E00;
+  --bn-warning-light: #F6ECD2;
+  --bn-warning-dark: #6F4800;
+  --bn-danger: #A8201A;
+  --bn-danger-light: #F5E0DC;
+  --bn-danger-dark: #8A1914;
   /* No separate "info" colour: information uses the one accent. */
-  --bn-info: #0E5E6F;
-  --bn-info-light: #E7F1F3;
+  --bn-info: #1B4F72;
+  --bn-info-light: #E8EEF3;
 
   /* Legacy glass tokens (kept so old rules parse; all solid) */
-  --glass-bg: #FFFFFF;
-  --glass-bg-dark: #1C1917;
-  --glass-border: #E7E5E4;
-  --glass-border-dark: #292524;
+  --glass-bg: #FFFDF8;
+  --glass-bg-dark: #1C2B3A;
+  --glass-border: #D9DFE5;
+  --glass-border-dark: #2A3B4D;
   --glass-blur: 0px;
 
   /* No gradients: each name resolves to a flat colour (valid in background-image contexts). */
@@ -97,19 +109,19 @@
   --bn-shadow-sm: 0 0 0 0 transparent;
   --bn-shadow-md: 0 0 0 0 transparent;
   --bn-shadow-lg: 0 0 0 0 transparent;
-  --bn-shadow-xl: 0 12px 32px rgba(28, 25, 23, 0.18);
+  --bn-shadow-xl: 0 8px 24px rgba(28, 43, 58, 0.18);
   --bn-shadow-glow: 0 0 0 0 transparent;
   --bn-shadow-inset: 0 0 0 0 transparent;
-  --bn-shadow-hover: 0 1px 2px rgba(28, 25, 23, 0.06);
-  --bn-shadow-modal: 0 12px 32px rgba(28, 25, 23, 0.18);
+  --bn-shadow-hover: 0 0 0 0 transparent;
+  --bn-shadow-modal: 0 8px 24px rgba(28, 43, 58, 0.18);
 
-  /* Radius: 10 cards and panels, 8 controls, 12 modals. */
-  --bn-radius-sm: 6px;
-  --bn-radius-md: 8px;
-  --bn-radius-lg: 10px;
-  --bn-radius-xl: 10px;
-  --bn-radius-2xl: 12px;
-  --bn-radius-3xl: 12px;
+  /* Radius: a book has square corners. 2-4px everywhere; full only for avatars and dots. */
+  --bn-radius-sm: 2px;
+  --bn-radius-md: 3px;
+  --bn-radius-lg: 4px;
+  --bn-radius-xl: 4px;
+  --bn-radius-2xl: 4px;
+  --bn-radius-3xl: 4px;
   --bn-radius-full: 9999px;
   
   /* Spacing Scale - 4px base */
@@ -794,19 +806,19 @@ p {
 
 .alert-success {
   background: var(--bn-success-light);
-  border-color: #86EFAC;
+  border-color: #A9C8AC;
   color: var(--bn-success-dark);
 }
 
 .alert-warning {
   background: var(--bn-warning-light);
-  border-color: #FCD34D;
+  border-color: #D9C07A;
   color: var(--bn-warning-dark);
 }
 
 .alert-danger {
   background: var(--bn-danger-light);
-  border-color: #FCA5A5;
+  border-color: #DDA9A3;
   color: var(--bn-danger-dark);
 }
 
@@ -1206,7 +1218,7 @@ table.data-table tbody tr:last-child td {
   position: fixed;
   inset: 0;
   /* Light, calm backdrop that matches the page (--bn-off-white), not a dark scrim. */
-  background: rgba(245, 245, 244, 0.85);
+  background: rgba(250, 247, 240, 0.85);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1769,7 +1781,7 @@ main#mainContent .spinner-overlay,
   display: none;
   position: fixed;
   inset: 0;
-  background: rgba(28, 25, 23, 0.45);
+  background: rgba(28, 43, 58, 0.45);
   z-index: var(--z-modal);
   padding: var(--bn-space-4);
   align-items: center;
@@ -2190,11 +2202,11 @@ main#mainContent .spinner-overlay,
    one invisible colour for another. Literal Tailwind red-300 / green-300 —
    ~7:1 and ~11:1 on this panel's background. */
 .bn-info-panel .hero-stat-popover-row.overdue span:last-child {
-  color: #FCA5A5;
+  color: #F0B5AE;
 }
 
 .bn-info-panel .hero-stat-popover-row.on-time span:last-child {
-  color: #86EFAC;
+  color: #A9D6B0;
 }
 
 .bn-info-action {
@@ -3082,7 +3094,7 @@ button.bn-chip.is-selected {
   height: 18px;
   border-radius: 50%;
   background: var(--bn-white);
-  box-shadow: 0 1px 2px rgba(28, 25, 23, 0.2);
+  box-shadow: 0 1px 2px rgba(28, 43, 58, 0.2);
   transition: transform var(--bn-transition-fast);
 }
 .bn-switch input:checked + .bn-switch-track { background: var(--bn-accent); }
@@ -3374,3 +3386,366 @@ html.bntg-locked, html.bntg-locked body { overflow: hidden !important; }
   .bntg-scroll.bntg-scroll table.bntg.bntg tbody td .bntg-menu :is(.btn, button) { justify-content: flex-start; width: 100%; }
   .bntg-scroll.bntg-scroll table.bntg.bntg tbody tr td.bntg-menu-open { z-index: 6; }
 }
+
+/* ============================================================================
+   L1 THE LEDGER BOOK (owner 2026-12-10): paper, ink, ruled lines, serif figures, stamps.
+   Appended LAST so it wins on equal specificity; rules that later sheets (pages.css, admin-layout.css) or a page's
+   own <style> also set use a doubled class (.x.x) to win. Tokens are in :root at the top of this file.
+   Contrast (on --bn-paper #FAF7F0): ink 13:1, muted ink 5.1:1, green 6.1:1, red 6.8:1, ochre 5.2:1, accent 8:1.
+   ============================================================================ */
+html, body { background: var(--bn-paper); color: var(--bn-ink); }
+::selection { background: var(--bn-accent-light); color: var(--bn-ink); }
+a { color: var(--bn-accent); }
+
+/* --- Serif: headings and every money figure (lining + tabular numerals) --- */
+h1, h2, h3, h4, h5, h6,
+.bn-page-title, .bn-section-title, .content-section-title, .card-title, .modal-title, .message-modal-title,
+.empty-state-title, .topbar-title, .topbar-title-main, .sidebar-logo-text, .loading-group-name,
+.notification-header-title, .toast-title {
+  font-family: var(--bn-font-serif);
+  font-weight: 600;
+  letter-spacing: 0;
+}
+h1 { font-size: 1.5rem; }
+h2 { font-size: 1.25rem; }
+h3 { font-size: 1.125rem; }
+
+.stat-value, .page-stat-value, .info-card-value, .bn-stat-value, .number-display, .list-item-amount, .list-item-value,
+.drill-total, .penalty-amount, .fin-kpi-value, .rules-stat-value, .quick-stat-value, .summary-value,
+.acct-category-amount, .due-payment-amount, .financial-value, .followup-amount, .followup-summary-value,
+.group-stat-value, .gs-figure-value, .health-card-value, .health-figure-value, .loan-line-value, .payment-amount,
+.payment-amount-value, .payment-summary-total, .payment-value-lg, .payment-value-md, .payment-value-sm,
+.sched-amount, .stat-modal-item-amount, .upcoming-instalment-amount, .exit-line-value, .inv-value,
+.table td.cell-right, .table td.num, .data-table td.num, .data-table td.cell-right,
+.table tfoot td, .table tr.table-totals td, .quick-amount-btn-amount {
+  font-family: var(--bn-font-serif);
+  font-variant-numeric: lining-nums tabular-nums;
+  font-feature-settings: "lnum" 1, "tnum" 1;
+}
+.stat-value, .page-stat-value, .info-card-value, .bn-stat-value, .fin-kpi-value, .rules-stat-value, .quick-stat-value {
+  font-weight: 600;
+  letter-spacing: 0;
+}
+table, .table, .data-table { font-variant-numeric: lining-nums tabular-nums; }
+.currency { opacity: 1; font-weight: 500; }
+
+/* --- Figure cards: a ledger header band. Ink rule on top, thin ruled cells, no boxes, no shadows --- */
+.bn-stat-grid, .card-grid, .dashboard-content .page-stats.page-stats, .rules-stat-grid.rules-stat-grid {
+  gap: 0;
+  border-top: 2px solid var(--bn-ink);
+  border-right: 1px solid var(--bn-rule);
+  background: transparent;
+}
+.bn-stat.bn-stat, .bn-stat-link.bn-stat-link, .info-card.info-card, .dashboard-content .page-stat.page-stat,
+.rules-stat-card.rules-stat-card, .page-stat-card.page-stat-card, .stat-card.stat-card {
+  background: transparent;
+  border: 0;
+  border-left: 1px solid var(--bn-rule);
+  border-bottom: 1px solid var(--bn-rule);
+  border-radius: 0;
+  box-shadow: none;
+  padding: var(--bn-space-3) var(--bn-space-4);
+  min-height: 88px;
+}
+.bn-stat-link.bn-stat-link:hover, .bn-stat-link.bn-stat-link:focus-visible,
+.info-card.info-card:is(a[href], button, [role="button"], .is-clickable):hover,
+.info-card.info-card:is(a[href], button, [role="button"], .is-clickable):focus-visible,
+.dashboard-content .page-stat.page-stat:is(a[href], button, [role="button"], .is-clickable, .clickable-stat):hover,
+.dashboard-content .page-stat.page-stat:is(a[href], button, [role="button"], .is-clickable, .clickable-stat):focus-visible {
+  background: var(--bn-paper-raised);
+  border-color: var(--bn-rule);
+  box-shadow: inset 3px 0 0 var(--bn-accent);
+}
+.bn-stat-label, .stat-label, .info-card-title, .rules-stat-label.rules-stat-label,
+.dashboard-content .page-stat-label.page-stat-label, .page-stat-label {
+  font-family: var(--bn-font-sans);
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--bn-ink-muted);
+}
+.bn-stat-value, .info-card-value, .page-stat-value, .dashboard-content .page-stat-value.page-stat-value, .stat-value {
+  font-size: 1.5rem;
+  line-height: 1.2;
+  color: var(--bn-ink);
+}
+.bn-stat-value.is-danger, .page-stat-value.danger, .stat-value.danger, .dashboard-content .page-stat-value.danger.danger { color: var(--bn-red-ink); }
+.bn-stat-sub, .info-card-meta, .stat-change {
+  font-size: 0.8125rem;
+  font-style: italic;
+  line-height: 1.4;
+  color: var(--bn-ink-muted);
+}
+.info-card-footer { border-top-color: var(--bn-rule); }
+.bn-stat-link::after { border-color: var(--bn-ink-muted); }
+@media (max-width: 480px) {
+  .bn-stat-value, .info-card-value, .page-stat-value, .dashboard-content .page-stat-value.page-stat-value { font-size: 1.125rem; }
+  .bn-stat.bn-stat, .bn-stat-link.bn-stat-link, .info-card.info-card, .dashboard-content .page-stat.page-stat { padding: var(--bn-space-3); min-height: 80px; }
+}
+
+/* --- Sections: a book section is a serif heading with a rule under it, not a boxed card --- */
+.bn-section.bn-section, .content-section.content-section {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  padding: 0;
+  margin-bottom: var(--bn-space-8);
+  overflow: visible;
+}
+.bn-section-head.bn-section-head, .content-section-header.content-section-header {
+  padding: 0 0 var(--bn-space-2);
+  margin: 0 0 var(--bn-space-3);
+  border-bottom: 1px solid var(--bn-ink);
+}
+.bn-section-title, .dashboard-content .content-section-title, .content-section h2 {
+  font-size: 1.25rem;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--bn-ink);
+}
+.bn-section-body.bn-section-body, .content-section-body.content-section-body, .content-section-body.modern.modern {
+  padding: 0;
+  background: transparent;
+  border-radius: 0;
+}
+.bn-section-desc, .bn-page-context { color: var(--bn-ink-muted); }
+.bn-page-title { font-size: 1.5rem; }
+.card, .glass-card, .member-card, .rules-container {
+  background: var(--bn-paper-raised);
+  border: 1px solid var(--bn-rule);
+  border-radius: var(--bn-radius-lg);
+  box-shadow: none;
+}
+.card-header, .card-footer { border-color: var(--bn-rule); }
+
+/* --- Tables: ruled book rows. Thin rule under every row; double rule under the header and above totals --- */
+.table-container.table-container {
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--bn-ink);
+  border-radius: 0;
+}
+.table, .data-table table, table.data-table { background: transparent; }
+.table th, .data-table table th, table.data-table th {
+  background: var(--bn-paper-raised);
+  font-size: 0.75rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--bn-ink-muted);
+  border-bottom: 3px double var(--bn-ink);
+}
+.table td, .data-table table td, table.data-table td { border-bottom: 1px solid var(--bn-rule); }
+.table tbody tr:last-child td, .data-table table tbody tr:last-child td, table.data-table tbody tr:last-child td { border-bottom: 1px solid var(--bn-rule); }
+.table tfoot td, .table tr.table-totals td, .table tfoot.totals-gray td, .table tr.table-totals-gray td {
+  background: transparent;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  color: var(--bn-ink);
+  border-top: 3px double var(--bn-ink);
+  border-bottom: 0;
+}
+.table tfoot tr:first-child td, .table tr.table-totals td { border-top: 3px double var(--bn-ink); }
+.table .cell-danger, .data-table .cell-danger { color: var(--bn-red-ink); }
+.table .cell-success, .data-table .cell-success { color: var(--bn-green-ink); }
+.table .cell-warning, .data-table .cell-warning { color: var(--bn-ochre); }
+.table tbody tr.is-clickable:hover, .data-table table tbody tr.is-clickable:hover, table.data-table tbody tr.is-clickable:hover { background: var(--bn-paper-raised); }
+
+@media (min-width: 769px) {
+  :is(.table-container:not(.bntg-cards) .table.table, .table-container:not(.bntg-cards) table.data-table.data-table, .table-container:not(.bntg-cards) .data-table.data-table table) thead th {
+    background: var(--bn-paper-raised);
+    color: var(--bn-ink-muted);
+    font-size: 0.75rem; letter-spacing: 0.06em; text-transform: uppercase;
+    border-right: 0; border-bottom: 3px double var(--bn-ink);
+  }
+  .bntg-scroll.bntg-scroll table.bntg.bntg thead th {
+    background: var(--bn-paper-raised);
+    color: var(--bn-ink-muted);
+    font-size: 0.75rem; letter-spacing: 0.06em; text-transform: uppercase;
+    border-right: 0; border-bottom: 3px double var(--bn-ink);
+  }
+  :is(.bntg-scroll.bntg-scroll table.bntg.bntg, .table-container:not(.bntg-cards) .table.table, .table-container:not(.bntg-cards) table.data-table.data-table, .table-container:not(.bntg-cards) .data-table.data-table table) tbody td {
+    border-right: 0; border-bottom: 1px solid var(--bn-rule);
+  }
+  .bntg-scroll.bntg-scroll table.bntg.bntg tbody td { background: var(--bn-paper-raised); }
+  .bntg-scroll.bntg-scroll table.bntg.bntg tbody tr:last-child td { border-bottom: 1px solid var(--bn-rule); }
+  .bntg-scroll.bntg-scroll table.bntg.bntg tfoot td {
+    background: var(--bn-paper-raised); font-weight: 600; font-size: 0.9375rem; color: var(--bn-ink);
+    border-top: 3px double var(--bn-ink); border-bottom: 0; border-right: 0; height: var(--bn-row-h); padding: 0 var(--bn-cell-x);
+    font-family: var(--bn-font-serif); font-variant-numeric: lining-nums tabular-nums; vertical-align: middle;
+  }
+  .bntg-scroll.bntg-scroll table.bntg.bntg tbody tr td:first-child,
+  .bntg-scroll.bntg-scroll table.bntg.bntg thead tr th:first-child { border-right: 1px solid var(--bn-rule); }
+  .bntg-scroll.bntg-scroll table.bntg.bntg tbody tr:hover td { background: var(--bn-gray-100); }
+  :is(.bntg-scroll.bntg-scroll table.bntg.bntg, .table-container:not(.bntg-cards) .table.table, .table-container:not(.bntg-cards) table.data-table.data-table, .table-container:not(.bntg-cards) .data-table.data-table table) tbody td:is(.cell-right, .num) {
+    font-size: 0.9375rem; font-weight: 500;
+  }
+  .bntg-scroll.bntg-scroll table.bntg.bntg tbody tr td.bntg-pin,
+  .bntg-scroll.bntg-scroll table.bntg.bntg thead tr th.bntg-pin { border-left: 1px solid var(--bn-rule); }
+}
+.bntg-empty, .bntg-layer .table-container.bntg-scroll { border-color: var(--bn-rule); }
+.bntg-switch, .bntg-size { border-radius: var(--bn-radius-md); border-color: var(--bn-rule-strong); }
+.bntg-count { color: var(--bn-ink); }
+.bntg-hint, .bntg-pager, .bntg-pager-info { color: var(--bn-ink-muted); }
+.bntg-cards tbody tr { background: var(--bn-paper-raised); border-color: var(--bn-rule); }
+
+/* --- Stamps: status is a rubber stamp. PAID green ink, LATE red ink, WAITING ochre. No fill, no pill, no tilt --- */
+.badge-success, .badge-danger, .badge-warning,
+.bn-chip.bn-chip-success, .bn-chip.bn-chip-danger, .bn-chip.bn-chip-warning,
+body .status-badge.completed, body .status-badge.success, body .status-badge.paid,
+body .status-badge.unpaid, body .status-badge.danger, body .status-badge.late, body .status-badge.overdue,
+body .status-badge.pending, body .status-badge.partial, body .status-badge.waiting,
+.status-pill.is-success, .status-pill.is-danger, .status-pill.is-warning {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  background: transparent;
+  border: 1.5px solid currentColor;
+  border-radius: 3px;
+  font-family: var(--bn-font-sans);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  line-height: 1.4;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.badge-success, .bn-chip.bn-chip-success, body .status-badge.completed, body .status-badge.success, body .status-badge.paid, .status-pill.is-success { color: var(--bn-green-ink); }
+.badge-danger, .bn-chip.bn-chip-danger, body .status-badge.unpaid, body .status-badge.danger, body .status-badge.late, body .status-badge.overdue, .status-pill.is-danger { color: var(--bn-red-ink); }
+.badge-warning, .bn-chip.bn-chip-warning, body .status-badge.pending, body .status-badge.partial, body .status-badge.waiting, .status-pill.is-warning { color: var(--bn-ochre); }
+
+/* Everything that is not a status (counts, month labels, "You", plan labels, upcoming) is plain muted text */
+.badge, .badge-primary, .badge-info, .badge-neutral, .bn-chip, .bn-chip-info, .bn-chip-neutral, .bn-tab-count,
+.status-pill, .code-status, body .status-badge, body .status-badge.upcoming, body .status-badge.not_in_cycle {
+  background: transparent;
+  border-radius: 0;
+}
+.badge-primary, .badge-info, .badge-neutral, .bn-chip.bn-chip-info, .bn-chip.bn-chip-neutral, .bn-chip:not(button):not([class*="bn-chip-success"]):not([class*="bn-chip-danger"]):not([class*="bn-chip-warning"]),
+.status-pill, .status-pill.is-info, .code-status, body .status-badge.upcoming, body .status-badge.not_in_cycle {
+  padding: 0;
+  border: 0;
+  color: var(--bn-ink-muted);
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: none;
+}
+body .status-badge { padding: 0; border: 0; color: var(--bn-ink-muted); font-weight: 600; }
+body .status-badge.completed, body .status-badge.success, body .status-badge.paid,
+body .status-badge.unpaid, body .status-badge.danger, body .status-badge.late, body .status-badge.overdue,
+body .status-badge.pending, body .status-badge.partial, body .status-badge.waiting { padding: 1px 7px; border: 1.5px solid currentColor; font-weight: 700; }
+.badge-success, .badge-danger, .badge-warning, .bn-chip.bn-chip-success, .bn-chip.bn-chip-danger, .bn-chip.bn-chip-warning, .status-pill.is-success, .status-pill.is-danger, .status-pill.is-warning { border-radius: 3px; }
+.bn-tab-count { min-width: 0; padding: 0; color: var(--bn-ink-muted); font-weight: 600; }
+.bn-tab.is-selected .bn-tab-count, .bn-tab[aria-selected="true"] .bn-tab-count, .action-tab.active .bn-tab-count { background: transparent; color: var(--bn-accent); }
+.badge-dot.success::before { background: var(--bn-green-ink); }
+.badge-dot.warning::before { background: var(--bn-ochre); }
+.badge-dot.danger::before { background: var(--bn-red-ink); }
+.badge-dot.info::before { background: var(--bn-accent); }
+
+/* Filter chips (buttons) stay tappable: a small ruled box, the chosen one inked */
+button.bn-chip {
+  background: var(--bn-paper-raised);
+  border: 1px solid var(--bn-rule-strong);
+  border-radius: var(--bn-radius-md);
+  color: var(--bn-ink);
+  padding: 0 var(--bn-space-3);
+}
+button.bn-chip:hover { border-color: var(--bn-accent); }
+button.bn-chip.is-selected { background: var(--bn-accent); border-color: var(--bn-accent); color: var(--bn-white); }
+
+/* --- Tabs: ink-underlined, the open one is the bookmark --- */
+.bn-tabs { border-bottom: 1px solid var(--bn-ink); }
+.bn-tab { color: var(--bn-ink-muted); }
+.bn-tab:hover { color: var(--bn-ink); }
+.bn-tab.is-selected, .bn-tab[aria-selected="true"] { color: var(--bn-ink); border-bottom: 3px solid var(--bn-accent); }
+
+/* --- Buttons: flat, ink outlines, 4px max corners. Primary = solid action ink --- */
+.btn { border-radius: var(--bn-radius-lg); letter-spacing: 0.01em; }
+.btn-primary, .btn-accent { background: var(--bn-accent); border-color: var(--bn-accent); color: var(--bn-white); }
+.btn-primary:hover:not(:disabled), .btn-accent:hover:not(:disabled) { background: var(--bn-accent-hover); border-color: var(--bn-accent-hover); }
+.btn-secondary { background: transparent; border: 1px solid var(--bn-ink); color: var(--bn-ink); }
+.btn-secondary:hover:not(:disabled) { background: var(--bn-gray-100); border-color: var(--bn-ink); color: var(--bn-ink); }
+.btn-ghost { color: var(--bn-accent); }
+.btn-danger { background: var(--bn-red-ink); border-color: var(--bn-red-ink); }
+.btn-danger:hover:not(:disabled) { background: var(--bn-danger-dark); border-color: var(--bn-danger-dark); }
+.btn-success { background: var(--bn-green-ink); border-color: var(--bn-green-ink); }
+.btn-success:hover:not(:disabled) { background: var(--bn-success-dark); border-color: var(--bn-success-dark); }
+
+/* --- Forms: ruled boxes on raised paper, ink focus ring, no glow --- */
+.form-label { color: var(--bn-ink); }
+.form-input, .form-select, .form-textarea {
+  background-color: var(--bn-paper-raised);
+  border: 1px solid var(--bn-rule-strong);
+  border-radius: var(--bn-radius-md);
+  color: var(--bn-ink);
+}
+.form-input:focus, .form-select:focus, .form-textarea:focus {
+  border-color: var(--bn-accent);
+  box-shadow: none;
+  outline: 2px solid var(--bn-accent);
+  outline-offset: 1px;
+}
+.form-input::placeholder, .form-textarea::placeholder { color: var(--bn-ink-muted); }
+.form-input:disabled, .form-select:disabled, .form-textarea:disabled { background-color: var(--bn-gray-100); color: var(--bn-ink-muted); }
+.form-error-message { color: var(--bn-red-ink); }
+.form-success-message { color: var(--bn-green-ink); }
+.bntg-f { border-color: var(--bn-rule-strong); border-radius: var(--bn-radius-sm); }
+.bntg-f:focus { outline: 2px solid var(--bn-accent); outline-offset: 1px; }
+:where(a, button, [role="button"], [tabindex]):focus-visible { outline-color: var(--bn-accent); }
+
+/* --- Alerts: a margin note, not a tinted pill --- */
+.alert { border-radius: var(--bn-radius-md); border-width: 1px 1px 1px 4px; }
+
+/* --- Toasts, dropdowns, popovers, empty states, loading --- */
+.toast { border-radius: var(--bn-radius-md); background: var(--bn-paper-raised); border-color: var(--bn-rule); border-left-color: var(--bn-ink-muted); }
+.toast.toast-success { border-left-color: var(--bn-green-ink); }
+.toast.toast-warning { border-left-color: var(--bn-ochre); }
+.toast.toast-danger { border-left-color: var(--bn-red-ink); }
+.toast.toast-info { border-left-color: var(--bn-accent); }
+.toast-icon { border-radius: var(--bn-radius-sm); background: transparent !important; border: 1.5px solid currentColor; }
+.toast.toast-success .toast-icon { color: var(--bn-green-ink); }
+.toast.toast-warning .toast-icon { color: var(--bn-ochre); }
+.toast.toast-danger .toast-icon { color: var(--bn-red-ink); }
+.toast.toast-info .toast-icon { color: var(--bn-accent); }
+.toast-title, .toast-message { color: var(--bn-ink); }
+.notification-dropdown, .bn-more-menu, .bntg-menu { background: var(--bn-paper-raised); border-color: var(--bn-ink); border-radius: var(--bn-radius-md); }
+.notification-header { border-bottom: 1px solid var(--bn-ink); }
+.bn-more-item { border-radius: var(--bn-radius-sm); }
+.bn-more-item:hover { background: var(--bn-gray-100); box-shadow: inset 3px 0 0 var(--bn-accent); }
+.bn-empty, .bn-empty.empty-state, .empty-state { border-top: 1px solid var(--bn-rule); border-bottom: 1px solid var(--bn-rule); }
+.bn-empty-icon, .empty-state-icon { color: var(--bn-rule-strong); }
+.bn-empty-text, .empty-state-text { color: var(--bn-ink-muted); }
+.spinner-overlay { background: rgba(250, 247, 240, 0.92); }
+.spinner-content { background: var(--bn-paper-raised); border: 1px solid var(--bn-ink); border-radius: var(--bn-radius-md); }
+.spinner { border-color: var(--bn-rule); border-top-color: var(--bn-ink); }
+.loading-text { color: var(--bn-ink); }
+.loading-group-name { color: var(--bn-ink); }
+
+/* --- Sign-in, sign-up, reset, verify, invitation, profile pages: a sheet of paper, not a dark band --- */
+html body { background: var(--bn-paper); }
+.login-card.login-card, .reset-container.reset-container, .registration-container.registration-container,
+.verify-container.verify-container, .invitation-container.invitation-container, .profile-container.profile-container {
+  background: var(--bn-paper-raised);
+  border: 1px solid var(--bn-ink);
+  border-radius: var(--bn-radius-lg);
+  box-shadow: none;
+}
+.reset-header.reset-header, .registration-header.registration-header, .verify-header.verify-header,
+.invitation-header.invitation-header, .profile-header.profile-header {
+  background: var(--bn-paper-raised);
+  border-bottom: 3px double var(--bn-ink);
+}
+.reset-header.reset-header h1, .registration-title.registration-title, .verify-header.verify-header h1,
+.invitation-header.invitation-header h1, .profile-header.profile-header h1,
+.registration-logo-text.registration-logo-text { color: var(--bn-ink); font-family: var(--bn-font-serif); }
+.reset-header.reset-header p, .registration-subtitle.registration-subtitle, .verify-header.verify-header p,
+.invitation-header.invitation-header p, .profile-header.profile-header p { color: var(--bn-ink-muted); }
+.brand-logo-text.brand-logo-text { font-family: var(--bn-font-serif); font-weight: 600; font-size: 1.25rem; color: var(--bn-ink); }
+.registration-logo-icon.registration-logo-icon, .brand-logo-icon.brand-logo-icon { background: var(--bn-ink); }
+.registration-logo-icon.registration-logo-icon svg { color: var(--bn-white); }
+.brand-logo.brand-logo { border-bottom: 3px double var(--bn-ink); }
+.step-indicator.step-indicator { background: var(--bn-paper); border-bottom-color: var(--bn-ink); }
+.form-message.error.error { background: var(--bn-danger-light); color: var(--bn-danger-dark); border: 1px solid #DDA9A3; border-radius: var(--bn-radius-md); }
+.form-message.success.success { background: var(--bn-success-light); color: var(--bn-success-dark); border: 1px solid #A9C8AC; border-radius: var(--bn-radius-md); }
+.error-suggestion.error-suggestion { color: var(--bn-danger-dark); }

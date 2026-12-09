@@ -114,10 +114,29 @@ const pendingPaymentsList = () => document.getElementById("pendingPaymentsList")
 const spinner = () => document.getElementById("spinner");
 
 // ── Init ─────────────────────────────────────────────────────────────────────
+/**
+ * DATES_PLAN D2: "Month" and "Paid on" headings before "Actions". The page HTML is shared with a restyle, so they
+ * are added here (once) before the grid reads the head. Before Actions so the page's nth-child(6) Details width
+ * rule still hits Details.
+ * @param {?HTMLTableElement} table
+ */
+function addPaymentDateHeads(table) {
+  const row = table && table.tHead && table.tHead.rows[0];
+  const actions = row && row.cells[row.cells.length - 1];
+  if (!actions || row.querySelector("th[data-d2]")) return;
+  for (const label of ["Month", "Paid on"]) {
+    const th = document.createElement("th");
+    th.dataset.d2 = "date";
+    th.textContent = label;
+    actions.before(th);
+  }
+}
+
 export async function init() {
   setupEventListeners();
   // Spreadsheet view of the payments list. This page has no pager of its own, so the grid pages it (10/25/50/All).
   const paymentsTable = pendingPaymentsList()?.closest("table");
+  addPaymentDateHeads(paymentsTable);
   if (paymentsTable) enhanceTable(paymentsTable, { label: "Payments" });
   // "Money by type" (C15): a "?" on each column; every head sorts and the All row (a totals row) always stays last.
   const byTypeTable = document.getElementById("moneyByTypeTable");
@@ -643,11 +662,46 @@ function openTypeTab(type) {
   document.getElementById("paymentsListSection")?.scrollIntoView({behavior: "smooth", block: "start"});
 }
 
+/**
+ * DATES_PLAN D2: the line under "Money by type" saying which period each figure covers and when it is true, read
+ * from the server reply (period, year, month, cycleSince, asOf). Owed figures (Due so far .. Overdue) cover this
+ * month, or this year so far; "Received in period" covers this month, this year, or since the last share-out.
+ * @param {HTMLElement} body the table body (the line goes right after the table box)
+ */
+function renderByTypeWhen(body) {
+  const box = body.closest(".money-by-type") || body.closest("table");
+  if (!box || !box.parentElement) return;
+  let line = box.parentElement.querySelector(":scope > .bn-stat-sub[data-as-of]");
+  if (!line) {
+    line = document.createElement("p");
+    line.className = "bn-stat-sub";
+    line.dataset.asOf = "";
+    box.after(line);
+  }
+  const d = byTypeData;
+  if (!d || !d.asOf) {
+    line.textContent = "";
+    return;
+  }
+  const today = formatDateTime(String(d.asOf).slice(0, 10));
+  let text;
+  if (d.period === "month") {
+    text = `For ${d.month} ${d.year}`;
+  } else {
+    const received = d.period === "year"
+      ? `1 Jan ${d.year} – ${today}`
+      : (d.cycleSince ? `${formatDateTime(d.cycleSince)} (last share-out) – ${today}` : `all time to ${today}`);
+    text = `Owed: ${d.year} so far. Received: ${received}`;
+  }
+  line.textContent = `${text}. As of ${formatDateTime(d.asOf)}`;
+}
+
 /** Render the "Money by type" rows; the bold All row stays last (the grid never sorts it). */
 function renderByType() {
   const body = document.getElementById("moneyByTypeBody");
   if (!body) return;
   body.textContent = "";
+  renderByTypeWhen(body);
   const rows = Array.isArray(byTypeData?.rows) ? byTypeData.rows : [];
   if (!rows.length) {
     const tr = document.createElement("tr");
@@ -1204,10 +1258,6 @@ function createPaymentRow(payment, showActions = true) {
   const amountCell = el("td", "cell-right");
   amountCell.dataset.label = "Amount";
   amountCell.textContent = `${formatCurrency(payment.amountPaid)} of ${formatCurrency(payment.totalAmount)}`;
-  const paidLine = document.createElement("small");
-  paidLine.style.cssText = "display: block; color: var(--bn-gray);";
-  paidLine.textContent = `Paid ${formatDateTime(payment.paidAt || payment.createdAt)}`;
-  amountCell.appendChild(paidLine);
   if (payment.approvedAt) {
     const countedLine = document.createElement("small");
     countedLine.style.cssText = "display: block; color: var(--bn-gray);";
@@ -1270,6 +1320,20 @@ function createPaymentRow(payment, showActions = true) {
   detailsCell.dataset.label = detailsCell.childNodes.length ? "Details" : "";
   row.appendChild(detailsCell);
 
+  // DATES_PLAN D2: the month (or year) the payment is for, and when it was paid (same fields as the export).
+  const monthCell = el("td");
+  monthCell.dataset.label = "Month";
+  monthCell.textContent = payment.month
+    ? `${payment.month}${payment.year ? ` ${payment.year}` : ""}`
+    : (payment.year ? String(payment.year) : "—");
+  row.appendChild(monthCell);
+  const paidRaw = payment.paidAt || payment.createdAt;
+  const paidOnCell = el("td");
+  paidOnCell.dataset.label = "Paid on";
+  if (paidRaw) paidOnCell.dataset.sort = isoSortKey(paidRaw);
+  paidOnCell.textContent = paidRaw ? formatDateTime(paidRaw) : "—";
+  row.appendChild(paidOnCell);
+
   const actionsCell = el("td");
   actionsCell.dataset.label = "Actions";
   if (showActions && payment.approvalStatus === "pending") {
@@ -1293,7 +1357,7 @@ function createPaymentRow(payment, showActions = true) {
 function emptyTableRow(text) {
   const row = el("tr");
   const cell = el("td");
-  cell.colSpan = 7;
+  cell.colSpan = 9;
   cell.dataset.label = "";
   cell.style.cssText = "text-align: center; padding: var(--bn-space-4); color: var(--bn-gray);";
   cell.textContent = text;

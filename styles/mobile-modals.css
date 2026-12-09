@@ -10,7 +10,7 @@
   left: 0 !important;
   right: 0 !important;
   bottom: 0 !important;
-  background: rgba(28, 25, 23, 0.45) !important;
+  background: rgba(28, 43, 58, 0.45) !important;
   z-index: 9999 !important;
   display: flex !important;
   align-items: flex-end !important;
@@ -46,8 +46,9 @@
 
 /* Modal Content - Mobile Optimized */
 .modal-content {
-  background: var(--bn-white) !important;
-  border-radius: 12px 12px 0 0 !important;
+  background: var(--bn-paper-raised) !important;
+  border: 1px solid var(--bn-ink) !important;
+  border-radius: 4px 4px 0 0 !important;
   width: 100% !important;
   max-width: 100% !important;
   max-height: 90vh !important;
@@ -74,17 +75,18 @@
   align-items: center !important;
   justify-content: space-between !important;
   padding: var(--bn-space-4) var(--bn-space-5) !important;
-  border-bottom: 1px solid var(--bn-gray-lighter) !important;
+  border-bottom: 3px double var(--bn-ink) !important;
   position: sticky !important;
   top: 0 !important;
-  background: var(--bn-white) !important;
+  background: var(--bn-paper-raised) !important;
   z-index: 10 !important;
   flex-shrink: 0 !important;
   min-height: 60px !important;
 }
 
 .modal-title {
-  font-size: var(--bn-text-lg) !important;
+  font-family: var(--bn-font-serif) !important;
+  font-size: 1.25rem !important;
   font-weight: 600 !important;
   color: var(--bn-dark) !important;
   margin: 0 !important;
@@ -101,9 +103,9 @@
   height: 36px !important;
   min-width: 36px !important;
   min-height: 36px !important;
-  border: none !important;
-  background: var(--bn-gray-100) !important;
-  border-radius: var(--bn-radius-full) !important;
+  border: 1px solid var(--bn-rule-strong) !important;
+  background: transparent !important;
+  border-radius: var(--bn-radius-md) !important;
   cursor: pointer !important;
   display: flex !important;
   align-items: center !important;
@@ -117,7 +119,7 @@
 
 .modal-close:hover,
 .modal-close:active {
-  background: var(--bn-gray-lighter) !important;
+  background: var(--bn-gray-100) !important;
   color: var(--bn-dark) !important;
 }
 
@@ -138,10 +140,10 @@
   justify-content: flex-end !important;
   gap: var(--bn-space-3) !important;
   padding: var(--bn-space-4) var(--bn-space-5) !important;
-  border-top: 1px solid var(--bn-gray-lighter) !important;
+  border-top: 1px solid var(--bn-ink) !important;
   position: sticky !important;
   bottom: 0 !important;
-  background: var(--bn-white) !important;
+  background: var(--bn-paper-raised) !important;
   z-index: 10 !important;
   flex-shrink: 0 !important;
   min-height: 60px !important;
@@ -350,7 +352,7 @@ body.modal-open {
   }
 
   .modal-content {
-    border-radius: 12px !important;
+    border-radius: 4px !important;
     max-width: 600px !important;
     width: 100% !important;
     max-height: 85vh !important;

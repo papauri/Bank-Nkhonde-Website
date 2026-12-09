@@ -82,6 +82,8 @@ let myLendingRow = null;
 /** loans.list's server-computed `summary` block — already member-scoped since
  * a plain member's loans.list call only ever returns their own rows. */
 let myLoansSummary = null;
+/** DATES_PLAN D2: server time of the loan figures (loans.transparency asOf, else loans.list summary.asOf). */
+let loansAsOf = null;
 /* statement.get `monthly` last drawn, so the chart can redraw on a resize. */
 let lastMonthly = [];
 let statementYear = "";
@@ -318,6 +320,30 @@ async function loadContributions() {
   }
 }
 
+/**
+ * DATES_PLAN D2: an "As of <server time>" line under a figure card value (a second .bn-stat-sub, made once).
+ * No stamp = no line.
+ * @param {string} valueId id of the card's .bn-stat-value
+ * @param {?string} stamp server "Y-m-d H:i:s"
+ * @param {string=} lead words before the time, default "As of"
+ */
+function setAsOfLine(valueId, stamp, lead = "As of") {
+  const card = document.getElementById(valueId)?.parentElement;
+  if (!card) return;
+  let line = card.querySelector(".bn-stat-sub[data-as-of]");
+  if (!stamp) {
+    if (line) line.remove();
+    return;
+  }
+  if (!line) {
+    line = document.createElement("span");
+    line.className = "bn-stat-sub";
+    line.dataset.asOf = "";
+    card.appendChild(line);
+  }
+  line.textContent = `${lead} ${formatDateTime(stamp)}`;
+}
+
 function renderTopStats() {
   // totalContributed/totalArrears below span seed money + monthly
   // contributions + service fee combined — the exact scope the server's
@@ -356,6 +382,12 @@ function renderTopStats() {
   setText(document.getElementById("totalBorrowed"), formatCurrency(totalBorrowed));
   setText(document.getElementById("outstanding"), formatCurrency(outstanding));
   setText(document.getElementById("totalArrears"), formatCurrency(totalArrears));
+  // DATES_PLAN D2: when each figure is true (server time of the read that produced it).
+  // Contributed mixes this year's monthly + fees with seed money that is NOT year-scoped (review 2026-12-10),
+  // so the line only says when it is true, not a year.
+  setAsOfLine("totalContributed", obligations && obligations.asOf);
+  setAsOfLine("outstanding", loansAsOf);
+  setAsOfLine("totalArrears", obligations && obligations.asOf);
 
   setText(document.getElementById("userTotalContributed"), formatCurrency(totalContributed));
   setText(document.getElementById("userTotalLoans"), formatCurrency(totalBorrowed));
@@ -827,10 +859,13 @@ async function loadLoans() {
       const tr = await apiGet("loans.transparency", {groupId: currentGroupId});
       const rows = (tr && Array.isArray(tr.members)) ? tr.members : [];
       myLendingRow = myUid ? rows.find((m) => String(m.uid) === String(myUid)) || null : null;
+      loansAsOf = myLendingRow && tr.asOf ? tr.asOf : null;
     } catch (e) {
       myLendingRow = null;
+      loansAsOf = null;
     }
     myLoansSummary = data && data.summary && typeof data.summary === "object" ? data.summary : null;
+    if (!myLendingRow) loansAsOf = myLoansSummary && myLoansSummary.asOf ? myLoansSummary.asOf : null;
 
     // Re-derive the top stats now that loans are loaded (totalBorrowed,
     // outstanding, userActiveLoans depend on myLoans).
@@ -838,6 +873,7 @@ async function loadLoans() {
   } catch (error) {
     myLoans = [];
     myLoansSummary = null;
+    loansAsOf = null;
     handleApiError(error, "Failed to load your loans");
   } finally {
     showSpinner(false);

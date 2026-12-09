@@ -51,7 +51,7 @@ import { formatCurrency } from "./utils_financial.js";
 import { owedMonths } from "./obligation_months.js";
 import { mountAccountingDownload } from "./accounting_download.js";
 import { enhanceTable } from "./bn_table_grid.js?v=20261218";
-import { hideIfSingleGroup, formatDateTime } from "./ui.js?v=20261217";
+import { hideIfSingleGroup, formatDateTime, isoSortKey } from "./ui.js?v=20261217";
 
 const REPORT_ADMIN_ROLES = ["admin", "senior_admin", "treasurer"];
 const SETTLED_STATUSES = ["approved", "completed"];
@@ -348,6 +348,20 @@ function renderAccountingSummary() {
   const tbody = accountingSummaryBodyEl();
   if (!tbody) return;
   tbody.textContent = "";
+  // DATES_PLAN D2: all-time figures; when they are true (server time of payments.accountingSummary).
+  const table = tbody.closest("table");
+  const box = table && (table.closest(".table-container") || table);
+  if (box && box.parentElement) {
+    let line = box.parentElement.querySelector(":scope > .bn-stat-sub[data-as-of]");
+    if (!line) {
+      line = document.createElement("p");
+      line.className = "bn-stat-sub";
+      line.dataset.asOf = "";
+      box.after(line);
+    }
+    line.textContent = accountingSummary && accountingSummary.asOf
+      ? `All time, as of ${formatDateTime(accountingSummary.asOf)}` : "";
+  }
 
   if (!accountingSummary) {
     const row = document.createElement("tr");
@@ -441,9 +455,12 @@ function memberContributionsSection() {
     );
     const totalPaid = memberPayments.reduce((sum, p) => sum + numberOf(p.amountPaid), 0);
     const arrears = liveArrearsFor(member.uid);
+    // DATES_PLAN D2: the latest date one of these settled payments was paid (server dates, compared as text).
+    const lastPaid = memberPayments.map((p) => String(p.paidAt || p.createdAt || "")).filter(Boolean).sort().pop() || null;
     return {
       name: member.fullName || "Unknown",
       totalPaid,
+      lastPaid,
       arrears,
       paying: arrears <= 0 && totalPaid > 0,
     };
@@ -456,7 +473,7 @@ function memberContributionsSection() {
   const headRow = document.createElement("tr");
   // The (MWK) columns are built by moneyCell(), which right-aligns; the headers
   // did not, so each label sat away from its own figures.
-  ["Member", "Total Paid (MWK)", "Outstanding (MWK)", "Standing"].forEach((label) => {
+  ["Member", "Total Paid (MWK)", "Last paid", "Outstanding (MWK)", "Standing"].forEach((label) => {
     const th = document.createElement("th");
     if (label.includes("(MWK)")) th.className = "cell-right";
     th.textContent = label;
@@ -482,6 +499,7 @@ function memberContributionsSection() {
     tr.appendChild(nameTd);
 
     tr.appendChild(moneyCell("Total Paid", row.totalPaid, "cell-success"));
+    tr.appendChild(dateCell("Last paid", row.lastPaid));
     tr.appendChild(moneyCell("Outstanding", row.arrears, row.arrears > 0 ? "cell-danger" : "cell-success"));
 
     const standingTd = document.createElement("td");
@@ -501,6 +519,9 @@ function memberContributionsSection() {
   totalLabel.textContent = "TOTAL";
   totalRow.appendChild(totalLabel);
   totalRow.appendChild(moneyCell("Total Paid", totalPaidSum));
+  const lastPaidBlank = document.createElement("td");
+  lastPaidBlank.dataset.label = "";
+  totalRow.appendChild(lastPaidBlank);
   totalRow.appendChild(moneyCell("Outstanding", arrearsSum));
   const blankTd = document.createElement("td");
   blankTd.dataset.label = "";
@@ -510,6 +531,21 @@ function memberContributionsSection() {
 
   section.appendChild(table);
   return section;
+}
+
+/**
+ * DATES_PLAN D2: a date cell with a sort key; "—" when there is no date.
+ * @param {string} label
+ * @param {?string} value server date / datetime
+ * @return {HTMLTableCellElement}
+ */
+function dateCell(label, value) {
+  const td = document.createElement("td");
+  td.dataset.label = label;
+  td.className = "cell-nowrap";
+  if (value) td.dataset.sort = isoSortKey(value);
+  td.textContent = value ? formatDateTime(value) : "—";
+  return td;
 }
 
 function loanSummarySection() {
@@ -528,7 +564,7 @@ function loanSummarySection() {
 
   const thead = document.createElement("thead");
   const headRow = document.createElement("tr");
-  ["Borrower", "Principal (MWK)", "Interest (MWK)", "Repaid (MWK)", "Remaining (MWK)", "Status"].forEach((label) => {
+  ["Borrower", "Borrowed on", "Principal (MWK)", "Interest (MWK)", "Repaid (MWK)", "Remaining (MWK)", "Next due", "Status"].forEach((label) => {
     const th = document.createElement("th");
     if (label.includes("(MWK)")) th.className = "cell-right";
     th.textContent = label;
@@ -547,10 +583,18 @@ function loanSummarySection() {
     nameTd.textContent = loan.borrowerName || "Unknown";
     tr.appendChild(nameTd);
 
+    // DATES_PLAN D2: approval date; a request not yet decided shows when it was sent.
+    const borrowedTd = dateCell("Borrowed on", loan.approvedAt || (loan.status === "pending" ? loan.requestedAt : null));
+    if (!loan.approvedAt && loan.status === "pending" && loan.requestedAt) {
+      borrowedTd.textContent = `Sent on ${formatDateTime(loan.requestedAt)}`;
+    }
+    tr.appendChild(borrowedTd);
+
     tr.appendChild(moneyCell("Principal", numberOf(loan.principalAmount ?? loan.approvedAmount)));
     tr.appendChild(moneyCell("Interest", numberOf(loan.totalInterest)));
     tr.appendChild(moneyCell("Repaid", numberOf(loan.amountRepaid), "cell-success"));
     tr.appendChild(moneyCell("Remaining", numberOf(loan.remainingBalance), "cell-danger"));
+    tr.appendChild(dateCell("Next due", loan.nextDueDate));
 
     const statusTd = document.createElement("td");
     statusTd.dataset.label = "Status";

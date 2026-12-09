@@ -114,6 +114,23 @@ const spinner = () => document.getElementById("spinner");
  * a normal hard page load.
  * @return {Promise<void>}
  */
+/**
+ * DATES_PLAN D2: "Last paid" and "Next due" headings before "Actions". The page HTML is shared with a restyle, so
+ * they are added here (once) before the grid reads the head.
+ * @param {?HTMLTableElement} table
+ */
+function addLoanDateHeads(table) {
+  const row = table && table.tHead && table.tHead.rows[0];
+  const actions = row && row.cells[row.cells.length - 1];
+  if (!actions || row.querySelector("th[data-d2]")) return;
+  for (const label of ["Last paid", "Next due"]) {
+    const th = document.createElement("th");
+    th.dataset.d2 = "date";
+    th.textContent = label;
+    actions.before(th);
+  }
+}
+
 export async function init() {
   setupEventListeners();
   // Spreadsheet view of both tables. This page has no pager of its own, so the grid pages them. A plain click on a
@@ -123,6 +140,7 @@ export async function init() {
   const pendingPaymentsTable = document.getElementById("pendingLoanPaymentsTable");
   if (pendingPaymentsTable) enhanceTable(pendingPaymentsTable, { label: "Pending loan payments", defaultSort: { label: "Date", dir: -1 } });
   const loansTable = document.getElementById("loansTable");
+  addLoanDateHeads(loansTable);
   if (loansTable) enhanceTable(loansTable, { label: "Loans", defaultSort: { label: "Applied", dir: -1 } });
   try {
     currentUser = await requireSession(); // redirects to login on 401
@@ -641,6 +659,37 @@ function updateStats() {
   if (disbursedEl) disbursedEl.textContent = formatCurrency(totalDisbursed);
   const outstandingEl = totalOutstandingEl();
   if (outstandingEl) outstandingEl.textContent = formatCurrency(totalOutstanding);
+
+  // DATES_PLAN D2: when each figure is true. Loan figures: server time of loans.list (summary.asOf).
+  const asOf = loansSummaryData && loansSummaryData.asOf ? formatDateTime(loansSummaryData.asOf) : "";
+  const oldestSent = loans.filter((l) => l.status === "pending" && l.requestedAt)
+    .map((l) => String(l.requestedAt)).sort()[0];
+  setCardLine("pendingCount", oldestSent ? `Oldest sent ${formatDateTime(oldestSent)}` : "");
+  setCardLine("activeCount", asOf ? `As of ${asOf}` : "");
+  setCardLine("totalDisbursed", asOf ? `All time, as of ${asOf}` : "");
+  setCardLine("totalOutstanding", asOf ? `As of ${asOf}` : "");
+}
+
+/**
+ * DATES_PLAN D2: one date line (.bn-stat-sub) under a figure card value, made once. Empty text = no line.
+ * @param {string} valueId id of the card's .bn-stat-value
+ * @param {string} text
+ */
+function setCardLine(valueId, text) {
+  const card = document.getElementById(valueId)?.parentElement;
+  if (!card) return;
+  let line = card.querySelector(".bn-stat-sub[data-as-of]");
+  if (!text) {
+    if (line) line.remove();
+    return;
+  }
+  if (!line) {
+    line = document.createElement("span");
+    line.className = "bn-stat-sub";
+    line.dataset.asOf = "";
+    card.appendChild(line);
+  }
+  line.textContent = text;
 }
 
 // ── Accounting summary (status banner + period totals + follow-up list) ──────
@@ -695,6 +744,18 @@ function renderLoanLines() {
       : "Unavailable";
   }
   const interestLine = document.getElementById("loanInterestLine");
+  // DATES_PLAN D2: all-time figure; when it is true (server time of loans.list).
+  if (interestLine) {
+    let line = interestLine.querySelector(".bn-stat-sub[data-as-of]");
+    if (!line) {
+      line = document.createElement("span");
+      line.className = "bn-stat-sub";
+      line.dataset.asOf = "";
+      interestLine.appendChild(line);
+    }
+    line.textContent = loansSummaryData && loansSummaryData.asOf
+      ? `All time, as of ${formatDateTime(loansSummaryData.asOf)}` : "";
+  }
   if (interestLine && !interestLine.dataset.info) {
     interestLine.dataset.info = "1";
     attachCardInfo(interestLine, {
@@ -863,7 +924,7 @@ function renderLoans() {
     const message = currentTab === "all" || !currentTab
       ? "No loans found"
       : (TAB_EMPTY_WORDS[currentTab] || "No loans found");
-    container.appendChild(emptyTableRow(message, 10));
+    container.appendChild(emptyTableRow(message, 12));
     return;
   }
 
@@ -1016,6 +1077,16 @@ function createLoanRow(loan) {
   detailsCell.dataset.label = detailsCell.childNodes.length ? "Details" : "";
   row.appendChild(detailsCell);
 
+  // DATES_PLAN D2: last money received (approved repayments only) and the next unpaid instalment, both from
+  // loans.list. After Details so the page's nth-child(9) Details width rule still hits Details.
+  for (const [label, day] of [["Last paid", loan.lastPaymentAt], ["Next due", loan.nextDueDate]]) {
+    const td = el("td");
+    td.dataset.label = label;
+    if (day) td.dataset.sort = isoSortKey(day);
+    td.textContent = day ? formatDateTime(day) : "—";
+    row.appendChild(td);
+  }
+
   const actionsCell = el("td");
   actionsCell.dataset.label = "Actions";
   const actions = el("div", "loan-actions");
@@ -1062,7 +1133,7 @@ function createLoanRow(loan) {
   standingRow.hidden = true;
   const standingCell = el("td");
   standingCell.dataset.label = "";
-  standingCell.colSpan = 10;
+  standingCell.colSpan = 12;
   const panelBody = el("div", "loan-standing-panel");
   standingCell.appendChild(panelBody);
   standingRow.appendChild(standingCell);

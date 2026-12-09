@@ -848,7 +848,7 @@ body {
   display: none;
   position: fixed;
   inset: 0;
-  background: rgba(28, 25, 23, 0.45);
+  background: rgba(28, 43, 58, 0.45);
   z-index: calc(var(--z-fixed) - 1);
 }
 
@@ -1307,13 +1307,13 @@ body {
 
 .bn-notice-warning {
   background: var(--bn-warning-light);
-  border-bottom-color: #FCD34D;
+  border-bottom-color: #D9C07A;
   color: var(--bn-warning-dark);
 }
 
 .bn-notice-danger {
   background: var(--bn-danger-light);
-  border-bottom-color: #FCA5A5;
+  border-bottom-color: #DDA9A3;
   color: var(--bn-danger-dark);
 }
 
@@ -1325,7 +1325,7 @@ body {
 
 #emailVerifyNotice {
   background: var(--bn-warning-light) !important;
-  border-bottom: 1px solid #FCD34D !important;
+  border-bottom: 1px solid #D9C07A !important;
   color: var(--bn-warning-dark) !important;
   padding: var(--bn-space-2) var(--bn-space-8) !important;
   align-items: center !important;
@@ -1393,4 +1393,93 @@ body {
 @keyframes spaLoadSlide {
   0%   { transform: translateX(-100%); }
   100% { transform: translateX(350%); }
+}
+
+/* ============================================================================
+   L1 THE LEDGER BOOK: signed-in shell (owner 2026-12-10). Paper + ink. Sidebar, top bar, drawer, bottom bar,
+   user menu. Loaded last, so these win over the rules above. Active page = bookmark, never a filled pill.
+   ============================================================================ */
+body { background: var(--bn-paper); color: var(--bn-ink); }
+
+/* Sidebar (also the slide-out drawer on a phone) */
+.sidebar { background: var(--bn-paper); border-right: 1px solid var(--bn-ink); }
+.sidebar-header { border-bottom: 3px double var(--bn-ink); }
+.sidebar-logo-icon { border-radius: var(--bn-radius-lg); background: var(--bn-ink); }
+.sidebar-logo-text { font-family: var(--bn-font-serif); font-weight: 600; font-size: 1.125rem; color: var(--bn-ink); }
+.sidebar-group-name { color: var(--bn-ink-muted); font-style: italic; }
+.sidebar-close { background: transparent; border: 1px solid var(--bn-rule-strong); border-radius: var(--bn-radius-md); }
+.sidebar-close:hover { background: var(--bn-gray-100); }
+.sidebar-nav-label, .sidebar-nav-section {
+  color: var(--bn-ink-muted);
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+.sidebar-nav-item {
+  border-radius: 0;
+  color: var(--bn-ink);
+  font-weight: 500;
+  border-bottom: 1px solid var(--bn-rule);
+  margin-bottom: 0;
+}
+.sidebar-nav-item:hover { background: var(--bn-paper-raised); color: var(--bn-ink); }
+.sidebar-nav-item.active {
+  background: var(--bn-paper-raised);
+  color: var(--bn-ink);
+  font-weight: 700;
+  box-shadow: inset 4px 0 0 var(--bn-accent);
+}
+.sidebar-nav-item.active::before { display: none; }
+.sidebar-nav-item.active svg { color: var(--bn-accent); }
+.sidebar-nav-badge { background: var(--bn-red-ink); border-radius: 3px; }
+.sidebar-quick-actions { border-top-color: var(--bn-rule); }
+.sidebar-quick-actions-label { color: var(--bn-ink-muted); }
+.sidebar-quick-action { background: var(--bn-paper-raised); border-color: var(--bn-rule-strong); border-radius: var(--bn-radius-md); color: var(--bn-ink); }
+.sidebar-quick-action:hover, .sidebar-quick-action:focus-visible { background: var(--bn-gray-100); border-color: var(--bn-ink); color: var(--bn-ink); }
+.sidebar-footer { border-top: 1px solid var(--bn-ink); }
+.sidebar-user { background: transparent; border: 1px solid var(--bn-rule); border-radius: var(--bn-radius-lg); }
+.sidebar-user-avatar, .topbar-avatar { background: var(--bn-ink); font-family: var(--bn-font-serif); }
+.sidebar-user-avatar:hover, .topbar-avatar:hover { background: var(--bn-accent); }
+.sidebar-user-name { color: var(--bn-ink); }
+.sidebar-user-role { color: var(--bn-ink-muted); }
+.sidebar-user > .user-menu-item.danger { border-top-color: var(--bn-rule); color: var(--bn-ink); }
+.sidebar-user > .user-menu-item.danger:hover { color: var(--bn-red-ink); background: var(--bn-danger-light); }
+.user-menu-dropdown { background: var(--bn-paper-raised); border: 1px solid var(--bn-ink); border-radius: var(--bn-radius-md); }
+.user-menu-item.danger { border-top-color: var(--bn-rule); color: var(--bn-red-ink); }
+.sidebar.open { box-shadow: 4px 0 0 rgba(28, 43, 58, 0.12); }
+.sidebar-overlay { background: rgba(28, 43, 58, 0.45); }
+
+/* Top bar: the ledger's running head. Serif title, italic date, double rule under it */
+.topbar { background: var(--bn-paper); border-bottom: 3px double var(--bn-ink); }
+.topbar-title, .topbar-title-main { font-family: var(--bn-font-serif); font-weight: 600; font-size: 1.5rem; color: var(--bn-ink); }
+#currentDate, .topbar-title-sub { font-style: italic; color: var(--bn-ink-muted); }
+.topbar-search-input { background: var(--bn-paper-raised); border: 1px solid var(--bn-rule-strong); border-radius: var(--bn-radius-md); }
+.topbar-search-input:focus { box-shadow: none; outline: 2px solid var(--bn-accent); outline-offset: 1px; }
+.topbar-btn { border-radius: var(--bn-radius-md); color: var(--bn-ink); }
+.topbar-btn:hover { background: var(--bn-gray-100); }
+.topbar-btn-badge { background: var(--bn-red-ink); border-radius: 3px; border-color: var(--bn-paper); }
+.topbar-switch { background: transparent; border: 1px solid var(--bn-ink); border-radius: var(--bn-radius-md); color: var(--bn-ink); }
+.topbar-switch:hover { background: var(--bn-gray-100); border-color: var(--bn-ink); color: var(--bn-ink); }
+.mobile-menu-btn { border-radius: var(--bn-radius-md); }
+.mobile-menu-btn span { background: var(--bn-ink); border-radius: 0; }
+.view-toggle-btn { border-radius: var(--bn-radius-md); color: var(--bn-ink-muted); }
+.view-toggle-btn.active { background: var(--bn-paper-raised); color: var(--bn-ink); box-shadow: inset 0 -3px 0 var(--bn-accent); }
+
+/* Bottom bar on a phone (rules with !important live in unified-mobile-nav.css) */
+.mobile-nav { background: var(--bn-paper-raised); border-top: 1px solid var(--bn-ink); }
+.mobile-nav-item { color: var(--bn-ink-muted); }
+.mobile-nav-item:hover { color: var(--bn-ink); }
+.mobile-nav-item.active { color: var(--bn-ink); }
+
+/* Cards and figure cells that this sheet defines: keep them as ledger cells (see design-system.css L1) */
+.content-section, .content-section-header { border-radius: 0; }
+.page-stat-card { background: transparent; border: 0; border-left: 1px solid var(--bn-rule); border-bottom: 1px solid var(--bn-rule); border-radius: 0; }
+.page-stat-value { font-family: var(--bn-font-serif); font-variant-numeric: lining-nums tabular-nums; }
+.dashboard-content .page-stat-value.info { color: var(--bn-ink); }
+.dashboard-content .page-stat-value.success { color: var(--bn-green-ink); }
+.dashboard-content .page-stat-value.warning { color: var(--bn-ochre); }
+.dashboard-content .page-stat-value.danger { color: var(--bn-red-ink); }
+@media (max-width: 768px) {
+  .topbar-title, .topbar-title-main { font-size: 1.25rem; }
 }

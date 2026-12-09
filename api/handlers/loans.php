@@ -732,6 +732,8 @@ if (!function_exists('list_loans')) {
                 // True when activeOwed skips a loan whose all-in figure is unknown.
                 'activeOwedIncomplete' => $activeOwedIncomplete,
                 'issuedPrincipal' => money_from_minor($issuedPrincipalMinor),
+                // D2: server time the figures were worked out (read-only).
+                'asOf' => (new DateTimeImmutable('now'))->format('Y-m-d H:i:s'),
             ],
         ]);
     }

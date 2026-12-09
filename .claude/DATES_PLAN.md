@@ -7,6 +7,20 @@ Rule: every money figure says WHEN it is true ("As of 9 Dec 2026, 14:05" or the 
 shows when each row happened or is due. A member sees how much they can ask for. Display only: dates and limits come
 from the server, never client-side money maths. PATCH-sized per screen; server additions are read-only fields.
 
+## L1 THE LEDGER BOOK identity (owner 2026-12-10; SUPERSEDES the D0 look below)
+Owner: "This looks like a typical AI vibe created UI. Can we do things different. Everyone is making the same sort
+of app design." Chosen: **The ledger book**, a treasurer's book made digital:
+- Paper-white background.
+- Ruled lines under rows.
+- Ledger-style serif for figures and headings, with lining tabular figures.
+- Blue-black ink for normal text, red ink for overdue and money owed.
+- Status as small stamps: PAID / LATE / WAITING.
+Owner: keep the landing-page clock graphic; "make a decision on the colors". Decided:
+- Stamps carry the status colour: PAID green ink; LATE / OVERDUE / REFUSED red ink; WAITING ochre.
+- Decorative chips (month labels, counts) become plain grey text, not pills.
+- Money format unchanged (formatCurrency, decimals).
+- Behaviour unchanged.
+
 ## D0 New look, done together with the dates (owner 2026-12-09)
 Owner: the cards and fonts "are not modern", "they look very AI". Chosen: **Clean finance app**.
 - Font Inter (replacing IBM Plex Sans in styles/design-system.css:11 and :140), with tabular figures for numbers.

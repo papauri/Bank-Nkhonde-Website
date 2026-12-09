@@ -4,12 +4,12 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="description" content="Bank Nkhonde - Elevate Your Group's Financial Momentum. Premium digital ROSCA platform for Malawi.">
-  <meta name="theme-color" content="#0A1628">
+  <meta name="theme-color" content="#FAF7F0">
   <title>Bank Nkhonde | Premium Digital ROSCA Platform</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles/design-system.css?v=20261223">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Source+Serif+4:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles/design-system.css?v=20261224">
   <link rel="icon" type="image/png" href="assets/favicon.png">
   <style>
     /* Landing Page Specific Styles */
@@ -1716,10 +1716,11 @@
       animation: scaleIn 1s var(--bn-ease-out) 0.4s backwards;
     }
 
+    /* Owner 2026-12-10 ledger look: no scroll-reveal animation; the rows are always visible
+       (a reveal left the section blank until scrolled, and on screenshots/prints). */
     .feature-row {
-      opacity: 0;
-      transform: translateY(40px);
-      transition: all 0.8s var(--bn-ease-out);
+      opacity: 1;
+      transform: none;
     }
 
     .feature-row.visible {
@@ -2206,6 +2207,95 @@
         display: none !important;
       }
     }
+
+    /* ============================================
+       L1 THE LEDGER BOOK (owner 2026-12-10): the landing page on paper. Ink on paper, rules instead of boxes,
+       serif headings. The clock graphic stays, drawn in ink. Last in the file so it wins.
+       ============================================ */
+    body { background: var(--bn-paper); }
+    .nav, .nav.scrolled {
+      background: var(--bn-paper);
+      border-bottom: 3px double var(--bn-ink);
+      box-shadow: none;
+      backdrop-filter: none;
+      -webkit-backdrop-filter: none;
+    }
+    .nav-logo-icon { background: var(--bn-ink); border-radius: var(--bn-radius-lg); }
+    .nav-logo:hover { transform: none; }
+    .nav .nav-logo-text, .nav.scrolled .nav-logo-text { color: var(--bn-ink); font-family: var(--bn-font-serif); font-weight: 600; letter-spacing: 0; }
+    .nav .nav-link, .nav.scrolled .nav-link, .nav .nav-btn-secondary, .nav.scrolled .nav-btn-secondary { color: var(--bn-ink); }
+    .nav .nav-link:hover, .nav .nav-btn-secondary:hover { color: var(--bn-accent); transform: none; }
+    .nav .nav-link::after, .nav.scrolled .nav-link::after, .nav .nav-btn-secondary::after, .nav.scrolled .nav-btn-secondary::after { background: var(--bn-accent); }
+    .nav .nav-mobile-toggle span, .nav.scrolled .nav-mobile-toggle span { background: var(--bn-ink); }
+    .nav .nav-btn-logout, .nav.scrolled .nav-btn-logout {
+      background: transparent; border: 1px solid var(--bn-ink); color: var(--bn-ink);
+      border-radius: var(--bn-radius-md); backdrop-filter: none; -webkit-backdrop-filter: none; box-shadow: none; transform: none;
+    }
+    .nav .nav-btn-logout:hover, .nav.scrolled .nav-btn-logout:hover { background: var(--bn-gray-100); box-shadow: none; transform: none; }
+    .nav .nav-signin-mobile, .nav.scrolled .nav-signin-mobile {
+      background: transparent; border: 1px solid var(--bn-ink); color: var(--bn-ink); box-shadow: none; transform: none;
+    }
+    .nav .nav-signin-mobile:hover, .nav.scrolled .nav-signin-mobile:hover { background: var(--bn-gray-100); border-color: var(--bn-ink); box-shadow: none; transform: none; }
+    .nav-links.is-open { background: var(--bn-paper-raised); border-bottom: 3px double var(--bn-ink); box-shadow: none; }
+
+    .hero { background: var(--bn-paper); }
+    .hero-title { color: var(--bn-ink); font-family: var(--bn-font-serif); font-weight: 600; letter-spacing: 0; }
+    .hero-title-accent { color: var(--bn-accent); font-style: italic; }
+    .hero-description { color: var(--bn-gray-700); }
+    .hero-cta-link { color: var(--bn-ink); }
+    .hero-cta-link:hover { color: var(--bn-accent); }
+    .hero-badge { background: transparent; border: 1px solid var(--bn-ink); border-radius: var(--bn-radius-md); }
+    .hero-badge-dot { background: var(--bn-red-ink); }
+    .hero-badge-text { color: var(--bn-ink); }
+    /* The clock: ink rings on paper */
+    .hero-ring-outer { border: 2px solid var(--bn-rule-strong); }
+    .hero-ring-middle { border: 2px solid var(--bn-ink); }
+    .hero-ring-inner { background: var(--bn-paper-raised); border: 1px solid var(--bn-ink); backdrop-filter: none; -webkit-backdrop-filter: none; }
+    .hero-ring-icon { color: var(--bn-ink); opacity: 1; }
+    .hero-ring-dot { background: var(--bn-ink); }
+    .quick-stat-card { background: var(--bn-paper-raised); border: 1px solid var(--bn-ink); border-radius: var(--bn-radius-lg); }
+    .quick-stat-icon { background: var(--bn-gray-100); border-radius: var(--bn-radius-md); }
+    .quick-stat-value { color: var(--bn-ink); font-family: var(--bn-font-serif); font-variant-numeric: lining-nums tabular-nums; }
+    .quick-stat-label { color: var(--bn-ink-muted); }
+    .index-notification-btn { border-color: var(--bn-paper); }
+    .notification-btn-badge { background: var(--bn-red-ink); border: 2px solid var(--bn-paper); border-radius: 3px; }
+
+    .features { background: var(--bn-paper); }
+    .features-header h2, .feature-title, .feature-card-title, .security-info h4, .transparency-title, .cta-title, .footer-logo-text {
+      font-family: var(--bn-font-serif); font-weight: 600; letter-spacing: 0;
+    }
+    .feature-number { font-family: var(--bn-font-serif); color: var(--bn-accent); }
+    .feature-card, .security-item, .transparency-card {
+      background: var(--bn-paper-raised); border: 1px solid var(--bn-ink); border-radius: var(--bn-radius-lg); box-shadow: none;
+    }
+    .feature-card-badge { background: transparent; color: var(--bn-green-ink); border: 1.5px solid currentColor; border-radius: 3px; text-transform: uppercase; letter-spacing: 0.06em; font-weight: 700; }
+    .calendar-day.payout { background: transparent; color: var(--bn-green-ink); border: 1.5px solid currentColor; }
+    .security-icon { background: var(--bn-ink); border-radius: var(--bn-radius-lg); }
+    .transparency-tabs { background: transparent; border-radius: 0; border-bottom: 1px solid var(--bn-ink); }
+    .transparency-tab { border-radius: 0; color: var(--bn-ink-muted); }
+    .transparency-tab.active { background: transparent; color: var(--bn-ink); font-weight: 700; box-shadow: inset 0 -3px 0 var(--bn-accent); }
+    .chart-bar { background: var(--bn-rule); border-radius: 0; }
+    .chart-bar:nth-child(5) { background: var(--bn-ink); }
+    .feature-list-check { background: transparent; color: var(--bn-green-ink); border: 1.5px solid currentColor; border-radius: 3px; }
+
+    .cta-section { background: var(--bn-paper-raised); border-top: 3px double var(--bn-ink); border-bottom: 3px double var(--bn-ink); }
+    .cta-title { color: var(--bn-ink); }
+    .cta-description { color: var(--bn-gray-700); }
+    .cta-btn-inverse { background: transparent; border: 1px solid var(--bn-ink); color: var(--bn-ink); }
+    .cta-btn-inverse:hover { background: var(--bn-gray-100); }
+
+    .footer { background: var(--bn-paper); color: var(--bn-ink); }
+    .footer-logo-icon { background: var(--bn-ink); }
+    .footer-logo-text, .footer-column h4 { color: var(--bn-ink); }
+    .footer-brand p, .footer-links a, .footer-copyright, .footer-legal a { color: var(--bn-gray-700); }
+    .footer-links a:hover, .footer-legal a:hover { color: var(--bn-accent); }
+    .footer-bottom { border-top: 1px solid var(--bn-ink); }
+
+    .mobile-bottom-nav { background: var(--bn-paper-raised); border-top: 1px solid var(--bn-ink); box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
+    .mobile-bottom-nav-item { background: transparent; border: 0; border-radius: 0; color: var(--bn-ink-muted); }
+    .mobile-bottom-nav-item::before { background: transparent; }
+    .mobile-bottom-nav-item:hover { background: var(--bn-gray-100); border-color: transparent; color: var(--bn-ink); }
+    .mobile-bottom-nav-icon, .mobile-bottom-nav-item:hover .mobile-bottom-nav-icon { background: transparent; }
   </style>
 </body>
 </html>

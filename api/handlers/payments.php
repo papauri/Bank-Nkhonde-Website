@@ -1941,6 +1941,8 @@ if (!function_exists('my_obligations')) {
 
         json_response([
             'year' => $year,
+            // D2: server time the figures were worked out (read-only).
+            'asOf' => (new DateTimeImmutable('now'))->format('Y-m-d H:i:s'),
             'seedMoney' => $seed,
             'monthlyContributions' => [
                 'totalAmount' => money_from_minor($monthlyDueMinor ?? 0),
@@ -2245,6 +2247,8 @@ if (!function_exists('group_member_breakdown')) {
             'total' => money_from_minor($totalMinor),
             'memberCount' => count($members),
             'members' => $members,
+            // D2: server time the figures were worked out (read-only).
+            'asOf' => (new DateTimeImmutable('now'))->format('Y-m-d H:i:s'),
         ];
         if ($figure === 'arrears') {
             // overdue = payments.groupArrears `arrears`; lateFees = its
@@ -2519,6 +2523,8 @@ if (!function_exists('group_arrears_summary')) {
             'totalArrears' => money_from_minor($live['arrearsMinor'] + $live['penaltyMinor']),
             'memberCount' => $live['memberCount'],
             'membersInArrears' => $live['membersInArrears'],
+            // D2: server time the figures were worked out (read-only).
+            'asOf' => (new DateTimeImmutable('now'))->format('Y-m-d H:i:s'),
         ]);
     }
 }
@@ -2592,7 +2598,11 @@ if (!function_exists('group_compliance_summary')) {
         }
 
         $pdo = getDbConnection();
-        json_response(payment_compliance_data($pdo, $groupId, $year, $monthIndex)['payload']);
+        $payload = payment_compliance_data($pdo, $groupId, $year, $monthIndex)['payload'];
+        // D2: server time the figures were worked out (read-only). Added here, not in
+        // payment_compliance_data(), so payments.byType's input is unchanged.
+        $payload['asOf'] = (new DateTimeImmutable('now'))->format('Y-m-d H:i:s');
+        json_response($payload);
     }
 }
 
@@ -3212,6 +3222,9 @@ if (!function_exists('group_payments_by_type')) {
             // Start of "Whole cycle" for money received; null = no share-out yet (all time).
             'cycleSince' => $cycleSinceAt,
             'serviceFeeRequired' => (bool) ($comp['payload']['serviceFeeRequired'] ?? false),
+            // D2: server time the figures were worked out (read-only). The windows are
+            // period/year/month (owed) and period/cycleSince (received) above.
+            'asOf' => (new DateTimeImmutable('now'))->format('Y-m-d H:i:s'),
             'rows' => $rows,
         ]);
     }
@@ -3734,6 +3747,8 @@ if (!function_exists('group_accounting_summary')) {
             'penaltiesWaived' => money_from_minor($penaltiesWaivedMinor),
             'penaltiesOutstanding' => money_from_minor($penaltiesOutstandingMinor),
             'cashPosition' => money_from_minor($cashPositionMinor),
+            // D2: server time the figures were worked out (read-only); all-time figures.
+            'asOf' => (new DateTimeImmutable('now'))->format('Y-m-d H:i:s'),
         ]);
     }
 }

@@ -18,7 +18,7 @@
  */
 
 import {apiGet, apiPost, requireSession, listMyGroups, ApiError, redirectToLogin, logout, apiUrl} from "./api.js";
-import { emptyState as uiEmptyState, hideIfSingleGroup, skeletonRows, renderQuickAmounts, renderUpcomingInstalments, formatDateTime } from "./ui.js?v=20261217";
+import { emptyState as uiEmptyState, hideIfSingleGroup, skeletonRows, renderQuickAmounts, renderUpcomingInstalments, formatDateTime, isoSortKey } from "./ui.js?v=20261217";
 import { formatCurrency } from "./utils_financial.js";
 import { getParam, setParam, setTabCount, markTabSelected } from "./bn_list_ui.js";
 import { enhanceTable } from "./bn_table_grid.js?v=20261218";
@@ -78,10 +78,25 @@ function isLoanHistory(loan) {
   return !isLoanActive(loan) && loan.status !== "pending";
 }
 
+/**
+ * DATES_PLAN D2: the "Borrowed on" heading after "Loan". The page HTML is shared with a restyle, so the heading is
+ * added here (once) before the grid reads the head.
+ * @param {?HTMLTableElement} table
+ */
+function addBorrowedOnHead(table) {
+  const first = table && table.tHead && table.tHead.rows[0] && table.tHead.rows[0].cells[0];
+  if (!first || table.tHead.querySelector("th[data-d2='borrowed']")) return;
+  const th = document.createElement("th");
+  th.dataset.d2 = "borrowed";
+  th.textContent = "Borrowed on";
+  first.after(th);
+}
+
 export async function init() {
   setupEventListeners();
   // Spreadsheet view of the loans list. This page has no pager of its own, so the grid pages it.
   const loansTable = document.getElementById("loansList")?.closest("table");
+  addBorrowedOnHead(loansTable);
   if (loansTable) enhanceTable(loansTable, { label: "Loans" });
 
   try {
@@ -202,7 +217,7 @@ async function loadLoanData() {
   const loansList = document.getElementById("loansList");
   if (loansList) {
     loansList.textContent = "";
-    loansList.appendChild(skeletonRows(3, 8));
+    loansList.appendChild(skeletonRows(3, 9));
   }
 
   try {
@@ -353,6 +368,15 @@ function createLoanRow(loan) {
   loanCell.textContent = `Loan ${loanRef}`;
   row.appendChild(loanCell);
 
+  // DATES_PLAN D2: when the money was handed over (approvedAt); a request not yet decided shows when it was sent.
+  const borrowedCell = el("td");
+  borrowedCell.dataset.label = "Borrowed on";
+  const borrowedRaw = loan.approvedAt || (loan.status === "pending" ? loan.requestedAt : null);
+  if (borrowedRaw) borrowedCell.dataset.sort = isoSortKey(borrowedRaw);
+  borrowedCell.textContent = !borrowedRaw ? "—"
+    : loan.approvedAt ? formatDateTime(borrowedRaw) : `Sent on ${formatDateTime(borrowedRaw)}`;
+  row.appendChild(borrowedCell);
+
   const statusCell = el("td");
   statusCell.dataset.label = "Status";
   const badge = el("span", `badge badge-${badgeClass}`);
@@ -380,12 +404,15 @@ function createLoanRow(loan) {
   interestCell.textContent = formatCurrency(interest);
   row.appendChild(interestCell);
 
-  // Next payment date — loans.list returns dueDate. For active loans with
-  // a remaining balance, show whether the next scheduled date is overdue.
+  // Next payment date — loans.list returns nextDueDate (the earliest schedule
+  // row still owing; it never returned `dueDate`, so this cell always read "—").
+  // For active loans with a remaining balance, show whether it is overdue.
   const nextCell = el("td");
   nextCell.dataset.label = "Next Payment";
-  if (PAYABLE_STATUSES.includes(loan.status) && loan.dueDate) {
-    const due = new Date(String(loan.dueDate).replace(" ", "T"));
+  const nextDueRaw = loan.nextDueDate || loan.dueDate;
+  if (PAYABLE_STATUSES.includes(loan.status) && nextDueRaw) {
+    nextCell.dataset.sort = isoSortKey(nextDueRaw);
+    const due = new Date(String(nextDueRaw).replace(" ", "T"));
     if (!Number.isNaN(due.getTime())) {
       const today = new Date();
       today.setHours(0, 0, 0, 0);
@@ -623,7 +650,7 @@ async function showLoanHistory(loanId) {
 function loansEmptyRow(filter) {
   const row = el("tr");
   const cell = el("td");
-  cell.colSpan = 8;
+  cell.colSpan = 9;
   cell.dataset.label = "";
   cell.style.padding = "0";
 
@@ -658,7 +685,7 @@ function loansEmptyRow(filter) {
 function emptyTableRow(text) {
   const row = el("tr");
   const cell = el("td");
-  cell.colSpan = 8;
+  cell.colSpan = 9;
   cell.dataset.label = "";
   cell.style.cssText = "text-align: center; padding: var(--bn-space-4); color: var(--bn-gray);";
   cell.textContent = text;

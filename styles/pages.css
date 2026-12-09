@@ -978,3 +978,22 @@ body {
     padding-right: var(--bn-space-4);
   }
 }
+
+/* ============================================================================
+   L1 THE LEDGER BOOK (owner 2026-12-10): page-level pieces defined in this sheet. Cards, figure cells, tables and
+   stamps are in design-system.css (L1 block at the end); the shell is in admin-layout.css.
+   ============================================================================ */
+body { background: var(--bn-paper); color: var(--bn-ink); }
+.filter-tabs { border-bottom: 1px solid var(--bn-ink); }
+.filter-tab { color: var(--bn-ink-muted); }
+.filter-tab:hover:not(.active) { color: var(--bn-ink); }
+.filter-tab.active { color: var(--bn-ink); font-weight: 700; border-bottom: 3px solid var(--bn-accent); }
+.list-item:hover { background: var(--bn-paper-raised); }
+.list-item-avatar { background: var(--bn-ink); color: var(--bn-white); font-family: var(--bn-font-serif); }
+.progress-bar { background: var(--bn-rule); border-radius: 0; height: 6px; }
+.progress-bar-fill { border-radius: 0; }
+.progress-bar-fill.success { background: var(--bn-green-ink); }
+.progress-bar-fill.warning { background: var(--bn-ochre); }
+.progress-bar-fill.danger { background: var(--bn-red-ink); }
+.info-card-header { margin-bottom: var(--bn-space-2); }
+.card-grid { border-top: 2px solid var(--bn-ink); }

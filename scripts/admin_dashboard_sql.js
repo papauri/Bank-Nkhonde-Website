@@ -695,9 +695,15 @@ async function loadDuePayments() {
       breakdown: Array.isArray(m.breakdown) ? m.breakdown : [],
     }));
 
+  // DATES_PLAN D2: when the list is true (server time of payments.memberBreakdown).
+  const asOfLine = document.createElement("p");
+  asOfLine.className = "bn-stat-sub";
+  asOfLine.textContent = breakdown && breakdown.asOf ? `As of ${formatDateTime(breakdown.asOf)}` : "";
+
   if (!due.length) {
     const empty = emptyState({ title: "Nobody owes anything", description: "Every member is paid up to today.", good: true });
     container.appendChild(empty);
+    if (asOfLine.textContent) container.appendChild(asOfLine);
     return;
   }
 
@@ -713,6 +719,7 @@ async function loadDuePayments() {
   if (due.length > 6) {
     container.appendChild(buildMoreDueCard(due.length - 6, groupId));
   }
+  if (asOfLine.textContent) container.appendChild(asOfLine);
 }
 
 /**
@@ -1439,6 +1446,18 @@ async function loadHealthLines(groupId) {
       ? formatCurrency(accounting.cashPosition)
       : "Unavailable";
   }
+  // DATES_PLAN D2: when the figure is true (server time). One line, made once.
+  const row = document.getElementById("cashLeftRow");
+  if (row) {
+    let line = row.querySelector(".bn-stat-sub[data-as-of]");
+    if (!line) {
+      line = document.createElement("span");
+      line.className = "bn-stat-sub";
+      line.dataset.asOf = "";
+      row.appendChild(line);
+    }
+    line.textContent = accounting && accounting.asOf ? `All time, as of ${formatDateTime(accounting.asOf)}` : "";
+  }
 }
 
 /* ── J13: record a payment without leaving the dashboard ─────────────────────
@@ -2081,7 +2100,8 @@ const STAT_CARD_INFO = {
             groupData.loans
               .filter((l) => isActiveLoan(l.status))
               .map((l) => [
-                `${l.borrowerName || "Unknown borrower"}${l.loanNumber ? ` (${l.loanNumber})` : ""}`,
+                `${l.borrowerName || "Unknown borrower"}${l.loanNumber ? ` (${l.loanNumber})` : ""}`
+                  + (l.approvedAt ? ` · borrowed ${formatDateTime(l.approvedAt)}` : ""),
                 formatCurrency(l.remainingBalance ?? "0.00"),
               ]),
           detailLabel: "Show each active loan",
@@ -2133,7 +2153,8 @@ const STAT_CARD_INFO = {
             groupData.loans
               .filter((l) => String(l.status) === "pending")
               .map((l) => [
-                l.borrowerName || "Unknown borrower",
+                `${l.borrowerName || "Unknown borrower"}`
+                  + (l.requestedAt ? ` · sent ${formatDateTime(l.requestedAt)}` : ""),
                 formatCurrency(l.principalAmount ?? "0.00"),
               ]),
           detailLabel: "Show the loan requests waiting",
@@ -2229,7 +2250,8 @@ function pendingPaymentsDetail() {
   return groupData.payments
     .filter((p) => String(p.approvalStatus) === "pending")
     .map((p) => [
-      `${memberNameById.get(String(p.uid)) || "Unknown member"} · ${paymentTypeLabel(p.paymentType)}`,
+      `${memberNameById.get(String(p.uid)) || "Unknown member"} · ${paymentTypeLabel(p.paymentType)}`
+        + ((p.paidAt || p.createdAt) ? ` · sent ${formatDateTime(p.paidAt || p.createdAt)}` : ""),
       formatCurrency(p.amountPaid ?? "0.00"),
     ]);
 }
@@ -2615,6 +2637,9 @@ function renderStatCardDetails() {
   const behind = (Array.isArray(lastCompliance && lastCompliance.behind)
     ? lastCompliance.behind : []).filter((b) => b.isOverdue);
   const lateFeesStr = groupData.groupArrears ? groupData.groupArrears.penaltyAccrued : null;
+  // DATES_PLAN D2: the Overdue figure is payments.groupArrears; its server time.
+  const arrearsAsOf = groupData.groupArrears && groupData.groupArrears.asOf
+    ? ` · as of ${formatDateTime(groupData.groupArrears.asOf)}` : "";
   if (behind.length) {
     const oldest = behind
       .map((b) => b.oldestDueDate)
@@ -2624,15 +2649,17 @@ function renderStatCardDetails() {
     setDetail("totalArrears",
       `${behind.length} ${behind.length === 1 ? "member" : "members"}`
       + (when ? ` · oldest due ${when}` : "")
-      + (toMinor(lateFeesStr) > 0 ? ` · late fees ${formatCurrency(lateFeesStr)}` : ""));
+      + (toMinor(lateFeesStr) > 0 ? ` · late fees ${formatCurrency(lateFeesStr)}` : "")
+      + arrearsAsOf);
   } else if (lastCompliance) {
-    setDetail("totalArrears", "Everyone is up to date");
+    setDetail("totalArrears", `Everyone is up to date${arrearsAsOf}`);
   }
 
   // ── Active Loans: the money still out, not just the count ─────────────────
   const ls = groupData.loansSummary || {};
   if (ls.activeBalance != null) {
-    setDetail("activeLoans", `${formatCurrency(ls.activeBalance)} still to collect`);
+    setDetail("activeLoans", `${formatCurrency(ls.activeBalance)} still to collect`
+      + (ls.asOf ? ` · as of ${formatDateTime(ls.asOf)}` : ""));
   }
 
   // ── Pending: how long the oldest claim has been waiting ───────────────────
@@ -2645,9 +2672,10 @@ function renderStatCardDetails() {
     if (dates.length) {
       const oldest = new Date(Math.min(...dates.map((d) => d.getTime())));
       const days = Math.floor((Date.now() - oldest.getTime()) / 86400000);
+      // DATES_PLAN D2: the date the oldest claim was sent, not only how long ago.
       setDetail("pendingApprovals", days > 0
-        ? `Oldest waiting ${days} ${days === 1 ? "day" : "days"}`
-        : "Submitted today");
+        ? `Oldest sent ${formatDateTime(oldest)} (${days} ${days === 1 ? "day" : "days"} ago)`
+        : `Sent today, ${formatDateTime(oldest)}`);
     } else {
       setDetail("pendingApprovals", `${pending.length} awaiting review`);
     }

@@ -8,8 +8,8 @@
   bottom: 0 !important;
   left: 0 !important;
   right: 0 !important;
-  background: var(--bn-white) !important;
-  border-top: 1px solid var(--bn-gray-lighter) !important;
+  background: var(--bn-paper-raised) !important;
+  border-top: 1px solid var(--bn-ink) !important;
   display: none !important;
   justify-content: center !important;
   align-items: stretch !important;
@@ -69,10 +69,12 @@
   background: var(--bn-gray-100) !important;
 }
 
+/* The open page is a bookmark: ink text, a thick action-ink flag on the top edge, no filled pill. */
 .mobile-nav-item.active {
-  color: var(--bn-accent) !important;
-  background: var(--bn-accent-tint) !important;
-  font-weight: 600 !important;
+  color: var(--bn-ink) !important;
+  background: transparent !important;
+  box-shadow: inset 0 3px 0 var(--bn-accent) !important;
+  font-weight: 700 !important;
 }
 
 .mobile-nav-item:active {
@@ -191,7 +193,7 @@
   padding: 0 4px;
   background: var(--bn-danger);
   color: var(--bn-white);
-  border-radius: 8px;
+  border-radius: 3px;
   font-size: 9px;
   font-weight: 700;
   display: none;
