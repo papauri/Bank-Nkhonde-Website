@@ -368,6 +368,67 @@
         font-size: 11px;
       }
     }
+
+    /* Group bank account (SECURITY_PLAN B6): ruled list + a two-step modal (password, then emailed code). */
+    .bank-details-list {
+      display: grid;
+      grid-template-columns: max-content 1fr;
+      gap: var(--bn-space-1) var(--bn-space-4);
+      margin: 0 0 var(--bn-space-3);
+    }
+    .bank-details-list dt { color: var(--bn-ink-muted); font-size: var(--bn-text-sm); }
+    .bank-details-list dd { margin: 0; color: var(--bn-ink); overflow-wrap: anywhere; }
+    .bank-details-meta { color: var(--bn-ink-muted); font-size: var(--bn-text-sm); margin: 0 0 var(--bn-space-3); }
+    .bank-details-status { font-size: var(--bn-text-sm); margin: var(--bn-space-2) 0 0; }
+    #bankDetailsModal {
+      position: fixed;
+      inset: 0;
+      z-index: var(--z-modal);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: var(--bn-space-4);
+      background: rgba(28, 43, 58, 0.55);
+    }
+    #bankDetailsModal[hidden] { display: none; }
+    #bankDetailsModal .modal-content {
+      background: var(--bn-white);
+      border: 1px solid var(--bn-rule);
+      border-radius: var(--bn-radius-lg);
+      width: 100%;
+      max-width: 560px;
+      max-height: 92vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    #bankDetailsModal .modal-header,
+    #bankDetailsModal .modal-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--bn-space-3);
+      padding: var(--bn-space-4);
+    }
+    #bankDetailsModal .modal-header { border-bottom: 1px solid var(--bn-rule); }
+    #bankDetailsModal .modal-footer { border-top: 1px solid var(--bn-rule); }
+    #bankDetailsModal .modal-body { padding: var(--bn-space-4); overflow-y: auto; }
+    #bankDetailsModal .modal-close {
+      width: 44px;
+      height: 44px;
+      border: none;
+      background: transparent;
+      color: var(--bn-ink);
+      font-size: 1.5rem;
+      cursor: pointer;
+    }
+    .bank-fields {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: var(--bn-space-3);
+      margin-bottom: var(--bn-space-4);
+    }
+    .bank-modal-error { color: var(--bn-danger); font-size: var(--bn-text-sm); margin: var(--bn-space-3) 0 0; }
   </style>
 </head>
 <body data-nav-variant="admin" data-nav-active-page="rules" data-nav-page-title="Rules">
@@ -503,6 +564,58 @@
             </div>
           </div>
           <div class="logo-status" id="groupLogoStatus" role="status"></div>
+        </div>
+      </div>
+
+      <!-- SECURITY_PLAN B6 (owner 2026-12-09): where members pay. Chair only changes it: password + emailed code. -->
+      <div class="rules-section" id="bankDetailsCard" style="display: none;">
+        <div class="rules-section-header">
+          <h2 class="rules-section-title">Group bank account</h2>
+          <button type="button" class="help-q" id="bankDetailsHelpBtn" aria-expanded="false" aria-controls="bankDetailsHelp" aria-label="What is the group bank account?">?</button>
+        </div>
+        <div class="rules-section-body">
+          <p class="help-q-text" id="bankDetailsHelp" hidden>Where members send their money. Members see these details when they upload a payment. Only the chair can change them, with their password and a code sent to their email. Every member is emailed when they change.</p>
+          <dl class="bank-details-list" id="bankDetailsList"></dl>
+          <p class="bank-details-meta" id="bankDetailsEmpty">No bank details yet.</p>
+          <p class="bank-details-meta" id="bankDetailsMeta"></p>
+          <button type="button" class="btn btn-secondary btn-sm" id="bankDetailsChangeBtn" style="display: none;">Change</button>
+          <p class="bank-details-status" id="bankDetailsStatus" role="status"></p>
+        </div>
+      </div>
+
+      <div class="modal-overlay" id="bankDetailsModal" role="dialog" aria-modal="true" aria-labelledby="bankDetailsModalTitle" hidden>
+        <div class="modal-content">
+          <div class="modal-header">
+            <h2 class="modal-title" id="bankDetailsModalTitle">Change the group bank account</h2>
+            <button type="button" class="modal-close" id="bankDetailsModalClose" aria-label="Close">&times;</button>
+          </div>
+          <div class="modal-body">
+            <div id="bankStep1">
+              <p class="bank-details-meta">Fill in a bank account, a mobile money number, or both.</p>
+              <div class="bank-fields">
+                <div><label class="form-label" for="bankNameInput">Bank</label><input type="text" id="bankNameInput" class="form-input" maxlength="100" autocomplete="off"></div>
+                <div><label class="form-label" for="bankBranchInput">Branch</label><input type="text" id="bankBranchInput" class="form-input" maxlength="100" autocomplete="off"></div>
+                <div><label class="form-label" for="bankAccountNameInput">Account name</label><input type="text" id="bankAccountNameInput" class="form-input" maxlength="100" autocomplete="off"></div>
+                <div><label class="form-label" for="bankAccountNumberInput">Account number</label><input type="text" id="bankAccountNumberInput" class="form-input" maxlength="40" inputmode="numeric" autocomplete="off"></div>
+                <div><label class="form-label" for="mobileProviderInput">Mobile money</label><input type="text" id="mobileProviderInput" class="form-input" maxlength="50" placeholder="e.g. Airtel Money" autocomplete="off"></div>
+                <div><label class="form-label" for="mobileNameInput">Mobile money name</label><input type="text" id="mobileNameInput" class="form-input" maxlength="100" autocomplete="off"></div>
+                <div><label class="form-label" for="mobileNumberInput">Mobile money number</label><input type="text" id="mobileNumberInput" class="form-input" maxlength="20" inputmode="tel" autocomplete="off"></div>
+                <div><label class="form-label" for="bankNotesInput">Note for members</label><input type="text" id="bankNotesInput" class="form-input" maxlength="200" placeholder="e.g. Use your name as the reference" autocomplete="off"></div>
+              </div>
+              <label class="form-label" for="bankPasswordInput">Your password</label>
+              <input type="password" id="bankPasswordInput" class="form-input" autocomplete="current-password">
+            </div>
+            <div id="bankStep2" hidden>
+              <p id="bankCodeSentText"></p>
+              <label class="form-label" for="bankCodeInput">6-digit code</label>
+              <input type="text" id="bankCodeInput" class="form-input" maxlength="6" inputmode="numeric" autocomplete="one-time-code">
+            </div>
+            <p class="bank-modal-error" id="bankModalError" role="alert" hidden></p>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-secondary" id="bankDetailsCancelBtn">Cancel</button>
+            <button type="button" class="btn btn-primary" id="bankDetailsNextBtn">Send code</button>
+          </div>
         </div>
       </div>
 
@@ -909,6 +1022,6 @@
 
 
   <script type="module" src="../scripts/page-bootstrap.js?v=20261223"></script>
-  <script type="module" src="../scripts/manage_rules_sql.js?v=20261219"></script>
+  <script type="module" src="../scripts/manage_rules_sql.js?v=20261225"></script>
 </body>
 </html>

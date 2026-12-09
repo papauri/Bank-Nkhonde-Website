@@ -19,9 +19,10 @@
  */
 
 import {apiGet, apiPost, requireSession, listMyGroups, ApiError, redirectToLogin, apiUrl} from "./api.js";
-import {updateActiveNav} from "./nav_sql.js?v=20261223";
+import {updateActiveNav, showToast as showSharedToast} from "./nav_sql.js?v=20261223";
 import {imageProblem, postImageForm, safeLocalPath} from "./image_upload.js?v=20261204";
 import {attachAmountInput, setAmountValue, plainAmountText} from "./amount_input.js?v=20261213";
+import {formatDateTime} from "./ui.js?v=20261217";
 
 /** The money boxes of Group settings (amounts, not rates or days): commas on screen, plain text on save. */
 const MONEY_FIELD_IDS = [
@@ -107,6 +108,26 @@ function setupEventListeners() {
     button.setAttribute("aria-expanded", open ? "true" : "false");
   });
 
+  // Group bank account (SECURITY_PLAN B6)
+  document.getElementById("bankDetailsHelpBtn")?.addEventListener("click", (e) => {
+    const button = e.currentTarget;
+    const text = document.getElementById("bankDetailsHelp");
+    if (!text) return;
+    const open = text.hasAttribute("hidden");
+    text.toggleAttribute("hidden", !open);
+    button.setAttribute("aria-expanded", open ? "true" : "false");
+  });
+  document.getElementById("bankDetailsChangeBtn")?.addEventListener("click", openBankModal);
+  document.getElementById("bankDetailsModalClose")?.addEventListener("click", closeBankModal);
+  document.getElementById("bankDetailsCancelBtn")?.addEventListener("click", closeBankModal);
+  document.getElementById("bankDetailsNextBtn")?.addEventListener("click", bankModalNext);
+  const bankModal = document.getElementById("bankDetailsModal");
+  bankModal?.addEventListener("click", (e) => { if (e.target === bankModal) closeBankModal(); });
+  bankModal?.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") closeBankModal();
+    if (e.key === "Enter" && e.target instanceof HTMLInputElement) bankModalNext();
+  });
+
   // Money boxes show thousands commas as you type; saving sends the plain text (readMoneyField).
   MONEY_FIELD_IDS.forEach((id) => attachAmountInput(document.getElementById(id)));
 
@@ -179,6 +200,7 @@ async function loadGroup() {
     renderPdf();
     renderGovernanceSettings();
     renderLogo();
+    loadBankDetails();
   } catch (error) {
     handleApiError(error, "Failed to load group rules");
   } finally {
@@ -838,6 +860,147 @@ async function saveLogo(form, doneMessage, failMessage) {
   }
 }
 
+// ── Group bank account (SECURITY_PLAN B6) ───────────────────────────────────
+/* Read by every admin role; "Change" only for the active chair (server re-checks everything). Two steps:
+   details + password -> groups.bankDetails.request (code emailed), then the code -> groups.bankDetails.confirm. */
+const BANK_FIELDS = [
+  ["bankName", "Bank", "bankNameInput"],
+  ["branch", "Branch", "bankBranchInput"],
+  ["accountName", "Account name", "bankAccountNameInput"],
+  ["accountNumber", "Account number", "bankAccountNumberInput"],
+  ["mobileMoneyProvider", "Mobile money", "mobileProviderInput"],
+  ["mobileMoneyName", "Mobile money name", "mobileNameInput"],
+  ["mobileMoneyNumber", "Mobile money number", "mobileNumberInput"],
+  ["notes", "Note for members", "bankNotesInput"],
+];
+let bankDetails = null;
+let bankChangeId = null;
+let bankBusy = false;
+
+async function loadBankDetails() {
+  if (!selectedGroupId) return;
+  let resp;
+  try {
+    resp = await apiGet("groups.bankDetails", {groupId: selectedGroupId});
+  } catch (error) {
+    show("bankDetailsCard", false); // S7: the read fails until the DB tables exist; hide, never break the page
+    return;
+  }
+  renderBankDetails(resp || {});
+  show("bankDetailsCard", true);
+}
+
+function renderBankDetails(resp) {
+  bankDetails = resp.details || null;
+  const list = document.getElementById("bankDetailsList");
+  if (list) {
+    list.replaceChildren();
+    BANK_FIELDS.forEach(([key, label]) => {
+      const value = bankDetails && bankDetails[key];
+      if (!value) return;
+      const dt = document.createElement("dt");
+      dt.textContent = label;
+      const dd = document.createElement("dd");
+      dd.textContent = value;
+      list.append(dt, dd);
+    });
+  }
+  show("bankDetailsList", !!bankDetails);
+  show("bankDetailsEmpty", !bankDetails);
+  setText("bankDetailsMeta", bankDetails && resp.updatedAt
+    ? `Last changed by ${resp.updatedByName || "a former member"} on ${formatDateTime(resp.updatedAt)}`
+    : "");
+  show("bankDetailsMeta", !!bankDetails);
+  show("bankDetailsChangeBtn", resp.canChange === true);
+}
+
+function setBankStep(step) {
+  document.getElementById("bankStep1")?.toggleAttribute("hidden", step !== 1);
+  document.getElementById("bankStep2")?.toggleAttribute("hidden", step !== 2);
+  setText("bankDetailsNextBtn", step === 1 ? "Send code" : "Save");
+}
+
+function setBankError(message) {
+  const el = document.getElementById("bankModalError");
+  if (!el) return;
+  el.textContent = message || "";
+  el.toggleAttribute("hidden", !message);
+}
+
+function openBankModal() {
+  BANK_FIELDS.forEach(([key, , inputId]) => {
+    const input = document.getElementById(inputId);
+    if (input) input.value = (bankDetails && bankDetails[key]) || "";
+  });
+  const pw = document.getElementById("bankPasswordInput");
+  if (pw) pw.value = "";
+  const code = document.getElementById("bankCodeInput");
+  if (code) code.value = "";
+  bankChangeId = null;
+  setBankStep(1);
+  setBankError("");
+  setText("bankDetailsStatus", "");
+  document.getElementById("bankDetailsModal")?.removeAttribute("hidden");
+  document.getElementById("bankNameInput")?.focus();
+}
+
+function closeBankModal() {
+  const pw = document.getElementById("bankPasswordInput");
+  if (pw) pw.value = "";
+  document.getElementById("bankDetailsModal")?.setAttribute("hidden", "");
+  document.getElementById("bankDetailsChangeBtn")?.focus();
+}
+
+async function bankModalNext() {
+  if (bankBusy) return;
+  const button = document.getElementById("bankDetailsNextBtn");
+  bankBusy = true;
+  if (button) { button.disabled = true; button.classList.add("is-busy"); }
+  setBankError("");
+  try {
+    if (bankChangeId === null) {
+      const details = {};
+      BANK_FIELDS.forEach(([key, , inputId]) => {
+        details[key] = (document.getElementById(inputId)?.value || "").trim();
+      });
+      const pw = document.getElementById("bankPasswordInput");
+      const resp = await apiPost("groups.bankDetails.request",
+        {groupId: selectedGroupId, details, password: pw ? pw.value : ""});
+      if (pw) pw.value = "";
+      bankChangeId = resp.changeId;
+      setText("bankCodeSentText",
+        `Enter the 6-digit code we emailed to ${resp.sentTo}. It works for 15 minutes.`);
+      setBankStep(2);
+      document.getElementById("bankCodeInput")?.focus();
+    } else {
+      const code = (document.getElementById("bankCodeInput")?.value || "").trim();
+      const resp = await apiPost("groups.bankDetails.confirm",
+        {groupId: selectedGroupId, changeId: bankChangeId, code});
+      closeBankModal();
+      const failed = Number(resp && resp.alertsFailed) || 0;
+      setText("bankDetailsStatus", failed > 0
+        ? `Bank details saved. ${failed} member email${failed === 1 ? "" : "s"} could not be sent; tell them yourself.`
+        : "Bank details saved. Every member has been told by email.");
+      await loadBankDetails();
+    }
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 401) {
+      redirectToLogin();
+      return;
+    }
+    const message = (error instanceof ApiError && error.message) || "Something went wrong. Try again.";
+    setBankError(message);
+    // An expired, used up or cancelled code: back to step 1 (the typed details stay).
+    if (bankChangeId !== null && /start/i.test(message)) {
+      bankChangeId = null;
+      setBankStep(1);
+    }
+  } finally {
+    bankBusy = false;
+    if (button) { button.disabled = false; button.classList.remove("is-busy"); }
+  }
+}
+
 // ── Helpers ─────────────────────────────────────────────────────────────────
 function show(id, visible) {
   const node = document.getElementById(id);
@@ -878,29 +1041,10 @@ function handleApiError(error, fallback) {
   showToast(fallback, "error");
 }
 
+/**
+ * Rules-page toasts. This page has no #toastContainer, so the old local version only logged to the console and
+ * "Saved" / error messages never showed (found 2026-12-10). Use the shared toast, which creates its container.
+ */
 function showToast(message, type = "info") {
-  const container = document.getElementById("toastContainer");
-  if (!container) {
-    console.log(`[${type}] ${message}`);
-    return;
-  }
-  const toast = document.createElement("div");
-  toast.className = `toast toast-${type}`;
-
-  const span = document.createElement("span");
-  span.textContent = message;
-
-  const close = document.createElement("button");
-  close.className = "toast-close";
-  close.innerHTML = "&times;"; // static entity, never user data
-  close.addEventListener("click", () => toast.remove());
-
-  toast.append(span, close);
-  container.appendChild(toast);
-
-  setTimeout(() => toast.classList.add("show"), 10);
-  setTimeout(() => {
-    toast.classList.remove("show");
-    setTimeout(() => toast.remove(), 300);
-  }, 5000);
+  showSharedToast(message, type === "error" ? "danger" : type);
 }

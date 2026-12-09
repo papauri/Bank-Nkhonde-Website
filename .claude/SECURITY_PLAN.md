@@ -94,5 +94,60 @@ B7 Tests tests/db/BankDetailsTest.php: member/admin/treasurer can read; only sen
 7. B6: until the LIVE DDL is applied GET groups.bankDetails fails -> the payment modal catches it and hides the block,
    never breaks the upload.
 8. A2: add 'members.sendPasswordReset' to BN_WRITE_GATE_EXEMPT (routes.php:209).
+
+## B1 DDL - applied to the TEST DB 2026-12-10 (tools/apply_launch_ddl.php: CREATED x3); database/schema.sql regenerated
+LIVE DB (run before task B ships, in this order; additive, idempotent):
+```sql
+CREATE TABLE IF NOT EXISTS `group_bank_details` (
+  `groupId` VARCHAR(128) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `bankName` VARCHAR(100) COLLATE utf8mb4_unicode_ci NULL DEFAULT NULL,
+  `accountName` VARCHAR(100) COLLATE utf8mb4_unicode_ci NULL DEFAULT NULL,
+  `accountNumber` VARCHAR(40) COLLATE utf8mb4_unicode_ci NULL DEFAULT NULL,
+  `branch` VARCHAR(100) COLLATE utf8mb4_unicode_ci NULL DEFAULT NULL,
+  `mobileMoneyProvider` VARCHAR(50) COLLATE utf8mb4_unicode_ci NULL DEFAULT NULL,
+  `mobileMoneyName` VARCHAR(100) COLLATE utf8mb4_unicode_ci NULL DEFAULT NULL,
+  `mobileMoneyNumber` VARCHAR(20) COLLATE utf8mb4_unicode_ci NULL DEFAULT NULL,
+  `notes` VARCHAR(200) COLLATE utf8mb4_unicode_ci NULL DEFAULT NULL,
+  `updatedBy` VARCHAR(128) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `updatedAt` DATETIME NOT NULL,
+  PRIMARY KEY (`groupId`),
+  KEY `idx_group_bank_details_updatedBy` (`updatedBy`),
+  CONSTRAINT `fk_group_bank_details_groupId` FOREIGN KEY (`groupId`) REFERENCES `groups` (`groupId`) ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT `fk_group_bank_details_updatedBy` FOREIGN KEY (`updatedBy`) REFERENCES `users` (`uid`) ON DELETE RESTRICT ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `bank_detail_changes` (
+  `changeId` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `groupId` VARCHAR(128) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `requestedBy` VARCHAR(128) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `oldJson` JSON NULL,
+  `newJson` JSON NOT NULL,
+  `codeHash` CHAR(64) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `attempts` TINYINT UNSIGNED NOT NULL DEFAULT 0,
+  `expiresAt` DATETIME NOT NULL,
+  `confirmedAt` DATETIME NULL DEFAULT NULL,
+  `cancelledAt` DATETIME NULL DEFAULT NULL,
+  `createdAt` DATETIME NOT NULL,
+  PRIMARY KEY (`changeId`),
+  KEY `idx_bank_detail_changes_group_createdAt` (`groupId`,`createdAt`),
+  KEY `idx_bank_detail_changes_requestedBy` (`requestedBy`),
+  CONSTRAINT `fk_bank_detail_changes_groupId` FOREIGN KEY (`groupId`) REFERENCES `groups` (`groupId`) ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT `fk_bank_detail_changes_requestedBy` FOREIGN KEY (`requestedBy`) REFERENCES `users` (`uid`) ON DELETE RESTRICT ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS `bank_detail_pw_failures` (
+  `id` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `groupId` VARCHAR(128) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `uid` VARCHAR(128) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `createdAt` DATETIME NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_bank_detail_pw_failures_uid_createdAt` (`uid`,`createdAt`),
+  KEY `idx_bank_detail_pw_failures_groupId` (`groupId`),
+  CONSTRAINT `fk_bank_detail_pw_failures_groupId` FOREIGN KEY (`groupId`) REFERENCES `groups` (`groupId`) ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT `fk_bank_detail_pw_failures_uid` FOREIGN KEY (`uid`) REFERENCES `users` (`uid`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+```
+Reverse: none (DROP TABLE is forbidden; empty tables change nothing).
+
 LATER: no CSRF token (SameSite=Lax only, auth.php:146); no cap on code sends; plain sha256 of a 6-digit code; a typo in an
 unverified email sends the link to a stranger.

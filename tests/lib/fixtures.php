@@ -305,6 +305,10 @@ function bn_cleanup(): array
         ['loan_repayment_schedule', null, null],      // via the test loans
         ['notifications', 'groupId', 'userId'],
         ['audit_logs', 'groupId', 'performedBy'],
+        // SECURITY_PLAN B1: FKs to groups/users are RESTRICT, so these go before both.
+        ['group_bank_details', 'groupId', 'updatedBy'],
+        ['bank_detail_changes', 'groupId', 'requestedBy'],
+        ['bank_detail_pw_failures', 'groupId', 'uid'],
         ['transactions', 'groupId', 'uid'],
         ['cycle_payouts', 'groupId', 'uid'],
         ['payments', 'groupId', 'uid'],

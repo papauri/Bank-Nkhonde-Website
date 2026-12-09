@@ -3154,9 +3154,107 @@ function openPaymentModal(prefill) {
   updateAdvancedPaymentVisibility();
   updatePaymentDueInfo();
   refreshContributionQuickAmounts();
+  renderPayTo(currentGroup && currentGroup.groupId);
 
   modal.classList.remove("hidden");
   modal.style.display = "flex";
+}
+
+/* ── "Pay to": the group's bank details, read-only (SECURITY_PLAN B6) ───────
+   From groups.bankDetails (any member). Hidden when none are set or the read
+   fails (S7: before the DB tables exist), so the upload itself never breaks.
+   Server strings go in through textContent only. */
+let payToTicket = 0;
+
+async function renderPayTo(groupId) {
+  const form = document.getElementById("paymentUploadForm");
+  if (!form || !form.parentNode) return;
+  let box = document.getElementById("paymentPayTo");
+  if (!box) {
+    box = document.createElement("div");
+    box.id = "paymentPayTo";
+    box.className = "form-group";
+    form.parentNode.insertBefore(box, form);
+  }
+  box.style.display = "none";
+  box.replaceChildren();
+  if (!groupId) return;
+
+  const ticket = ++payToTicket;
+  let resp;
+  try {
+    resp = await apiGet("groups.bankDetails", { groupId });
+  } catch (error) {
+    return;
+  }
+  if (ticket !== payToTicket) return; // the modal was reopened meanwhile
+  const d = resp && resp.details;
+  if (!d) return;
+
+  const title = document.createElement("div");
+  title.className = "form-label";
+  title.textContent = "Pay to";
+  box.appendChild(title);
+  if (d.bankName && d.accountNumber) {
+    box.appendChild(payToLine([d.bankName, d.branch, d.accountName].filter(Boolean).join(", "), d.accountNumber));
+  }
+  if (d.mobileMoneyProvider && d.mobileMoneyNumber) {
+    box.appendChild(payToLine([d.mobileMoneyProvider, d.mobileMoneyName].filter(Boolean).join(", "), d.mobileMoneyNumber));
+  }
+  if (d.notes) {
+    const note = document.createElement("small");
+    note.style.cssText = "display:block;margin-top:4px;color:var(--bn-ink-muted);font-size:var(--bn-text-xs);";
+    note.textContent = d.notes;
+    box.appendChild(note);
+  }
+  box.style.display = "";
+}
+
+function payToLine(label, number) {
+  const row = document.createElement("div");
+  row.style.cssText = "display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin-top:4px;";
+  const text = document.createElement("span");
+  text.textContent = `${label}: `;
+  const num = document.createElement("strong");
+  num.textContent = number;
+  text.appendChild(num);
+  const copy = document.createElement("button");
+  copy.type = "button";
+  copy.className = "btn btn-secondary btn-sm";
+  copy.textContent = "Copy";
+  copy.setAttribute("aria-label", `Copy ${number}`);
+  copy.addEventListener("click", () => copyPayTo(number, copy));
+  row.append(text, copy);
+  return row;
+}
+
+async function copyPayTo(value, button) {
+  let ok = false;
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(value);
+      ok = true;
+    }
+  } catch (error) {
+    ok = false;
+  }
+  if (!ok) {
+    // Plain http has no clipboard API: fall back to a hidden textarea.
+    const area = document.createElement("textarea");
+    area.value = value;
+    area.setAttribute("readonly", "");
+    area.style.cssText = "position:fixed;top:0;left:0;opacity:0;";
+    document.body.appendChild(area);
+    area.select();
+    try {
+      ok = document.execCommand("copy");
+    } catch (error) {
+      ok = false;
+    }
+    area.remove();
+  }
+  button.textContent = ok ? "Copied" : "Copy failed";
+  setTimeout(() => { button.textContent = "Copy"; }, 2000);
 }
 
 /**

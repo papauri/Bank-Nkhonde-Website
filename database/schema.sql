@@ -1,7 +1,7 @@
 -- Bank Nkhonde schema, generated 2026-12-09 from the test DB by tools/dump_schema.php.
 -- Load into an EMPTY database.
 -- Owner-approved launch snapshot (2026-12-03), the exception to CLAUDE.md's no-.sql-files rule.
--- Structure only: 29 tables, 0 views, no rows.
+-- Structure only: 32 tables, 0 views, no rows.
 -- The legacy plaintext password column is omitted (owner Q2, 2026-12-03).
 
 SET NAMES utf8mb4;
@@ -28,6 +28,37 @@ CREATE TABLE `audit_logs` (
   KEY `idx_audit_logs_entity` (`entityType`,`entityId`),
   CONSTRAINT `fk_audit_logs_groupId` FOREIGN KEY (`groupId`) REFERENCES `groups` (`groupId`) ON DELETE RESTRICT ON UPDATE CASCADE,
   CONSTRAINT `fk_audit_logs_performedBy` FOREIGN KEY (`performedBy`) REFERENCES `users` (`uid`) ON DELETE RESTRICT ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `bank_detail_changes` (
+  `changeId` int unsigned NOT NULL AUTO_INCREMENT,
+  `groupId` varchar(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `requestedBy` varchar(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `oldJson` json DEFAULT NULL,
+  `newJson` json NOT NULL,
+  `codeHash` char(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `attempts` tinyint unsigned NOT NULL DEFAULT '0',
+  `expiresAt` datetime NOT NULL,
+  `confirmedAt` datetime DEFAULT NULL,
+  `cancelledAt` datetime DEFAULT NULL,
+  `createdAt` datetime NOT NULL,
+  PRIMARY KEY (`changeId`),
+  KEY `idx_bank_detail_changes_group_createdAt` (`groupId`,`createdAt`),
+  KEY `idx_bank_detail_changes_requestedBy` (`requestedBy`),
+  CONSTRAINT `fk_bank_detail_changes_groupId` FOREIGN KEY (`groupId`) REFERENCES `groups` (`groupId`) ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT `fk_bank_detail_changes_requestedBy` FOREIGN KEY (`requestedBy`) REFERENCES `users` (`uid`) ON DELETE RESTRICT ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `bank_detail_pw_failures` (
+  `id` int unsigned NOT NULL AUTO_INCREMENT,
+  `groupId` varchar(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `uid` varchar(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `createdAt` datetime NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `idx_bank_detail_pw_failures_uid_createdAt` (`uid`,`createdAt`),
+  KEY `idx_bank_detail_pw_failures_groupId` (`groupId`),
+  CONSTRAINT `fk_bank_detail_pw_failures_groupId` FOREIGN KEY (`groupId`) REFERENCES `groups` (`groupId`) ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT `fk_bank_detail_pw_failures_uid` FOREIGN KEY (`uid`) REFERENCES `users` (`uid`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE `broadcasts` (
@@ -115,6 +146,24 @@ CREATE TABLE `group_admins` (
   KEY `idx_group_admins_uid` (`uid`),
   CONSTRAINT `fk_group_admins_groupId` FOREIGN KEY (`groupId`) REFERENCES `groups` (`groupId`) ON DELETE CASCADE ON UPDATE CASCADE,
   CONSTRAINT `fk_group_admins_uid` FOREIGN KEY (`uid`) REFERENCES `users` (`uid`) ON DELETE RESTRICT ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `group_bank_details` (
+  `groupId` varchar(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `bankName` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `accountName` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `accountNumber` varchar(40) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `branch` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `mobileMoneyProvider` varchar(50) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `mobileMoneyName` varchar(100) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `mobileMoneyNumber` varchar(20) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `notes` varchar(200) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `updatedBy` varchar(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `updatedAt` datetime NOT NULL,
+  PRIMARY KEY (`groupId`),
+  KEY `idx_group_bank_details_updatedBy` (`updatedBy`),
+  CONSTRAINT `fk_group_bank_details_groupId` FOREIGN KEY (`groupId`) REFERENCES `groups` (`groupId`) ON DELETE RESTRICT ON UPDATE CASCADE,
+  CONSTRAINT `fk_group_bank_details_updatedBy` FOREIGN KEY (`updatedBy`) REFERENCES `users` (`uid`) ON DELETE RESTRICT ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE `group_expenses` (

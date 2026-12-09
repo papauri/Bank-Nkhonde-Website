@@ -6,7 +6,8 @@
  *
  * One newest-first feed built server-side as a UNION over the tables that already record what happened:
  * payments, loan_payments, loans (requested / approved / refused / paid out), members (joined / left / exit
- * payout), cycle_payouts (settled), group_expenses, money_reversals and audit_logs (rules.update, group-wide;
+ * payout), cycle_payouts (settled), group_expenses, money_reversals and audit_logs (rules.update and
+ * groups.bankDetailsChanged, group-wide;
  * members.passwordResetSent, members.detailsChanged, members.emailChanged and profile.emailChanged: the
  * target member's own row only).
  *
@@ -116,6 +117,11 @@ if (!function_exists('activity_branches')) {
             // Rules changes: ONLY action 'rules.update' (other audit rows carry no member scope).
             "SELECT al.timestamp, 'rules', 'Group rules changed', al.performedBy, NULL, NULL, 'done', 'group', "
             . "CONCAT('al:', al.logId) FROM audit_logs al WHERE al.groupId = ? AND al.action = 'rules.update'",
+
+            // SECURITY_PLAN B4 + S4: the group's bank details changed. Group-wide (everyone pays there); the
+            // numbers stay in the audit JSON (masked) and are never shown here.
+            "SELECT al.timestamp, 'rules', 'Group bank details changed', al.performedBy, NULL, NULL, 'done', 'group', "
+            . "CONCAT('al:', al.logId) FROM audit_logs al WHERE al.groupId = ? AND al.action = 'groups.bankDetailsChanged'",
 
             // An admin sent a password reset email (owner 2026-12-09): the target's OWN row (forUid = entityId),
             // so no other member sees it. No amount, no address.

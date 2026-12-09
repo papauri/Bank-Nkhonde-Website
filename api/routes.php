@@ -38,6 +38,7 @@ require_once __DIR__ . '/handlers/notifications.php';
 require_once __DIR__ . '/handlers/messages.php';
 require_once __DIR__ . '/handlers/password_reset.php';
 require_once __DIR__ . '/handlers/email_change.php';
+require_once __DIR__ . '/handlers/bank_details.php';
 require_once __DIR__ . '/handlers/dashboard.php';
 require_once __DIR__ . '/handlers/invitations.php';
 require_once __DIR__ . '/handlers/exports.php';
@@ -68,6 +69,11 @@ const ROUTES = [
     'groups.update' => ['POST', 'update_group'],
     // Multipart; admin|senior_admin|treasurer; not write-gate exempt (EMAIL_PLAN T10).
     'groups.logo'   => ['POST', 'upload_group_logo'],
+    // SECURITY_PLAN B: read by all four roles; changed by the active chair with password + emailed code.
+    // Both POSTs are normal writes (refused on a read-only group).
+    'groups.bankDetails'         => ['GET', 'get_group_bank_details'],
+    'groups.bankDetails.request' => ['POST', 'request_group_bank_details_change'],
+    'groups.bankDetails.confirm' => ['POST', 'confirm_group_bank_details_change'],
 
     'members.list'   => ['GET', 'list_members'],
     'members.add'    => ['POST', 'add_member'],
