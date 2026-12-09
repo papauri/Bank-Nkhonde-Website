@@ -312,6 +312,35 @@ Plan detail and progress live in `.claude/LAUNCH_PLAN.md` (created by the planne
       "Available to lend" tile (different formula, 9,292,500 vs 9,302,500 on Demo) is REPLACED by "Money in the group" + "Lent out
       now"; loan request shows "The group can lend up to MWK X right now" + a non-blocking warning. Suite 314/0, reviewer-critical
       PASS. NOT browser-verified (same reason as C14).
+    - 2026-12-09 later (main session, profile Claude):
+      - Browser pass: C14 statement PROVEN (chart, table, cycle line = server takeHome, 375px).
+        The select fix df51b55 is also PROVEN.
+      - SECURITY_PLAN A (admin "Send reset email") COMMITTED 5381b89. Proven: suite 320/0, rc PASS, and in the browser:
+        button -> toast -> one new mail to the member.
+      - C12 money tile + loan line are still NOT browser-proven. The checks are fixed in tests/browser/statement_pass.mjs:
+        the card starts folded behind "Show"; the test member is at max loans, so the check uses ?open=loan-request.
+      - Three later full_pass runs did not finish (one hung at the wizard, one hit its 45-minute cap at 83/0, one was
+        killed for low memory). Test rows were cleaned after each, 0 test_bp_ users left.
+      - OWNER 2026-12-09:
+        - Cards and fonts "are not modern", "look very AI". Chosen: "Clean finance app" (Inter, white cards, colour only
+          for status).
+        - Money sections lack dates and "how much someone can avail".
+        - Plan: .claude/DATES_PLAN.md. D0 look + D1 "Loans in the group" BUILT: Inter; .bn-stat cards; loans.transparency
+          lastLoanOn/nextDueOn/asOf; loans.eligibility canAskUpTo/groupCanLend/asOf; dashboard As-of lines, a
+          "You can ask for up to" tile, "Last loan on" / "Next due" columns, 10 rows.
+        - Stylesheet links now carry ?v=20261222 on all 30 pages.
+        - Proof: suite 325/0, reviewer-critical PASS. NOT browser-proven.
+      - NEXT:
+        1. The owner starts the browser check: `node tests/browser/full_pass.mjs`, about 15-45 minutes. It also runs the
+           360px phone sweep (tests/browser/mobile_pass.mjs). Low memory kills long runs.
+        2. The UI lead fixes the sweep findings.
+        3. DATES_PLAN D2 (the other ~20 cards and tables).
+        4. SECURITY_PLAN B (bank details: password + email code + alert).
+      - LATER:
+        - The badge/chip success and info colours are now neutral app-wide (by design; check the look).
+        - asOf has no timezone.
+        - canAskUpTo does not subtract loans already booked.
+        - 30 pages still load an unused IBM Plex link.
       REMAINING QUEUE (SIMPLIFY_PLAN, in order):
       C2b reverse entry API -> C3 expenses API -> C4 + C16 share-out expenses and
       leftover service fees (spec-check first) -> S3 + C5 meeting sheet read -> C6 + C11 Take payment + mixed methods ->

@@ -9,8 +9,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../styles/design-system.css">
-  <link rel="stylesheet" href="../styles/pages.css">
+  <link rel="stylesheet" href="../styles/design-system.css?v=20261222">
+  <link rel="stylesheet" href="../styles/pages.css?v=20261222">
   <link rel="stylesheet" href="../styles/admin-layout.css">
   <link rel="icon" type="image/png" href="../assets/favicon.png">
   <style>
@@ -114,21 +114,15 @@
 
     .rules-stat-card {
       padding: var(--bn-space-4);
-      background: var(--bn-gray-100);
-      border-radius: var(--bn-radius-lg);
-      border: 1px solid transparent;
-      transition: all var(--bn-transition-base);
-    }
-
-    .rules-stat-card:hover {
       background: var(--bn-white);
-      border-color: var(--bn-accent);
-      box-shadow: var(--bn-shadow-md);
+      border-radius: var(--bn-radius-2xl);
+      border: 1px solid var(--bn-gray-lighter);
     }
 
     .rules-stat-label {
-      font-size: var(--bn-text-xs);
-      color: var(--bn-gray);
+      font-size: var(--bn-text-sm);
+      font-weight: 500;
+      color: var(--bn-gray-500);
       margin-bottom: 4px;
     }
 
@@ -137,6 +131,7 @@
       font-weight: 700;
       color: var(--bn-dark);
       line-height: 1.5;
+      font-variant-numeric: tabular-nums;
     }
 
     .no-rules {

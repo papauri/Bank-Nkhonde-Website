@@ -1,14 +1,14 @@
 /*
  * Bank Nkhonde design system (UI v2, 2026-12-07)
- * Plain finance-tool look: IBM Plex Sans, ink + stone neutrals, ONE petrol accent,
+ * Plain finance-tool look: Inter, ink + stone neutrals, ONE petrol accent,
  * white cards with 1px borders, no gradients/glows/shadows (except modals and clickable-card hover).
  * Identity is decided in .claude/UI_V2_PLAN.md section 1.
  */
 
 /* ============================================
-   FONT: IBM Plex Sans (400/500/600/700)
+   FONT: Inter (400/500/600/700)
    ============================================ */
-@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
 @import url('mobile-modals.css');
 @import url('unified-mobile-nav.css');
 
@@ -137,7 +137,7 @@
   --bn-space-4xl: 96px;
   
   /* Typography */
-  --bn-font-sans: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --bn-font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
   --bn-font-mono: 'IBM Plex Mono', ui-monospace, 'SF Mono', Consolas, monospace;
   
   /* Font Sizes */
@@ -735,8 +735,9 @@ p {
 }
 
 .badge-info {
-  background: var(--bn-accent-tint);
-  color: var(--bn-accent-hover);
+  /* decoration (counts, "You", plan labels): neutral gray, not a status colour */
+  background: var(--bn-gray-100);
+  color: var(--bn-gray-700);
 }
 
 .badge-neutral {
@@ -2726,14 +2727,14 @@ main#mainContent .spinner-overlay,
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 6px;
+  gap: var(--bn-space-1);
   min-width: 0;
   min-height: 96px;
-  padding: 14px var(--bn-space-4);
+  padding: var(--bn-space-4);
   text-align: left;
   background: var(--bn-white);
   border: 1px solid var(--bn-gray-lighter);
-  border-radius: var(--bn-radius-lg);
+  border-radius: var(--bn-radius-2xl);
   font: inherit;
   color: var(--bn-dark);
   text-decoration: none;
@@ -2752,7 +2753,7 @@ main#mainContent .spinner-overlay,
 .bn-stat-link::after {
   content: "";
   position: absolute;
-  top: 19px;
+  top: 21px;
   right: var(--bn-space-4);
   width: 8px;
   height: 8px;
@@ -2784,19 +2785,21 @@ main#mainContent .spinner-overlay,
 .bn-stat-label {
   display: block;
   max-width: 100%;
-  font-size: 13px;
+  font-size: var(--bn-text-sm);
   font-weight: 500;
   line-height: 18px;
-  color: var(--bn-gray-700);
+  color: var(--bn-gray-500);
 }
 
 .bn-stat-label .bn-info-toggle { margin: -2px 0 0 6px; vertical-align: middle; }
 
-/* One figure size everywhere; pages must not override it. */
+/* One figure size everywhere; pages must not override it.
+   Colour is for status only: the figure stays dark ink, and only an overdue / late
+   amount is red. .is-success / .is-warning stay as class names but no longer colour it. */
 .bn-stat-value {
   margin-top: auto;
-  font-size: 1.25rem;
-  font-weight: 600;
+  font-size: 1.375rem;
+  font-weight: 700;
   line-height: 1.25;
   letter-spacing: -0.01em;
   font-variant-numeric: tabular-nums;
@@ -2804,23 +2807,24 @@ main#mainContent .spinner-overlay,
   overflow-wrap: anywhere;
 }
 
-.bn-stat-value.is-success { color: var(--bn-success-dark); }
-.bn-stat-value.is-warning { color: var(--bn-warning-dark); }
+.bn-stat-value.is-success,
+.bn-stat-value.is-warning { color: var(--bn-dark); }
 .bn-stat-value.is-danger  { color: var(--bn-danger-dark); }
 
 .bn-stat-sub {
   font-size: var(--bn-text-sm);
   line-height: 1.4;
-  color: var(--bn-gray-700);
+  color: var(--bn-gray-500);
+  font-variant-numeric: tabular-nums;
 }
 
 @media (max-width: 480px) {
   .bn-stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--bn-space-2); }
   .bn-stat, .bn-stat-link { padding: var(--bn-space-3); }
-  .bn-stat-link::after { top: 15px; right: var(--bn-space-3); width: 7px; height: 7px; }
+  .bn-stat-link::after { top: 17px; right: var(--bn-space-3); width: 7px; height: 7px; }
   .bn-stat-link .bn-stat-label { padding-right: var(--bn-space-4); }
   .bn-stat, .bn-stat-link { min-height: 84px; }
-  .bn-stat-value { font-size: 1.0625rem; }
+  .bn-stat-value { font-size: 1.125rem; }
 }
 
 /* --- Tabs with count pills ------------------------------------------------ */
@@ -2909,7 +2913,7 @@ main#mainContent .spinner-overlay,
 .bn-chip-success { background: var(--bn-success-light); color: var(--bn-success-dark); }
 .bn-chip-warning { background: var(--bn-warning-light); color: var(--bn-warning-dark); }
 .bn-chip-danger  { background: var(--bn-danger-light);  color: var(--bn-danger-dark); }
-.bn-chip-info    { background: var(--bn-accent-tint);   color: var(--bn-accent-hover); }
+.bn-chip-info    { background: var(--bn-gray-100);      color: var(--bn-gray-700); } /* decoration (month label, count): neutral gray, not a status colour */
 .bn-chip-neutral { background: var(--bn-gray-100);      color: var(--bn-gray-700); }
 
 button.bn-chip {
@@ -2939,7 +2943,7 @@ button.bn-chip.is-selected {
 .bn-section {
   background: var(--bn-white);
   border: 1px solid var(--bn-gray-lighter);
-  border-radius: var(--bn-radius-lg);
+  border-radius: var(--bn-radius-2xl);
   margin-bottom: var(--bn-space-6);
   box-shadow: none;
 }

@@ -494,7 +494,7 @@ body {
 
 .info-card {
   background: var(--bn-white);
-  border-radius: var(--bn-radius-lg);
+  border-radius: var(--bn-radius-2xl);
   padding: var(--bn-space-4);
   transition: border-color var(--bn-transition-fast), box-shadow var(--bn-transition-fast);
   border: 1px solid var(--bn-gray-lighter);
@@ -523,8 +523,8 @@ body {
 
 .info-card-title {
   font-size: var(--bn-text-sm);
-  font-weight: 600;
-  color: var(--bn-dark);
+  font-weight: 500;
+  color: var(--bn-gray-500);
   min-width: 0;
   overflow-wrap: break-word;
   word-break: break-word;
@@ -532,8 +532,9 @@ body {
 
 .info-card-value {
   font-size: var(--bn-text-2xl);
-  font-weight: 600;
+  font-weight: 700;
   color: var(--bn-dark);
+  font-variant-numeric: tabular-nums;
   font-feature-settings: 'tnum' 1;
   overflow-wrap: break-word;
   word-break: break-word;
@@ -547,7 +548,7 @@ body {
 
 .info-card-meta {
   font-size: var(--bn-text-xs);
-  color: var(--bn-gray);
+  color: var(--bn-gray-500);
 }
 
 /* ============================================

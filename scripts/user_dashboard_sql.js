@@ -1085,6 +1085,8 @@ function renderWhatIOwe(ob, summary) {
 function renderGroupLending(data, groupMoney) {
   const card = document.getElementById("groupLendingCard");
   const body = document.getElementById("groupLendingBody");
+  // The ask tile (renderAskTile) only ever lands in THIS load's grid.
+  groupLendingGrid = null;
   if (!card || !body) return;
 
   const summary = (data && data.summary) || null;
@@ -1115,8 +1117,9 @@ function renderGroupLending(data, groupMoney) {
     tiles.push({
       label: "Money in the group",
       value: formatCurrency(groupMoney.moneyInGroupNow),
-      note: `Lent out now: ${formatCurrency(groupMoney.lentOutNow)}`,
-      accent: "var(--bn-success-dark)",
+      note: groupMoney.asOf
+        ? `As of ${formatDateTime(groupMoney.asOf)} · Lent out now: ${formatCurrency(groupMoney.lentOutNow)}`
+        : `Lent out now: ${formatCurrency(groupMoney.lentOutNow)}`,
       help: "Cash the group holds now: everything paid in, minus loans given out, payouts and group costs. "
         + "Lent out = loan money members still have to pay back.",
     });
@@ -1128,13 +1131,11 @@ function renderGroupLending(data, groupMoney) {
       note: summary.approvedThisMonthCount === 1
         ? "1 loan approved"
         : `${summary.approvedThisMonthCount || 0} loans approved`,
-      accent: "var(--bn-dark)",
     },
     {
       label: "Still owed to the group",
       value: formatCurrency(summary.totalOutstanding),
-      note: `Across ${summary.memberCount || 0} member${summary.memberCount === 1 ? "" : "s"}`,
-      accent: "var(--bn-danger)",
+      note: `As of today · across ${summary.memberCount || 0} member${summary.memberCount === 1 ? "" : "s"}`,
     },
   );
 
@@ -1142,25 +1143,13 @@ function renderGroupLending(data, groupMoney) {
   grid.className = "card-grid";
   grid.style.cssText = "display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:var(--bn-space-3); margin-bottom:var(--bn-space-4);";
   for (const t of tiles) {
-    const tile = document.createElement("div");
-    tile.className = "info-card";
-    const label = document.createElement("div");
-    label.style.cssText = "font-size:var(--bn-text-sm); color:var(--bn-gray-700); font-weight:600;";
-    label.textContent = t.label;
-    const value = document.createElement("div");
-    value.style.cssText = `font-size:var(--bn-text-xl); font-weight:700; color:${t.accent}; margin:4px 0; overflow-wrap:anywhere;`;
-    value.textContent = t.value;
-    const note = document.createElement("div");
-    note.style.cssText = "font-size:var(--bn-text-xs); color:var(--bn-gray);";
-    note.textContent = t.note;
-    tile.append(label, value, note);
-    if (t.help) {
-      label.setAttribute("data-info-label", "");
-      attachCardInfo(tile, { label: `About ${t.label}`, content: infoContent({ title: t.label, description: t.help }) });
-    }
+    const tile = buildLendingTile(t);
+    // The ask tile (renderAskTile) goes right after this one.
+    if (t.label === "Money in the group") tile.dataset.tile = "money";
     grid.appendChild(tile);
   }
   body.appendChild(grid);
+  groupLendingGrid = grid;
 
   renderLoanBookings(body, data);
 
@@ -1185,7 +1174,7 @@ function renderGroupLending(data, groupMoney) {
 
   const thead = document.createElement("thead");
   const hr = document.createElement("tr");
-  for (const h of ["Member", "Borrowed", "Still owed", "Status"]) {
+  for (const h of ["Member", "Borrowed", "Still owed", "Last loan on", "Next due", "Status"]) {
     const th = document.createElement("th");
     if (h === "Borrowed" || h === "Still owed") th.className = "cell-right";
     th.textContent = h;
@@ -1228,6 +1217,15 @@ function renderGroupLending(data, groupMoney) {
     if (m.totalOwed == null && m.totalOwedError) owedTd.title = m.totalOwedError;
     tr.appendChild(owedTd);
 
+    // DATES_PLAN D1: server dates (Y-m-d), shown as-is; "—" when there is none.
+    for (const [label, day] of [["Last loan on", m.lastLoanOn], ["Next due", m.nextDueOn]]) {
+      const td = document.createElement("td");
+      td.dataset.label = label;
+      if (day) td.dataset.sort = isoSortKey(day);
+      td.textContent = day ? formatDateTime(day) : "—";
+      tr.appendChild(td);
+    }
+
     const statusTd = document.createElement("td");
     statusTd.dataset.label = "Status";
     const badge = document.createElement("span");
@@ -1252,7 +1250,70 @@ function renderGroupLending(data, groupMoney) {
   body.appendChild(wrap);
   // Spreadsheet view of the members' loans (rebuilt on every render, so enhanced after each one). No pager of its
   // own here, so the grid pages it.
-  enhanceTable(table, { label: "Members' loans", key: "members-loans" });
+  enhanceTable(table, { label: "Members' loans", key: "members-loans", pageSize: 10 });
+}
+
+/** This load's Group lending tile grid, for the ask tile that arrives with loans.eligibility. */
+let groupLendingGrid = null;
+
+/**
+ * One Group lending figure tile (.bn-stat), with its "?" when it has help text.
+ * @param {{label: string, value: string, note: string, help: (string|undefined)}} t
+ * @return {HTMLElement}
+ */
+function buildLendingTile(t) {
+  const tile = document.createElement("div");
+  tile.className = "bn-stat";
+  const label = document.createElement("div");
+  label.className = "bn-stat-label";
+  label.textContent = t.label;
+  const value = document.createElement("div");
+  value.className = "bn-stat-value";
+  value.textContent = t.value;
+  const note = document.createElement("div");
+  note.className = "bn-stat-sub";
+  note.textContent = t.note;
+  tile.append(label, value, note);
+  if (t.help) {
+    label.setAttribute("data-info-label", "");
+    attachCardInfo(tile, { label: `About ${t.label}`, content: infoContent({ title: t.label, description: t.help }) });
+  }
+  return tile;
+}
+
+/**
+ * DATES_PLAN D1: "You can ask for up to" in Group lending, from loans.eligibility canAskUpTo (the server already
+ * took the smaller of the group's limit per loan and what the group can lend now). Left out when the server
+ * could not work it out. Display only; the admins decide on approval.
+ * @param {Object} data loans.eligibility response
+ */
+function renderAskTile(data) {
+  const grid = groupLendingGrid;
+  if (!grid || !grid.isConnected) return;
+  const old = grid.querySelector('[data-tile="ask"]');
+  if (old) old.remove();
+  if (!data || data.canAskUpTo == null) return;
+
+  const reasons = Array.isArray(data.reasons) ? data.reasons : [];
+  let note;
+  if (data.eligible === false) {
+    note = reasons.length ? reasons[0] : "You cannot ask for a loan right now";
+  } else if (data.maxLoanAmount != null) {
+    note = `Group limit per loan: ${formatCurrency(data.maxLoanAmount)}`;
+  } else {
+    note = "No limit per loan set";
+  }
+  const tile = buildLendingTile({
+    label: "You can ask for up to",
+    value: formatCurrency(data.canAskUpTo),
+    note,
+    help: "The most you can ask for right now: the smaller of the group's limit per loan and the money the "
+      + "group can lend today. The admins decide the amount when they approve the loan.",
+  });
+  tile.dataset.tile = "ask";
+  const money = grid.querySelector('[data-tile="money"]');
+  if (money) money.after(tile);
+  else grid.prepend(tile);
 }
 
 /**
@@ -1759,6 +1820,7 @@ async function renderBorrowingPower(groupId) {
   // asking the server the same question a second time.
   lastEligibility = data;
   renderStandingEligibility();
+  renderAskTile(data);
   renderGuarantorFields(data.guarantors);
 
   /* THE QUICK ACTION FOLLOWS THE SAME ANSWER.

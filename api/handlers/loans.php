@@ -841,7 +841,11 @@ if (!function_exists('group_loan_transparency')) {
         $stmt = $pdo->prepare(
             'SELECT m.uid, COALESCE(m.fullName, u.fullName) AS fullName, '
             . 'l.loanId, l.status, l.approvedAmount, l.principalAmount, '
-            . 'l.remainingBalance, l.approvedAt '
+            . 'l.remainingBalance, l.approvedAt, '
+            // DATES_PLAN D1: the same next-instalment date loans.list shows
+            // (earliest schedule row still carrying a balance).
+            . '(SELECT MIN(s.dueDate) FROM loan_repayment_schedule s '
+            . '  WHERE s.loanId = l.loanId AND s.balance > 0) AS nextDueDate '
             . 'FROM members m '
             . 'LEFT JOIN users u ON u.uid = m.uid '
             . 'LEFT JOIN loans l ON l.groupId = m.groupId AND l.borrowerId = m.uid '
@@ -870,6 +874,8 @@ if (!function_exists('group_loan_transparency')) {
                     'owedMinor' => 0,
                     'owedError' => null,
                     'activeLoans' => 0,
+                    'lastLoanAt' => null,
+                    'nextDueOn' => null,
                 ];
             }
             if ($row['loanId'] === null) {
@@ -902,6 +908,22 @@ if (!function_exists('group_loan_transparency')) {
             }
             if ($owedMinor > 0) {
                 $byMember[$uid]['activeLoans']++;
+                // DATES_PLAN D1: earliest next instalment over OPEN loans only
+                // (the same test as activeLoans), so a repaid loan never shows a date.
+                if (!empty($row['nextDueDate'])) {
+                    $due = (new DateTimeImmutable((string) $row['nextDueDate']))->format('Y-m-d');
+                    if ($byMember[$uid]['nextDueOn'] === null || $due < $byMember[$uid]['nextDueOn']) {
+                        $byMember[$uid]['nextDueOn'] = $due;
+                    }
+                }
+            }
+            // DATES_PLAN D1: the most recent approval among this member's loans
+            // (approved, disbursed or completed: every one was approved once).
+            if (!empty($row['approvedAt'])) {
+                $loanAt = new DateTimeImmutable((string) $row['approvedAt']);
+                if ($byMember[$uid]['lastLoanAt'] === null || $loanAt > $byMember[$uid]['lastLoanAt']) {
+                    $byMember[$uid]['lastLoanAt'] = $loanAt;
+                }
             }
 
             // Approved THIS CALENDAR MONTH — what the group has committed since
@@ -940,6 +962,9 @@ if (!function_exists('group_loan_transparency')) {
                 'totalOwed' => $m['owedError'] === null ? money_from_minor($m['owedMinor']) : null,
                 'totalOwedError' => $m['owedError'],
                 'activeLoans' => $m['activeLoans'],
+                // DATES_PLAN D1 (Y-m-d, null when none).
+                'lastLoanOn' => $m['lastLoanAt'] === null ? null : $m['lastLoanAt']->format('Y-m-d'),
+                'nextDueOn' => $m['nextDueOn'],
             ];
         }
 
@@ -1036,8 +1061,13 @@ if (!function_exists('group_loan_transparency')) {
             ];
         }
 
+        // DATES_PLAN D1: when these figures were read (server time, the same
+        // format as payments.groupMoney).
+        $asOf = (new DateTimeImmutable('now'))->format('Y-m-d H:i:s');
+
         json_response([
             'groupId' => $groupId,
+            'asOf' => $asOf,
             'members' => $members,
             'bookings' => $bookings,
             'summary' => [
@@ -1055,6 +1085,7 @@ if (!function_exists('group_loan_transparency')) {
                 'bookedCount' => count($bookings),
                 'bookedTotal' => money_from_minor($bookedMinor),
                 'month' => (new DateTimeImmutable('now'))->format('F Y'),
+                'asOf' => $asOf,
             ],
         ]);
     }
@@ -1759,6 +1790,24 @@ if (!function_exists('loan_eligibility_endpoint')) {
             'bookingDay' => isset($rules['loanBookingDay']) && $rules['loanBookingDay'] !== ''
                 ? (int) $rules['loanBookingDay'] : null,
         ];
+
+        // DATES_PLAN D1: what the member can ask for right now = the smaller of
+        // the group cap (null = no cap) and what the group can lend, from the
+        // SAME helper as payments.groupMoney (max(0, cash)). Advisory only; it
+        // never changes eligible/reasons. A cash figure that cannot be worked
+        // out gives null here, never a failed eligibility read.
+        $groupCanLendMinor = null;
+        try {
+            $groupCanLendMinor = max(0, (int) payment_group_cash_position($pdo, $groupId)['cashPositionMinor']);
+        } catch (Throwable $e) {
+            $groupCanLendMinor = null;
+        }
+        $askCapMinor = loan_max_amount_minor($rules);
+        $response['groupCanLend'] = $groupCanLendMinor === null ? null : money_from_minor($groupCanLendMinor);
+        $response['canAskUpTo'] = $groupCanLendMinor === null
+            ? null
+            : money_from_minor($askCapMinor === null ? $groupCanLendMinor : min($askCapMinor, $groupCanLendMinor));
+        $response['asOf'] = (new DateTimeImmutable('now'))->format('Y-m-d H:i:s');
 
         // Optional schedule preview: never let a bad/absent principal or
         // repaymentPeriod 500 — validated the same way request_loan() validates
