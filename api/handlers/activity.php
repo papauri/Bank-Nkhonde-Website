@@ -7,7 +7,8 @@
  * One newest-first feed built server-side as a UNION over the tables that already record what happened:
  * payments, loan_payments, loans (requested / approved / refused / paid out), members (joined / left / exit
  * payout), cycle_payouts (settled), group_expenses, money_reversals and audit_logs (rules.update, group-wide;
- * members.passwordResetSent, the target member's own row only).
+ * members.passwordResetSent, members.detailsChanged, members.emailChanged and profile.emailChanged: the
+ * target member's own row only).
  *
  * Access (enforced in SQL, never by the client):
  *  - admin / senior_admin / treasurer: the whole group.
@@ -121,6 +122,18 @@ if (!function_exists('activity_branches')) {
             "SELECT al.timestamp, 'member', 'Password reset email sent', al.performedBy, al.entityId, NULL, 'done', "
             . "'own', CONCAT('al:', al.logId) FROM audit_logs al "
             . "WHERE al.groupId = ? AND al.action = 'members.passwordResetSent'",
+
+            // MEMBER_EDIT_PLAN E3: an admin changed a member's details. The member's OWN row; the field NAMES
+            // only (fieldsText), never the values.
+            "SELECT al.timestamp, 'member', CONCAT('Details changed: ', COALESCE(CAST(JSON_UNQUOTE(JSON_EXTRACT("
+            . "al.changesAfterJson, '$.fieldsText')) AS CHAR CHARACTER SET utf8mb4) COLLATE utf8mb4_unicode_ci, '')), "
+            . "al.performedBy, al.entityId, NULL, 'done', 'own', CONCAT('al:', al.logId) FROM audit_logs al "
+            . "WHERE al.groupId = ? AND al.action = 'members.detailsChanged'",
+
+            // E1 / E2: the sign-in email was changed (by an admin, or by the member through the confirm link).
+            "SELECT al.timestamp, 'member', CASE al.action WHEN 'members.emailChanged' THEN 'Email changed by an admin' "
+            . "ELSE 'Email changed' END, al.performedBy, al.entityId, NULL, 'done', 'own', CONCAT('al:', al.logId) "
+            . "FROM audit_logs al WHERE al.groupId = ? AND al.action IN ('members.emailChanged', 'profile.emailChanged')",
         ];
     }
 }

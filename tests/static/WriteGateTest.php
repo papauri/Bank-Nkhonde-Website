@@ -75,6 +75,12 @@ bn_test('write_gate_flag_matching', function () {
     bn_assert_same(true, bn_route_is_write('profile.', 'POST'), 'bare prefix is not an action');
     bn_assert_same(true, bn_route_is_write('platform', 'POST'), 'platform without dot');
     bn_assert_same(false, bn_route_is_write('payments.list', 'GET'), 'GET is never a write');
+    // MEMBER_EDIT_PLAN: the member's own email change + confirm are account security (profile.*); the admin
+    // edits (details and email) are group data and stay behind the read-only gate.
+    bn_assert_same(false, bn_route_is_write('profile.changeEmail', 'POST'), 'profile.changeEmail (profile.*)');
+    bn_assert_same(false, bn_route_is_write('profile.confirmEmail', 'POST'), 'profile.confirmEmail (profile.*)');
+    bn_assert_same(true, bn_route_is_write('members.changeEmail', 'POST'), 'members.changeEmail is gated');
+    bn_assert_same(true, bn_route_is_write('members.update', 'POST'), 'members.update is gated');
 });
 
 bn_test('write_gate_router_and_harness_use_the_shared_flag', function () {

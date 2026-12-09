@@ -9,6 +9,9 @@
  *   profile.password -> change my password (CURRENT password required)
  *   profile.avatar   -> profile photo, upload or remove (the server checks the
  *                       image and saves the URL itself)
+ *   profile.changeEmail -> ask to change my sign-in email (CURRENT password
+ *                       required); the server mails a confirm link to the new
+ *                       address and an alert to the old one
  *   logout           -> destroys the server-side session
  *
  * Password change requires the current password — the Firebase original called
@@ -16,8 +19,9 @@
  * not be enough to change the credential, or an unlocked phone / stolen cookie
  * could lock the real owner out of their money.
  *
- * Email is NOT editable here: it is the login identity and the password-reset
- * recipient, so changing it needs a verification flow that does not exist yet.
+ * Email is not edited in the profile form: it is the login identity and the
+ * password-reset recipient, so it changes only through profile.changeEmail and
+ * the link sent to the new address (pages/verify_email.html?mode=email-change).
  *
  * No data-bearing innerHTML — every value via textContent.
  */
@@ -63,6 +67,7 @@ function setupEventListeners() {
   document.getElementById("securityForm")?.addEventListener("submit", saveSecurityInfo);
   document.getElementById("passwordForm")?.addEventListener("submit", changePassword);
   document.getElementById("changePasswordForm")?.addEventListener("submit", changePassword);
+  document.getElementById("changeEmailForm")?.addEventListener("submit", changeEmail);
 
   // No bank-account columns exist on the server yet (see api/handlers/profile.php
   // PROFILE_BASE_COLUMNS / PROFILE_KYC_COLUMNS) — there is nothing to POST this
@@ -142,13 +147,14 @@ function renderProfile() {
   setValue("idType", profile.idType);
   setValue("idNumber", profile.idNumber);
 
-  // Email is display-only (see the file header).
+  // Email is display-only here; it changes through the Email section (see the file header).
   setValue("email", profile.email);
   setText("profileEmail", profile.email);
+  setText("currentEmailText", profile.email);
   const emailInput = document.getElementById("email");
   if (emailInput) {
     emailInput.disabled = true;
-    emailInput.title = "Your email is your sign-in identity and cannot be changed here.";
+    emailInput.title = "Change your email in the Email section below.";
   }
 
   setText("displayName", profile.fullName || "");
@@ -331,6 +337,44 @@ async function saveAvatar(form, doneMessage, failMessage) {
 }
 
 // ── Password ────────────────────────────────────────────────────────────────
+/**
+ * profile.changeEmail: password + new address. Nothing changes until the link
+ * sent to the new address is opened.
+ */
+async function changeEmail(e) {
+  e.preventDefault();
+
+  const currentPassword = valueOf("changeEmailPassword") || "";
+  const newEmail = (valueOf("changeEmailNew") || "").trim();
+  if (!currentPassword) {
+    showToast("Enter your current password", "error");
+    return;
+  }
+  if (!newEmail) {
+    showToast("Enter the new email address", "error");
+    return;
+  }
+
+  const status = document.getElementById("changeEmailStatus");
+  if (status) status.hidden = true;
+
+  showSpinner(true);
+  try {
+    const res = await apiPost("profile.changeEmail", {currentPassword, newEmail});
+    setValue("changeEmailPassword", "");
+    setValue("changeEmailNew", "");
+    if (status) {
+      status.textContent = `Check your new inbox (${res && res.sentTo ? res.sentTo : newEmail}) to confirm. The link works for 24 hours.`;
+      status.hidden = false;
+    }
+    showToast("Check your new inbox to confirm", "success");
+  } catch (error) {
+    handleApiError(error, "Could not change your email");
+  } finally {
+    showSpinner(false);
+  }
+}
+
 async function changePassword(e) {
   e.preventDefault();
 

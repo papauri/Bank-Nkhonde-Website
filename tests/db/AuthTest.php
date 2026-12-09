@@ -119,6 +119,8 @@ bn_test('auth_plain_member_gets_403_on_every_admin_post', function () use ($bnAu
         'members.role' => ['change_member_role', ['groupId' => $g, 'uid' => $c->target, 'role' => 'admin']],
         'members.status' => ['update_member_status', ['groupId' => $g, 'uid' => $c->target, 'status' => 'suspended']],
         'members.update' => ['update_member', ['groupId' => $g, 'uid' => $c->target, 'fullName' => 'x']],
+        'members.changeEmail' => ['change_member_email', ['groupId' => $g, 'uid' => $c->target,
+            'email' => 'auth.change@example.invalid']],
         'members.remove' => ['remove_member', ['groupId' => $g, 'uid' => $c->target]],
         'members.create' => ['create_member', ['groupId' => $g, 'email' => 'auth.create@example.invalid',
             'fullName' => 'x', 'role' => 'member']],

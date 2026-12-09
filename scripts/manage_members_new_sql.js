@@ -575,7 +575,7 @@ function showTemporaryPassword(fullName, tempPassword) {
   host.insertBefore(banner, host.firstChild);
 }
 
-// ── Edit member (role + status only — full profile edit deferred) ───────────
+// ── Edit member (personal details, email, role, status) ─────────────────────
 function openEditMemberModal(member) {
   const modal = document.getElementById("editMemberModal");
   if (!modal) {
@@ -605,34 +605,53 @@ function openEditMemberModal(member) {
     }
   }
 
-  const isSenior = selectedGroupRole() === "senior_admin";
+  const callerRole = selectedGroupRole();
+  const isSenior = callerRole === "senior_admin";
 
   const fields = document.getElementById("editFormFields");
   if (fields) {
     fields.textContent = "";
-    fields.appendChild(buildEditFields(member, isSenior));
+    fields.appendChild(buildEditFields(member, isSenior, callerRole));
   }
 
   showModal("editMemberModal");
 }
 
 /**
- * Only the fields the SQL backend can persist: role (senior_admin only) and
- * status (admin+). The remaining ~20 profile fields are shown read-only with a
- * note, because members.list doesn't return them and there is no members.update.
+ * Personal details (members.update), email (members.changeEmail: admin and
+ * chair only, plain members of this group only, re-checked on the server),
+ * role (senior_admin only) and status (admin+). Money and join date are not here.
  */
-function buildEditFields(member, isSenior) {
+function buildEditFields(member, isSenior, callerRole) {
   const frag = document.createDocumentFragment();
 
-  // Personal info — the only profile columns the members table actually holds,
-  // editable via members.update (which whitelists exactly these).
   const personal = el("div", "form-section");
   const personalTitle = el("h4", "form-section-title");
-  personalTitle.textContent = "Personal Information";
+  personalTitle.textContent = "Personal details";
   personal.appendChild(personalTitle);
-  personal.appendChild(textField("editMemberName", "Full Name", member.fullName || ""));
-  personal.appendChild(textField("editMemberPhone", "Phone", member.phone || ""));
-  personal.appendChild(textField("editMemberWhatsApp", "WhatsApp", member.whatsappNumber || ""));
+  personal.appendChild(textField("editMemberName", "Full name", member.fullName || ""));
+
+  const emailGroup = textField("editMemberEmail", "Email", member.email || "", "email");
+  const emailInput = emailGroup.querySelector("input");
+  const emailNote = el("p", "form-hint");
+  const canChangeEmail = (callerRole === "admin" || callerRole === "senior_admin") && member.role === "member";
+  if (canChangeEmail) {
+    emailNote.textContent = "The member gets an email about this change.";
+  } else {
+    emailInput.disabled = true;
+    emailNote.textContent = member.role === "member"
+      ? "Only an admin or the chair can change a member's email."
+      : "Admins, treasurers and the chair change their own email in Settings.";
+  }
+  emailGroup.appendChild(emailNote);
+  personal.appendChild(emailGroup);
+
+  personal.appendChild(textField("editMemberPhone", "Phone", member.phone || "", "tel"));
+  personal.appendChild(textField("editMemberWhatsApp", "WhatsApp", member.whatsappNumber || "", "tel"));
+  PERSONAL_FIELD_DEFS.forEach(([id, memberKey, label]) => {
+    personal.appendChild(textField(id, label, member[memberKey] || ""));
+  });
+  personal.appendChild(textField("editMemberDob", "Date of birth", dateOnly(member.dateOfBirth), "date"));
   frag.appendChild(personal);
 
   frag.appendChild(buildKycDetails(member));
@@ -692,11 +711,6 @@ function buildEditFields(member, isSenior) {
     section.appendChild(note);
   }
 
-  const deferred = el("p", "help-text");
-  deferred.textContent = "Other profile details (career, DOB, address, notes) are not yet editable on the new system.";
-  deferred.style.cssText = "font-size: var(--bn-text-xs); color: var(--bn-gray); margin-top: var(--bn-space-3);";
-  section.appendChild(deferred);
-
   frag.appendChild(section);
   return frag;
 }
@@ -707,6 +721,18 @@ function buildEditFields(member, isSenior) {
  * fields (override just those). Collapsed by default so it doesn't clutter the
  * primary role/status edit flow.
  */
+// users-table personal fields (members.list returns them for admins).
+const PERSONAL_FIELD_DEFS = [
+  ["editMemberAddress", "address", "Address"],
+  ["editMemberNationality", "nationality", "Nationality"],
+  ["editMemberOccupation", "occupation", "Occupation"],
+];
+
+/** "1990-05-01 00:00:00" -> "1990-05-01" (the date input's value); "" when empty. */
+function dateOnly(value) {
+  return value ? String(value).slice(0, 10) : "";
+}
+
 const KYC_FIELD_DEFS = [
   ["editMemberGuarantorName", "guarantorName", "Guarantor Name"],
   ["editMemberGuarantorPhone", "guarantorPhone", "Guarantor Phone"],
@@ -727,7 +753,7 @@ function buildKycDetails(member) {
 
   const summary = document.createElement("summary");
   summary.className = "form-section-title";
-  summary.textContent = "KYC details (optional — can be added later)";
+  summary.textContent = "ID, next of kin and guarantor (optional)";
   details.appendChild(summary);
 
   const note = el("p", "help-text");
@@ -776,18 +802,29 @@ async function handleEditMember(e) {
   if (newPhone !== undefined && newPhone !== (original.phone || "")) profileChanges.phone = newPhone;
   if (newWhatsApp !== undefined && newWhatsApp !== (original.whatsappNumber || "")) profileChanges.whatsappNumber = newWhatsApp;
 
-  // KYC fields (B20) — all optional; only send the ones the admin actually
-  // changed from what was loaded, so skipping the whole disclosure sends nothing.
-  KYC_FIELD_DEFS.forEach(([id, memberKey]) => {
+  // Personal + KYC fields — only send the ones the admin actually changed from
+  // what was loaded, so an untouched field sends nothing.
+  [...PERSONAL_FIELD_DEFS, ...KYC_FIELD_DEFS].forEach(([id, memberKey]) => {
     const input = document.getElementById(id);
     if (!input) return;
     const newValue = input.value.trim();
     if (newValue !== (original[memberKey] || "")) profileChanges[memberKey] = newValue;
   });
+  const dobInput = document.getElementById("editMemberDob");
+  if (dobInput && dobInput.value !== dateOnly(original.dateOfBirth)) profileChanges.dateOfBirth = dobInput.value;
 
   const profileChanged = Object.keys(profileChanges).length > 0;
 
-  if (!roleChanged && !statusChanged && !profileChanged) {
+  // Email goes through its own endpoint (members.changeEmail), never members.update.
+  const emailInput = document.getElementById("editMemberEmail");
+  const newEmail = emailInput && !emailInput.disabled ? emailInput.value.trim().toLowerCase() : "";
+  const emailChanged = newEmail !== "" && newEmail !== (original.email || "").trim().toLowerCase();
+  if (emailInput && !emailInput.disabled && newEmail === "") {
+    showToast("Email cannot be empty", "error");
+    return;
+  }
+
+  if (!roleChanged && !statusChanged && !profileChanged && !emailChanged) {
     closeEditMemberModal();
     showToast("No changes to save.", "info");
     return;
@@ -800,6 +837,9 @@ async function handleEditMember(e) {
     if (profileChanged) {
       await apiPost("members.update", {groupId: selectedGroupId, uid, ...profileChanges});
     }
+    if (emailChanged) {
+      await apiPost("members.changeEmail", {groupId: selectedGroupId, uid, email: newEmail});
+    }
     if (statusChanged) {
       await apiPost("members.status", {groupId: selectedGroupId, uid, status: newStatus});
     }
@@ -807,10 +847,12 @@ async function handleEditMember(e) {
       await apiPost("members.role", {groupId: selectedGroupId, uid, role: newRole});
     }
     closeEditMemberModal();
-    showToast("Member updated successfully", "success");
+    showToast(emailChanged ? "Member updated. Both email addresses were told about the change." : "Member updated successfully", "success");
     await loadMembers();
   } catch (error) {
     handleApiError(error, "Failed to update member");
+    // Part of the edit may already be saved (an email change whose alert failed is still a change).
+    await loadMembers();
   } finally {
     showLoading(false);
   }
@@ -904,12 +946,13 @@ function setText(id, value) {
 }
 
 /** A labelled text input inside a .form-group, built with no innerHTML. */
-function textField(id, label, value) {
+function textField(id, label, value, type = "text") {
   const group = el("div", "form-group");
   const lab = el("label", "form-label");
   lab.textContent = label;
+  lab.htmlFor = id;
   const input = document.createElement("input");
-  input.type = "text";
+  input.type = type;
   input.className = "form-input";
   input.id = id;
   input.value = value || "";

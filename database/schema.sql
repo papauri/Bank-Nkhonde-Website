@@ -1,7 +1,7 @@
--- Bank Nkhonde schema, generated 2026-12-08 from the test DB by tools/dump_schema.php.
+-- Bank Nkhonde schema, generated 2026-12-09 from the test DB by tools/dump_schema.php.
 -- Load into an EMPTY database.
 -- Owner-approved launch snapshot (2026-12-03), the exception to CLAUDE.md's no-.sql-files rule.
--- Structure only: 28 tables, 0 views, no rows.
+-- Structure only: 29 tables, 0 views, no rows.
 -- The legacy plaintext password column is omitted (owner Q2, 2026-12-03).
 
 SET NAMES utf8mb4;
@@ -84,6 +84,22 @@ CREATE TABLE `cycle_payouts` (
   CONSTRAINT `fk_cycle_payouts_groupId` FOREIGN KEY (`groupId`) REFERENCES `groups` (`groupId`) ON DELETE RESTRICT ON UPDATE CASCADE,
   CONSTRAINT `fk_cycle_payouts_settledBy` FOREIGN KEY (`settledBy`) REFERENCES `users` (`uid`) ON DELETE SET NULL ON UPDATE CASCADE,
   CONSTRAINT `fk_cycle_payouts_uid` FOREIGN KEY (`uid`) REFERENCES `users` (`uid`) ON DELETE RESTRICT ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE `email_change_requests` (
+  `requestId` int unsigned NOT NULL AUTO_INCREMENT,
+  `uid` varchar(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `oldEmail` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `newEmail` varchar(255) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `tokenHash` char(64) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci NOT NULL,
+  `expiresAt` datetime NOT NULL,
+  `usedAt` datetime DEFAULT NULL,
+  `requestedIp` varchar(45) CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `createdAt` datetime NOT NULL,
+  PRIMARY KEY (`requestId`),
+  UNIQUE KEY `uq_email_change_requests_tokenHash` (`tokenHash`),
+  KEY `idx_email_change_requests_uid_createdAt` (`uid`,`createdAt`),
+  CONSTRAINT `fk_email_change_requests_uid` FOREIGN KEY (`uid`) REFERENCES `users` (`uid`) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 CREATE TABLE `group_admins` (

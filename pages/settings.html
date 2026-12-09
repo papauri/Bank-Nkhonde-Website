@@ -591,6 +591,29 @@
 
       <section class="content-section content-section-spaced">
         <div class="content-section-header">
+          <h2 class="content-section-title">Email</h2>
+        </div>
+        <div class="content-section-body">
+          <p class="form-hint">You sign in with <strong id="currentEmailText"></strong>. To change it, enter your password and the new address. We send a link to the new address and the change happens when you open it.</p>
+          <form id="changeEmailForm">
+            <div class="form-row">
+              <div class="form-group">
+                <label class="form-label" for="changeEmailPassword">Current password *</label>
+                <input type="password" id="changeEmailPassword" class="form-input" required autocomplete="current-password" placeholder="Enter current password">
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="changeEmailNew">New email *</label>
+                <input type="email" id="changeEmailNew" class="form-input" required autocomplete="email" placeholder="name@example.com">
+              </div>
+            </div>
+            <p class="form-hint" id="changeEmailStatus" hidden></p>
+            <button type="submit" class="btn btn-primary btn-block">Change email</button>
+          </form>
+        </div>
+      </section>
+
+      <section class="content-section content-section-spaced">
+        <div class="content-section-header">
           <h2 class="content-section-title">Change password</h2>
         </div>
         <div class="content-section-body">
@@ -805,6 +828,6 @@
   <script src="../scripts/modal-utils.js"></script>
   <script src="../scripts/dob-validation.js"></script>
   <script type="module" src="../scripts/page-bootstrap.js?v=20261219"></script>
-  <script type="module" src="../scripts/settings_sql.js?v=20261204"></script>
+  <script type="module" src="../scripts/settings_sql.js?v=20261224"></script>
 </body>
 </html>

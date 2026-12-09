@@ -37,6 +37,7 @@ require_once __DIR__ . '/handlers/lifecycle.php';
 require_once __DIR__ . '/handlers/notifications.php';
 require_once __DIR__ . '/handlers/messages.php';
 require_once __DIR__ . '/handlers/password_reset.php';
+require_once __DIR__ . '/handlers/email_change.php';
 require_once __DIR__ . '/handlers/dashboard.php';
 require_once __DIR__ . '/handlers/invitations.php';
 require_once __DIR__ . '/handlers/exports.php';
@@ -76,6 +77,7 @@ const ROUTES = [
     'members.remove' => ['POST', 'remove_member'],
     'members.create' => ['POST', 'create_member'],
     'members.sendPasswordReset' => ['POST', 'send_member_password_reset'],
+    'members.changeEmail' => ['POST', 'change_member_email'],
 
     'loans.list'    => ['GET', 'list_loans'],
     'loans.get'     => ['GET', 'get_loan'],
@@ -132,6 +134,8 @@ const ROUTES = [
     'profile.get'      => ['GET', 'get_profile'],
     'profile.update'   => ['POST', 'update_profile'],
     'profile.password' => ['POST', 'change_password'],
+    'profile.changeEmail'  => ['POST', 'profile_change_email'],
+    'profile.confirmEmail' => ['POST', 'profile_confirm_email'],   // no session, like email.verify.confirm
     // Multipart; the session user only, no group (EMAIL_PLAN T11).
     'profile.avatar'   => ['POST', 'upload_profile_avatar'],
 

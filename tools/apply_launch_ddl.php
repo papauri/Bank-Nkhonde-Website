@@ -27,6 +27,10 @@
  *     NOT NULL DEFAULT '0.00' (old rows 0 -> still balance).
  *     Reverse: none (DROP TABLE / DROP COLUMN forbidden; an empty table and
  *     0.00 defaults change nothing).
+ *
+ * MEMBER_EDIT_PLAN S11 (2026-12-09), a member's own email change:
+ *   - CREATE TABLE email_change_requests (guarded by INFORMATION_SCHEMA.TABLES).
+ *     Reverse: none (DROP TABLE is forbidden; an empty table changes nothing).
  */
 
 if (PHP_SAPI !== 'cli') {
@@ -368,6 +372,37 @@ if ($hasExpenses) {
     }
 }
 
+// MEMBER_EDIT_PLAN S11: email_change_requests (one row per own-email change request or failed password try).
+$tblExists->execute(['email_change_requests']);
+$hasEmailChange = (int) $tblExists->fetchColumn() > 0;
+$tblExists->closeCursor();
+if ($hasEmailChange) {
+    echo "  email_change_requests: already present\n";
+} else {
+    $sql = "CREATE TABLE IF NOT EXISTS `email_change_requests` (
+  `requestId` INT UNSIGNED NOT NULL AUTO_INCREMENT,
+  `uid` VARCHAR(128) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `oldEmail` VARCHAR(255) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `newEmail` VARCHAR(255) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `tokenHash` CHAR(64) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `expiresAt` DATETIME NOT NULL,
+  `usedAt` DATETIME NULL DEFAULT NULL,
+  `requestedIp` VARCHAR(45) COLLATE utf8mb4_unicode_ci NULL DEFAULT NULL,
+  `createdAt` DATETIME NOT NULL,
+  PRIMARY KEY (`requestId`),
+  UNIQUE KEY `uq_email_change_requests_tokenHash` (`tokenHash`),
+  KEY `idx_email_change_requests_uid_createdAt` (`uid`,`createdAt`),
+  CONSTRAINT `fk_email_change_requests_uid` FOREIGN KEY (`uid`) REFERENCES `users` (`uid`) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci";
+    try {
+        $pdo->exec($sql);
+        echo "  email_change_requests: CREATED  (", preg_replace('/\s+/', ' ', $sql), ")\n";
+    } catch (PDOException $e) {
+        $failed = true;
+        echo "  email_change_requests: FAILED (", $e->getMessage(), ")\n";
+    }
+}
+
 // S1 item 14: append 'reversed' to the two status ENUMs (state from the pre-check).
 foreach ($enumWidenings as [$table, $col, $oldType, $newType, $nullable, $default]) {
     if ($enumState["{$table}.{$col}"] === 'present') {
@@ -502,6 +537,20 @@ if ((int) $tblExists->fetchColumn() > 0) {
 } else {
     $tblExists->closeCursor();
     echo "  group_expenses MISSING\n";
+    $failed = true;
+}
+$tblExists->execute(['email_change_requests']);
+if ((int) $tblExists->fetchColumn() > 0) {
+    $tblExists->closeCursor();
+    $cols = [];
+    foreach ($pdo->query('SHOW COLUMNS FROM `email_change_requests`') as $r) {
+        $cols[] = "{$r['Field']} {$r['Type']}" . ($r['Null'] === 'YES' ? ' null' : '');
+    }
+    echo "  email_change_requests columns: ", implode('; ', $cols), "\n";
+    echo '  email_change_requests rows: ', $pdo->query('SELECT COUNT(*) FROM email_change_requests')->fetchColumn(), "\n";
+} else {
+    $tblExists->closeCursor();
+    echo "  email_change_requests MISSING\n";
     $failed = true;
 }
 echo '  cycle_payouts rows after: ', $pdo->query('SELECT COUNT(*) FROM cycle_payouts')->fetchColumn(), "\n";

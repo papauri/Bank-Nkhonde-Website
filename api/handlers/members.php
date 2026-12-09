@@ -36,6 +36,7 @@ if (!function_exists('list_members')) {
                     . 'members.monthlyContributionsCurrent, members.eligibleForLoan, members.createdAt, '
                     . 'members.updatedAt, members.exitReason, members.exitDate, members.exitSettledAt, '
                     . 'members.exitSettledAmount, members.exitLoanWrittenOff, members.exitPaidTo, '
+                    . 'users.address, users.nationality, users.occupation, users.dateOfBirth, '
                     . 'users.guarantorName, users.guarantorPhone, '
                     . 'users.guarantorRelationship, users.guarantorAddress, users.collateralDescription, '
                     . 'users.idType, users.idNumber, users.nextOfKinName, users.nextOfKinPhone, '
@@ -54,7 +55,8 @@ if (!function_exists('list_members')) {
                         . 'members.joinedAt, members.invitedBy, members.seedMoneyPaid, '
                         . 'members.monthlyContributionsCurrent, members.eligibleForLoan, members.createdAt, '
                         . 'members.updatedAt, members.exitReason, members.exitDate, members.exitSettledAt, '
-                        . 'members.exitSettledAmount, members.exitLoanWrittenOff, members.exitPaidTo '
+                        . 'members.exitSettledAmount, members.exitLoanWrittenOff, members.exitPaidTo, '
+                        . 'users.address, users.nationality, users.occupation, users.dateOfBirth '
                         . 'FROM members JOIN users ON members.uid = users.uid '
                         . 'WHERE members.groupId = :groupId ORDER BY members.joinedAt ASC'
                     );
@@ -279,6 +281,58 @@ const MEMBER_CONTACT_MAX_LENGTHS = [
     'nextOfKinRelationship' => 100,
 ];
 
+const MEMBER_SHARED_USERS_REFUSAL = 'This person is also in another group, so only they can change their personal '
+    . 'details. You can still change their name, phone and WhatsApp for this group.';
+
+if (!function_exists('member_users_row_is_shared')) {
+    /**
+     * True when the person's `users` row is not this group's alone: they are a
+     * member of any other group, or a platform admin. One group's admin must
+     * not then change the shared row (reviewer-critical 2026-12-09).
+     */
+    function member_users_row_is_shared(PDO $pdo, string $groupId, string $uid): bool
+    {
+        $stmt = $pdo->prepare(
+            'SELECT (SELECT COUNT(*) FROM members WHERE uid = :uid AND groupId <> :groupId) AS other, '
+            . '(SELECT isPlatformAdmin FROM users WHERE uid = :uid2) AS platform'
+        );
+        $stmt->execute([':uid' => $uid, ':groupId' => $groupId, ':uid2' => $uid]);
+        $r = $stmt->fetch();
+        return $r !== false && ((int) $r['other'] > 0 || (int) $r['platform'] === 1);
+    }
+}
+
+// The KYC keys member_update_contacts_core writes to `users` (same list as its $kycFields).
+const MEMBER_KYC_FIELDS = [
+    'guarantorName', 'guarantorPhone', 'guarantorRelationship', 'guarantorAddress',
+    'collateralDescription', 'idType', 'idNumber',
+    'nextOfKinName', 'nextOfKinPhone', 'nextOfKinRelationship',
+];
+
+// MEMBER_EDIT_PLAN E3: every personal field an admin may edit through
+// members.update, with the plain name shown in Activity and in the member's
+// notice. Email is deliberately absent (S3: members.changeEmail).
+const MEMBER_EDIT_LABELS = [
+    'fullName' => 'Name',
+    'phone' => 'Phone',
+    'whatsappNumber' => 'WhatsApp',
+    'profileImageUrl' => 'Photo',
+    'address' => 'Address',
+    'nationality' => 'Nationality',
+    'occupation' => 'Occupation',
+    'dateOfBirth' => 'Date of birth',
+    'idType' => 'ID type',
+    'idNumber' => 'ID number',
+    'nextOfKinName' => 'Next of kin name',
+    'nextOfKinPhone' => 'Next of kin phone',
+    'nextOfKinRelationship' => 'Next of kin relationship',
+    'guarantorName' => 'Guarantor name',
+    'guarantorPhone' => 'Guarantor phone',
+    'guarantorRelationship' => 'Guarantor relationship',
+    'guarantorAddress' => 'Guarantor address',
+    'collateralDescription' => 'Collateral',
+];
+
 if (!function_exists('member_update_contacts_core')) {
     /**
      * The shared write behind members.update and sheet.saveMembers.
@@ -351,6 +405,12 @@ if (!function_exists('member_update_contacts_core')) {
             throw new BnRefusal('Member not found.', 404);
         }
 
+        // The `users` row is shared by every group the person is in: one
+        // group's admin (members.update or the Sheet) may not change it then.
+        if (!empty($userUpdates) && member_users_row_is_shared($pdo, $groupId, $uid)) {
+            throw new BnRefusal(MEMBER_SHARED_USERS_REFUSAL, 409);
+        }
+
         // D9: the stored (trimmed) value must fit its column; an over-long
         // value is a 422 here, never a database error.
         foreach (MEMBER_CONTACT_MAX_LENGTHS as $field => $max) {
@@ -392,8 +452,12 @@ if (!function_exists('member_update_contacts_core')) {
 
 if (!function_exists('update_member')) {
     /**
-     * POST members.update — edit a member's own profile/contact fields,
-     * through member_update_contacts_core (the whitelist lives there).
+     * POST members.update — an admin edits a member's personal details
+     * (MEMBER_EDIT_PLAN E3): the members-table fields and KYC keys through
+     * member_update_contacts_core, plus address, nationality, occupation and
+     * dateOfBirth on `users`, in one transaction with one audit row (field
+     * names only) and a short notice to the member. Only a senior admin may
+     * edit a senior admin. Email is never reachable here (members.changeEmail).
      *
      * role, status, groupId, uid and every money/eligibility column are NEVER
      * reachable through this endpoint; they have their own dedicated, more
@@ -412,33 +476,163 @@ if (!function_exists('update_member')) {
             json_error('uid is required.', 422);
         }
 
-        require_role($groupId, ['admin', 'senior_admin', 'treasurer']);
+        $caller = require_role($groupId, ['admin', 'senior_admin', 'treasurer']);
 
-        // Unchanged rule of this endpoint: at least one members-table field
-        // (a body with only KYC keys was always a 422). An empty fullName is
-        // reported first, as before.
-        $hasMemberField = false;
-        foreach (['phone', 'whatsappNumber', 'profileImageUrl', 'fullName'] as $field) {
+        // MEMBER_EDIT_PLAN E3 / S10: any whitelisted personal field is enough
+        // (a body with only users-table fields is accepted). An empty fullName
+        // is reported first, as before. Email is NOT here (S3): members.changeEmail.
+        $changed = [];
+        foreach (array_keys(MEMBER_EDIT_LABELS) as $field) {
             if (array_key_exists($field, $body)) {
-                $hasMemberField = true;
+                $changed[] = $field;
             }
         }
         if (array_key_exists('fullName', $body) && trim((string) $body['fullName']) === '') {
             json_error('fullName cannot be empty.', 422);
         }
-        if (!$hasMemberField) {
+        if ($changed === []) {
             json_error('No updatable fields provided.', 422);
+        }
+
+        // users-only personal fields (S1), validated before any write.
+        $userOnly = [];
+        foreach (['address', 'nationality', 'occupation'] as $field) {
+            if (array_key_exists($field, $body)) {
+                $userOnly[$field] = member_optional_text($body[$field]);
+            }
+        }
+        foreach (['nationality' => 100, 'occupation' => 255] as $field => $max) {
+            if (isset($userOnly[$field]) && mb_strlen($userOnly[$field], 'UTF-8') > $max) {
+                json_error("{$field} is too long (at most {$max} characters).", 422);
+            }
+        }
+        if (array_key_exists('dateOfBirth', $body)) {
+            $dob = member_optional_text($body['dateOfBirth']);
+            if ($dob !== null) {
+                $parsed = DateTimeImmutable::createFromFormat('!Y-m-d', $dob);
+                if ($parsed === false || $parsed->format('Y-m-d') !== $dob) {
+                    json_error('Date of birth must be a valid date (YYYY-MM-DD).', 422);
+                }
+                $dob = $parsed->format('Y-m-d H:i:s');
+            }
+            $userOnly['dateOfBirth'] = $dob;
         }
 
         $pdo = getDbConnection();
 
-        try {
-            $row = member_update_contacts_core($pdo, $groupId, $uid, $body);
-        } catch (BnRefusal $e) {
-            json_error($e->publicMessage, $e->httpCode);
+        $target = member_select_row($pdo, $groupId, $uid);
+        if ($target === null) {
+            json_error('Member not found.', 404);
+        }
+        // Same rule as members.role: only a senior admin acts on a senior admin.
+        if ($target['role'] === 'senior_admin' && $caller['role'] !== 'senior_admin') {
+            json_error("Only the chair can change a chair's details.", 403);
         }
 
-        json_response($row);
+        // users-table fields of a person who is also in another group (or a
+        // platform admin) are refused before anything is written (all-or-nothing).
+        $shared = member_users_row_is_shared($pdo, $groupId, $uid);
+        if ($shared && ($userOnly !== [] || array_intersect(MEMBER_KYC_FIELDS, $changed) !== [])) {
+            json_error(MEMBER_SHARED_USERS_REFUSAL, 409);
+        }
+
+        $coreKeys = array_merge(['phone', 'whatsappNumber', 'profileImageUrl', 'fullName'], MEMBER_KYC_FIELDS);
+        $hasCoreField = array_intersect($coreKeys, $changed) !== [];
+
+        $pdo->beginTransaction();
+        try {
+            if ($hasCoreField) {
+                member_update_contacts_core($pdo, $groupId, $uid, $body);
+            }
+
+            // fullName / phone / whatsappNumber live on BOTH tables (S1). For a
+            // person in this group only, the users copy follows the admin's edit
+            // (their Settings form reads users.* and writes it back to every
+            // members row). For a shared person, only this group's members row.
+            $userSet = [];
+            $userParams = [':uid' => $uid];
+            if (!$shared && array_key_exists('fullName', $body)) {
+                $userSet[] = 'fullName = :fullName';
+                $userParams[':fullName'] = trim((string) $body['fullName']);
+            }
+            foreach (['phone', 'whatsappNumber'] as $field) {
+                if (!$shared && array_key_exists($field, $body)) {
+                    $userSet[] = "{$field} = :{$field}";
+                    $userParams[":{$field}"] = member_optional_text($body[$field]);
+                }
+            }
+            foreach ($userOnly as $field => $value) {
+                // $field comes from the literal lists above, never from the client's key set.
+                $userSet[] = "{$field} = :{$field}";
+                $userParams[":{$field}"] = $value;
+            }
+            if ($userSet !== []) {
+                $userSet[] = 'updatedAt = NOW()';
+                $pdo->prepare('UPDATE users SET ' . implode(', ', $userSet) . ' WHERE uid = :uid')
+                    ->execute($userParams);
+            }
+
+            // Activity: the changed field NAMES only, never the values.
+            $labels = [];
+            foreach ($changed as $field) {
+                $labels[] = MEMBER_EDIT_LABELS[$field];
+            }
+            payment_write_audit($pdo, $caller, $groupId, 'mem-edit:' . bin2hex(random_bytes(16)),
+                'members.detailsChanged', 'user', $uid, null,
+                ['fields' => $changed, 'fieldsText' => implode(', ', $labels)]);
+
+            $pdo->commit();
+        } catch (BnRefusal $e) {
+            $pdo->rollBack();
+            json_error($e->publicMessage, $e->httpCode);
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
+
+        member_details_changed_notice($pdo, $groupId, $uid, $labels);
+
+        json_response(member_select_row($pdo, $groupId, $uid));
+    }
+}
+
+if (!function_exists('member_details_changed_notice')) {
+    /**
+     * "An admin changed your details" to the member's STORED users.email: the
+     * field names only, never the values. A failure is logged only; the edit
+     * already happened and is never reverted or hidden by it.
+     */
+    function member_details_changed_notice(PDO $pdo, string $groupId, string $uid, array $labels): void
+    {
+        try {
+            if (!mail_is_configured()) {
+                return;
+            }
+            $stmt = $pdo->prepare(
+                'SELECT u.email, u.fullName, g.groupName FROM users u JOIN `groups` g ON g.groupId = :groupId '
+                . 'WHERE u.uid = :uid LIMIT 1'
+            );
+            $stmt->execute([':groupId' => $groupId, ':uid' => $uid]);
+            $row = $stmt->fetch();
+            if ($row === false || trim((string) $row['email']) === '') {
+                return;
+            }
+            $name = (string) $row['fullName'];
+            $mail = bn_email_render([
+                'heading' => 'Your details were changed',
+                'greetingName' => $name,
+                'paragraphs' => [
+                    'An admin of ' . (string) $row['groupName'] . ' changed these details on your account: '
+                        . implode(', ', $labels) . '.',
+                    'If something is wrong, speak to your group admin.',
+                ],
+            ]);
+            send_mail((string) $row['email'], $name, 'Your Bank Nkhonde details were changed', $mail['text'], $mail['html']);
+        } catch (Throwable $e) {
+            error_log('[members.update] notice failed: ' . $e->getMessage());
+        }
     }
 }
 

@@ -53,7 +53,20 @@ details".
 - Tests: tests/db/MemberEditTest.php (gates, uniqueness, token expiry/reuse, alerts in the mail double, audit rows);
   browser check in tests/browser.
 
-LIVE DB: the E2 pending-request table must exist before deploy (statement to be recorded here once built).
+LIVE DB: the E2 pending-request table must exist before deploy. Applied to the TEST DB 2026-12-09 by
+`php tools/apply_launch_ddl.php` ("email_change_requests: CREATED"); database/schema.sql regenerated. Run this
+exact statement on the live DB before deploying E1-E4 (additive, idempotent; reverse: none, DROP is forbidden):
+
+    CREATE TABLE IF NOT EXISTS `email_change_requests` ( `requestId` INT UNSIGNED NOT NULL AUTO_INCREMENT, `uid` VARCHAR(128) COLLATE utf8mb4_unicode_ci NOT NULL, `oldEmail` VARCHAR(255) COLLATE utf8mb4_unicode_ci NOT NULL, `newEmail` VARCHAR(255) COLLATE utf8mb4_unicode_ci NOT NULL, `tokenHash` CHAR(64) COLLATE utf8mb4_unicode_ci NOT NULL, `expiresAt` DATETIME NOT NULL, `usedAt` DATETIME NULL DEFAULT NULL, `requestedIp` VARCHAR(45) COLLATE utf8mb4_unicode_ci NULL DEFAULT NULL, `createdAt` DATETIME NOT NULL, PRIMARY KEY (`requestId`), UNIQUE KEY `uq_email_change_requests_tokenHash` (`tokenHash`), KEY `idx_email_change_requests_uid_createdAt` (`uid`,`createdAt`), CONSTRAINT `fk_email_change_requests_uid` FOREIGN KEY (`uid`) REFERENCES `users` (`uid`) ON DELETE CASCADE ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+Builder decisions (2026-12-09): a wrong password on profile.changeEmail is stored as a spent row (random tokenHash,
+usedAt = createdAt) so it counts toward the 3-per-15-minutes limit and can never be confirmed. members.changeEmail
+is behind the read-only gate (group data); profile.changeEmail/confirmEmail are exempt through profile.*.
+profile.confirmEmail needs no session (like email.verify.confirm), sets emailVerified = 1 and ends every session
+(passwordChangedAt); an admin change ends the member's sessions too but leaves emailVerified as it was. A changed
+email refuses: no mail set up (503) before anything changes; an alert that fails after an admin change is a 502 that
+says the address WAS changed. members.update now also writes fullName/phone/WhatsApp to `users` (Settings reads
+users.* and would otherwise write the old values back over the admin's edit).
 
 ## S corrections (spec-check 2026-12-09, BINDING for the builder)
 1. Fields:

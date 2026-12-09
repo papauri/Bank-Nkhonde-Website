@@ -62,7 +62,9 @@ function bn_sm_row(string $groupId, string $uid): ?array
 
 function bn_sm_audit_count(string $groupId): int
 {
-    return (int) bn_row('SELECT COUNT(*) AS n FROM audit_logs WHERE groupId = :g', [':g' => $groupId])['n'];
+    // Sheet saves only: a members.update hand edit writes its own members.detailsChanged row (MEMBER_EDIT_PLAN E3).
+    return (int) bn_row("SELECT COUNT(*) AS n FROM audit_logs WHERE groupId = :g AND action = 'sheet.saveMembers'",
+        [':g' => $groupId])['n'];
 }
 
 function bn_sm_log_id(string $groupId, string $callerUid, string $key): string
@@ -369,9 +371,12 @@ bn_test('members_update_same_behaviour_through_the_core', function () use ($bnSm
         'nextOfKinRelationship' => str_repeat('r', 101)], 422, 'over-long KYC field with a valid phone');
     bn_assert_same($before, bn_sm_row($c->groupId, $m), 'a 422 writes nothing (not even the valid phone)');
 
-    $e = bn_call('update_member', $c->chair, [], ['groupId' => $c->groupId, 'uid' => $m, 'nextOfKinName' => 'X'],
-        422, 'KYC-only body');
-    bn_assert_same('No updatable fields provided.', $e['error'], 'KYC-only is still refused by members.update');
+    // MEMBER_EDIT_PLAN S10: a KYC-only body is now accepted (was a 422).
+    bn_call('update_member', $c->chair, [], ['groupId' => $c->groupId, 'uid' => $m, 'nextOfKinName' => 'Kin 2'],
+        200, 'KYC-only body');
+    bn_assert_same('Kin 2', bn_sm_row($c->groupId, $m)['nextOfKinName'], 'KYC-only value stored');
+    bn_call('update_member', $c->chair, [], ['groupId' => $c->groupId, 'uid' => $m, 'nextOfKinName' => 'Kin'],
+        200, 'KYC-only body, put back');
     $e = bn_call('update_member', $c->chair, [], ['groupId' => $c->groupId, 'uid' => $m, 'role' => 'admin'],
         422, 'role only');
     bn_assert_same('No updatable fields provided.', $e['error'], 'role is not reachable');
