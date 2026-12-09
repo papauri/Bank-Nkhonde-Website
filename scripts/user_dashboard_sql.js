@@ -164,6 +164,19 @@ async function loadUserDashboardEntry() {
   } finally {
     showSpinner(false);
   }
+  openPendingDeepLink();
+}
+
+/** Deep-link target read from ?open= by wireStaticHandlers(); opened once the group is known. */
+let pendingDeepLink = null;
+
+/** Opens the ?open= modal once, now that currentGroup is set. */
+function openPendingDeepLink() {
+  const target = pendingDeepLink;
+  pendingDeepLink = null;
+  if (!target || !currentGroup) return;
+  if (target === "loan-request") openLoanModal();
+  else if (target === "upload-payment") openPaymentModal();
 }
 
 /**
@@ -2510,8 +2523,9 @@ function wireStaticHandlers() {
         "",
         window.location.pathname + (qs ? `?${qs}` : "") + window.location.hash,
       );
-      if (openTarget === "loan-request") openLoanModal();
-      else openPaymentModal();
+      // Opened later by openPendingDeepLink(), once currentGroup is set
+      // (this runs before loadUserDashboardEntry() has resolved the group).
+      pendingDeepLink = openTarget;
     }
   } catch (err) {
     // A malformed query string must never stop the dashboard wiring up.

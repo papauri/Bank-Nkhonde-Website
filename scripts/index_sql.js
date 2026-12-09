@@ -117,45 +117,24 @@ function loadUserPersonalization(user, isAdmin, groupsCount) {
 
   // Special experience for standard users (not admins)
   if (!isAdmin) {
-    // Personalized greetings
-    const greetings = [
-      'Your financial journey continues',
-      'Building wealth, one contribution at a time',
-      'Your savings story continues',
-      'Growing together, saving together'
-    ];
-    const subGreetings = [
-      'Track, save, and grow together',
-      'Every contribution counts',
-      'Your financial future starts here',
-      'Empowering your savings journey'
-    ];
-
-    const randomGreeting = greetings[Math.floor(Math.random() * greetings.length)];
-    const randomSubGreeting = subGreetings[Math.floor(Math.random() * subGreetings.length)];
-
-    if (userGreeting) userGreeting.textContent = randomGreeting;
-    if (userSubGreeting) userSubGreeting.textContent = randomSubGreeting;
+    if (userGreeting) userGreeting.textContent = 'Welcome back.';
+    if (userSubGreeting) userSubGreeting.textContent = 'Pick up where you left off.';
 
     if (userDescription) {
-      userDescription.textContent = `Welcome back, ${userName}! Track your contributions, manage your loans, and stay connected with your savings groups. Your financial success is our priority.`;
+      userDescription.textContent = `Hello ${userName}. Your contributions, loans and share-out are one tap away.`;
     }
 
     // Display quick stats — group count only; no cross-group money aggregate endpoint exists.
     if (userQuickStats) {
       userQuickStats.classList.remove('hidden');
       const groupsCountEl = document.getElementById('userGroupsCount');
-      const upcomingPaymentsEl = document.getElementById('userUpcomingPayments');
-      const totalSavingsEl = document.getElementById('userTotalSavings');
 
       if (groupsCountEl) groupsCountEl.textContent = String(groupsCount || 0);
-      if (upcomingPaymentsEl) upcomingPaymentsEl.textContent = '—';
-      if (totalSavingsEl) totalSavingsEl.textContent = '—';
     }
   } else {
     // Admin experience
-    if (userGreeting) userGreeting.textContent = 'Welcome back, Administrator!';
-    if (userSubGreeting) userSubGreeting.textContent = 'Manage your groups and members';
+    if (userGreeting) userGreeting.textContent = 'Welcome back.';
+    if (userSubGreeting) userSubGreeting.textContent = 'Manage your groups and members.';
   }
 }
 

@@ -945,3 +945,36 @@ body {
    ANIMATIONS
    ============================================ */
 /* (staggered fade-in entrance animations removed: UI refresh 2026-12) */
+
+/* ============================================
+   PHONE (480px and narrower): nothing cut off
+   Owner 2026-12-09 "perfectly aligned, no cut offs". A tab row that scrolls sideways always shows its last tab
+   cut in half, so on a phone the tabs wrap onto a second line instead. Section boxes give the form 8px more room
+   each side so a long email or amount fits its field.
+   ============================================ */
+@media (max-width: 480px) {
+  body .bn-tabs,
+  body .tabs,
+  body .filter-tabs {
+    flex-wrap: wrap;
+    overflow-x: visible;
+  }
+
+  body .bn-tab,
+  body .tab,
+  body .filter-tab {
+    min-height: 40px;
+    padding: var(--bn-space-2) var(--bn-space-3);
+  }
+
+  body .content-section {
+    padding: var(--bn-space-2);
+  }
+
+  .content-section-header,
+  .content-section-body,
+  .content-section-body.modern {
+    padding-left: var(--bn-space-4);
+    padding-right: var(--bn-space-4);
+  }
+}

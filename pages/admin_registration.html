@@ -9,42 +9,13 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../styles/design-system.css?v=20261222">
+  <link rel="stylesheet" href="../styles/design-system.css?v=20261223">
   <link rel="icon" type="image/png" href="../assets/favicon.png">
   <style>
     body {
       min-height: 100vh;
       background: var(--bn-primary);
       padding: var(--bn-space-6);
-    }
-
-    .bg-decoration {
-      position: fixed;
-      inset: 0;
-      pointer-events: none;
-    }
-
-    .bg-shape {
-      position: absolute;
-      border-radius: 50%;
-      opacity: 0.06;
-      filter: blur(80px);
-    }
-
-    .bg-shape-1 {
-      width: 600px;
-      height: 600px;
-      background: var(--bn-accent);
-      top: -200px;
-      right: -200px;
-    }
-
-    .bg-shape-2 {
-      width: 500px;
-      height: 500px;
-      background: var(--bn-accent);
-      bottom: -150px;
-      left: -150px;
     }
 
     .registration-container {
@@ -761,11 +732,13 @@
     }
 
     @media (max-width: 480px) {
+      body { padding: var(--bn-space-4); }
       .step-indicator { padding: var(--bn-space-4) var(--bn-space-3); }
-      .step-indicator-inner { gap: var(--bn-space-1); }
-      .step { min-width: 52px; }
-      .step-connector { width: 14px; }
-      .step-label { font-size: var(--bn-text-xs); }
+      /* Five steps must fit 288px (and 256px at 320 wide) without cutting the first or last one. */
+      .step-indicator-inner { gap: var(--bn-space-1); width: 100%; }
+      .step { min-width: 0; }
+      .step-connector { flex: 1 1 4px; width: auto; min-width: 4px; }
+      .step-label { font-size: 11px; }
     }
 
     @media (max-width: 480px) {
@@ -781,11 +754,6 @@
   </style>
 </head>
 <body>
-  <div class="bg-decoration">
-    <div class="bg-shape bg-shape-1"></div>
-    <div class="bg-shape bg-shape-2"></div>
-  </div>
-
   <div class="registration-container">
     <div class="registration-header">
       <div class="registration-logo">

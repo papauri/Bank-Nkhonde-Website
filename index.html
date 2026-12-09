@@ -8,8 +8,8 @@
   <title>Bank Nkhonde | Premium Digital ROSCA Platform</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles/design-system.css?v=20261222">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles/design-system.css?v=20261223">
   <link rel="icon" type="image/png" href="assets/favicon.png">
   <style>
     /* Landing Page Specific Styles */
@@ -87,6 +87,7 @@
     }
 
     .nav-logo-text {
+      white-space: nowrap;
       font-size: var(--bn-text-xl);
       font-weight: 700;
       color: var(--bn-white);
@@ -171,62 +172,22 @@
       display: none;
     }
 
-    /* User Welcome Badge */
-    .user-welcome-badge {
-      display: inline-flex;
-      align-items: center;
-      gap: var(--bn-space-2);
-      background: rgba(255, 255, 255, 0.15);
-      backdrop-filter: blur(10px);
-      border: 1px solid rgba(255, 255, 255, 0.2);
-      padding: var(--bn-space-2) var(--bn-space-4);
-      border-radius: var(--bn-radius-full);
-      margin-bottom: var(--bn-space-4);
-      animation: slideInDown 0.6s ease-out;
-    }
-
-    .badge-icon {
-      font-size: var(--bn-text-lg);
-      animation: wave 2s ease-in-out infinite;
-    }
-
-    @keyframes wave {
-      0%, 100% { transform: rotate(0deg); }
-      25% { transform: rotate(20deg); }
-      75% { transform: rotate(-20deg); }
-    }
-
-    .badge-text {
-      font-size: var(--bn-text-sm);
-      font-weight: 600;
-      color: var(--bn-white);
-    }
-
     /* Quick Stats for Standard Users */
     .user-quick-stats {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+      grid-template-columns: minmax(0, 220px);
       gap: var(--bn-space-4);
       margin: var(--bn-space-6) 0;
-      animation: fadeInUp 0.8s ease-out 0.2s both;
     }
 
     .quick-stat-card {
-      background: rgba(255, 255, 255, 0.1);
-      backdrop-filter: blur(10px);
-      border: 1px solid rgba(255, 255, 255, 0.2);
+      background: var(--bn-primary-light);
+      border: 1px solid var(--bn-dark-secondary);
       border-radius: var(--bn-radius-lg);
       padding: var(--bn-space-4);
       display: flex;
       align-items: center;
       gap: var(--bn-space-3);
-      transition: all var(--bn-transition-base);
-    }
-
-    .quick-stat-card:hover {
-      background: rgba(255, 255, 255, 0.15);
-      transform: translateY(-2px);
-      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
     }
 
     .quick-stat-icon {
@@ -397,6 +358,7 @@
     }
 
     .nav-mobile-toggle span {
+      flex: none;
       display: block;
       width: 24px;
       height: 2px;
@@ -606,29 +568,26 @@
       right: var(--bn-space-6);
       width: 64px;
       height: 64px;
-      background: var(--bn-gradient-accent);
+      background: var(--bn-accent);
       border-radius: 50%;
       display: flex;
       align-items: center;
       justify-content: center;
       z-index: 9999;
-      box-shadow: 0 8px 32px rgba(249, 115, 22, 0.3);
       cursor: pointer;
       text-decoration: none;
       transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
       overflow: visible;
-      border: 3px solid rgba(255, 255, 255, 0.2);
-      backdrop-filter: blur(20px);
+      border: 2px solid rgba(255, 255, 255, 0.3);
     }
 
     .index-notification-btn:hover {
-      transform: scale(1.1) translateY(-2px);
-      box-shadow: 0 12px 48px rgba(249, 115, 22, 0.4);
-      border-color: rgba(255, 255, 255, 0.4);
+      background: var(--bn-accent-dark);
     }
 
-    .index-notification-btn:active {
-      transform: scale(1.05) translateY(0);
+    .notification-btn-ring,
+    .notification-btn-pulse {
+      display: none;
     }
 
     .notification-btn-ring {
@@ -669,9 +628,7 @@
       justify-content: center;
       padding: 0 6px;
       border: 3px solid white;
-      box-shadow: 0 2px 8px rgba(239, 68, 68, 0.4);
       z-index: 3;
-      animation: notification-badge-bounce 0.5s ease-out;
     }
 
     .notification-btn-pulse {
@@ -736,9 +693,9 @@
     /* Mobile adjustments */
     @media (max-width: 768px) {
       .index-notification-btn {
-        width: 56px;
-        height: 56px;
-        top: var(--bn-space-4);
+        width: 44px;
+        height: 44px;
+        top: calc((var(--nav-height) - 44px) / 2);
         right: var(--bn-space-4);
       }
 
@@ -754,51 +711,6 @@
         top: -2px;
         right: -2px;
       }
-    }
-
-    /* ============================================
-       TRUST STRIP
-       ============================================ */
-    .trust-strip {
-      background: var(--bn-white);
-      border-bottom: 1px solid var(--bn-gray-lighter);
-      padding: var(--bn-space-10) 0;
-    }
-
-    .trust-strip-container {
-      max-width: 1200px;
-      margin: 0 auto;
-      padding: 0 var(--bn-space-6);
-    }
-
-    .trust-strip-label {
-      text-align: center;
-      font-size: var(--bn-text-xs);
-      font-weight: 600;
-      color: var(--bn-gray);
-      margin-bottom: var(--bn-space-8);
-    }
-
-    .trust-strip-logos {
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      gap: var(--bn-space-16);
-      flex-wrap: wrap;
-    }
-
-    .trust-logo {
-      filter: grayscale(100%);
-      transition: all var(--bn-transition-base);
-      font-size: var(--bn-text-lg);
-      font-weight: 700;
-      color: var(--bn-gray);
-      letter-spacing: -0.02em;
-    }
-
-    .trust-logo:hover {
-      color: var(--bn-gray-700);
-      filter: grayscale(0%);
     }
 
     /* ============================================
@@ -830,11 +742,8 @@
     }
 
     .feature-row {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: var(--bn-space-16);
-      align-items: center;
-      margin-bottom: var(--bn-space-20);
+      display: block;
+      margin-bottom: var(--bn-space-16);
     }
 
     .feature-row:nth-child(even) .feature-content {
@@ -846,7 +755,8 @@
     }
 
     .feature-content {
-      max-width: 480px;
+      max-width: 640px;
+      margin: 0 auto;
     }
 
     .feature-number {
@@ -1151,7 +1061,7 @@
 
     .footer-grid {
       display: grid;
-      grid-template-columns: 2fr repeat(3, 1fr);
+      grid-template-columns: 2fr repeat(2, 1fr);
       gap: var(--bn-space-12);
       margin-bottom: var(--bn-space-12);
     }
@@ -1170,7 +1080,7 @@
     .footer-logo-icon {
       width: 44px;
       height: 44px;
-      background: var(--bn-gradient-accent);
+      background: var(--bn-accent);
       border-radius: var(--bn-radius-lg);
       display: flex;
       align-items: center;
@@ -1331,12 +1241,6 @@
 
       .feature-content {
         max-width: 100%;
-        text-align: center;
-      }
-
-      .feature-list {
-        display: inline-block;
-        text-align: left;
       }
 
       /* Footer Tablet */
@@ -1471,27 +1375,6 @@
         width: 100%;
       }
 
-      /* Trust Strip Mobile */
-      .trust-strip {
-        padding: var(--bn-space-6) 0;
-      }
-
-      .trust-strip-container {
-        padding: 0 var(--bn-space-4);
-      }
-
-      .trust-strip-label {
-        font-size: 10px;
-      }
-
-      .trust-strip-logos {
-        gap: var(--bn-space-6);
-      }
-
-      .trust-logo {
-        font-size: var(--bn-text-sm);
-      }
-
       /* Features Mobile */
       .features {
         padding: var(--bn-space-10) 0;
@@ -1528,13 +1411,23 @@
     }
 
     @media (max-width: 480px) {
+      /* Phone header: logo + Sign In + menu on one line down to 320px. "Start a Club" is in the hero just below. */
+      .nav-logo { gap: var(--bn-space-2); min-width: 0; }
+      .nav-logo-icon { width: 32px; height: 32px; flex: none; }
+      .nav-logo-icon svg { width: 18px; height: 18px; }
+      .nav-logo-text { font-size: var(--bn-text-base); }
+      .nav-cta-guest .btn { display: none; }
+      .nav .nav-cta, .nav .nav-cta-guest { gap: 0; }
+      .nav .nav-signin-mobile { white-space: nowrap; flex: none; padding: var(--bn-space-2) 10px; }
+      .nav-mobile-toggle { width: 40px; flex: none; }
+
       /* Navigation Mobile */
       .nav-container {
         padding: 0 var(--bn-space-4);
       }
 
       .nav-logo-text {
-        font-size: var(--bn-text-lg);
+        font-size: var(--bn-text-base);
       }
 
       .nav-cta {
@@ -1625,29 +1518,6 @@
 
       .quick-stat-value {
         font-size: var(--bn-text-lg);
-      }
-
-      /* Trust Strip Mobile */
-      .trust-strip {
-        padding: var(--bn-space-6) 0;
-      }
-
-      .trust-strip-container {
-        padding: 0 var(--bn-space-4);
-      }
-
-      .trust-strip-label {
-        font-size: 10px;
-        margin-bottom: var(--bn-space-4);
-      }
-
-      .trust-strip-logos {
-        gap: var(--bn-space-6);
-        flex-wrap: wrap;
-      }
-
-      .trust-logo {
-        font-size: var(--bn-text-sm);
       }
 
       /* Features Mobile */
@@ -1891,8 +1761,6 @@
       <div class="nav-links" id="navLinks">
         <a href="#features" class="nav-link">Features</a>
         <a href="#security" class="nav-link">Security</a>
-        <a href="#about" class="nav-link">About</a>
-        <a href="#contact" class="nav-link">Contact</a>
       </div>
 
       <div class="nav-cta">
@@ -1941,19 +1809,13 @@
   <!-- Hero Section -->
   <section class="hero">
     <div class="hero-content">
-      <div class="hero-badge">
-        <span class="hero-badge-dot"></span>
-        <span class="hero-badge-text">Now in Malawi</span>
-      </div>
-
       <div class="hero-content-guest">
         <h1 class="hero-title">
-          Elevate Your Group's <span class="hero-title-accent">Financial Momentum</span>
+          Run your bank nkhonde <span class="hero-title-accent">without the notebook</span>
         </h1>
 
         <p class="hero-description">
-          Bank Nkhonde is the premium digital platform for managing rotating savings and credit associations. 
-          Experience enterprise-grade security, real-time transparency, and automated financial operations.
+          Contributions, loans and share-out in one place. Every member sees the same figures.
         </p>
 
         <div class="hero-cta">
@@ -1973,40 +1835,19 @@
       </div>
 
       <div class="hero-content-user hidden">
-        <div class="user-welcome-badge">
-          <span class="badge-icon">👋</span>
-          <span class="badge-text">Welcome back, <span id="userDisplayName">Member</span></span>
-        </div>
-
         <h1 class="hero-title">
           <span id="userGreeting">Welcome back!</span> <span class="hero-title-accent" id="userSubGreeting">Ready to manage your groups?</span>
         </h1>
 
         <p class="hero-description" id="userDescription">
-          Access your dashboard to track contributions, manage loans, view analytics, and stay updated with your savings groups.
-          Everything you need is just a click away.
+          Your contributions, loans and share-out are one tap away.
         </p>
 
         <div class="user-quick-stats hidden" id="userQuickStats">
           <div class="quick-stat-card">
-            <span class="quick-stat-icon">👥</span>
             <div class="quick-stat-info">
               <div class="quick-stat-value" id="userGroupsCount">0</div>
               <div class="quick-stat-label">Groups</div>
-            </div>
-          </div>
-          <div class="quick-stat-card">
-            <span class="quick-stat-icon">📅</span>
-            <div class="quick-stat-info">
-              <div class="quick-stat-value" id="userUpcomingPayments">—</div>
-              <div class="quick-stat-label">Upcoming Payments</div>
-            </div>
-          </div>
-          <div class="quick-stat-card">
-            <span class="quick-stat-icon">💰</span>
-            <div class="quick-stat-info">
-              <div class="quick-stat-value" id="userTotalSavings">—</div>
-              <div class="quick-stat-label">Total Savings</div>
             </div>
           </div>
         </div>
@@ -2047,235 +1888,50 @@
     </div>
   </section>
 
-  <!-- Trust Strip -->
-  <section class="trust-strip">
-    <div class="trust-strip-container">
-      <p class="trust-strip-label">Trusted by financial institutions across Malawi</p>
-      <div class="trust-strip-logos">
-        <span class="trust-logo">Reserve Bank</span>
-        <span class="trust-logo">FDH Bank</span>
-        <span class="trust-logo">National Bank</span>
-        <span class="trust-logo">Standard Bank</span>
-        <span class="trust-logo">NBS Bank</span>
-      </div>
-    </div>
-  </section>
-
   <!-- Features Section -->
   <section class="features" id="features">
     <div class="features-container">
       <div class="features-header">
-        <h2>Built for Modern Financial Groups</h2>
-        <p>Every feature designed to bring trust, efficiency, and growth to your savings club.</p>
+        <h2>What it does</h2>
+        <p>What a bank nkhonde keeps in a notebook, kept in one place.</p>
       </div>
 
-      <!-- Feature 1: Automated Payouts -->
       <div class="feature-row" data-animate>
         <div class="feature-content">
           <span class="feature-number">01</span>
-          <h3 class="feature-title">Automated Payout Calendars</h3>
-          <p class="feature-description">
-            Never miss a payout date. Our intelligent scheduling system automatically tracks contribution cycles 
-            and calculates payout rotations, ensuring every member receives their funds on time.
-          </p>
+          <h3 class="feature-title">Contributions and share-out</h3>
+          <p class="feature-description">Each member's monthly contribution is recorded against the cycle, so you can see who has paid. At the end of the cycle the share-out is worked out for you.</p>
           <ul class="feature-list">
-            <li>
-              <span class="feature-list-check">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
-                  <polyline points="20 6 9 17 4 12"/>
-                </svg>
-              </span>
-              Smart rotation scheduling
-            </li>
-            <li>
-              <span class="feature-list-check">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
-                  <polyline points="20 6 9 17 4 12"/>
-                </svg>
-              </span>
-              Automated reminders via SMS & email
-            </li>
-            <li>
-              <span class="feature-list-check">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
-                  <polyline points="20 6 9 17 4 12"/>
-                </svg>
-              </span>
-              Flexible contribution periods
-            </li>
+            <li><span class="feature-list-check"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg></span>Monthly contributions per member</li>
+            <li><span class="feature-list-check"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg></span>Reminders by email and in the app, sent by an admin</li>
+            <li><span class="feature-list-check"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg></span>Share-out worked out at the end of the cycle</li>
           </ul>
-        </div>
-        <div class="feature-visual">
-          <div class="feature-card">
-            <div class="feature-card-header">
-              <h4 class="feature-card-title">January 2026</h4>
-              <span class="feature-card-badge">2 Payouts</span>
-            </div>
-            <div class="calendar-grid">
-              <span class="calendar-day">S</span>
-              <span class="calendar-day">M</span>
-              <span class="calendar-day">T</span>
-              <span class="calendar-day">W</span>
-              <span class="calendar-day">T</span>
-              <span class="calendar-day">F</span>
-              <span class="calendar-day">S</span>
-              <span class="calendar-day"></span>
-              <span class="calendar-day"></span>
-              <span class="calendar-day"></span>
-              <span class="calendar-day">1</span>
-              <span class="calendar-day">2</span>
-              <span class="calendar-day">3</span>
-              <span class="calendar-day">4</span>
-              <span class="calendar-day">5</span>
-              <span class="calendar-day">6</span>
-              <span class="calendar-day">7</span>
-              <span class="calendar-day">8</span>
-              <span class="calendar-day">9</span>
-              <span class="calendar-day">10</span>
-              <span class="calendar-day">11</span>
-              <span class="calendar-day active">12</span>
-              <span class="calendar-day">13</span>
-              <span class="calendar-day">14</span>
-              <span class="calendar-day payout">15</span>
-              <span class="calendar-day">16</span>
-              <span class="calendar-day">17</span>
-              <span class="calendar-day">18</span>
-              <span class="calendar-day">19</span>
-              <span class="calendar-day">20</span>
-              <span class="calendar-day">21</span>
-              <span class="calendar-day">22</span>
-              <span class="calendar-day">23</span>
-              <span class="calendar-day">24</span>
-              <span class="calendar-day">25</span>
-              <span class="calendar-day">26</span>
-              <span class="calendar-day">27</span>
-              <span class="calendar-day">28</span>
-              <span class="calendar-day">29</span>
-              <span class="calendar-day payout">30</span>
-              <span class="calendar-day">31</span>
-            </div>
-          </div>
         </div>
       </div>
 
-      <!-- Feature 2: Security -->
       <div class="feature-row" data-animate id="security">
         <div class="feature-content">
           <span class="feature-number">02</span>
-          <h3 class="feature-title">Enterprise-Grade Security</h3>
-          <p class="feature-description">
-            Your financial data deserves the highest protection. We employ bank-level encryption, 
-            secure authentication, and comprehensive audit trails to keep your group's funds safe.
-          </p>
+          <h3 class="feature-title">Who can see and change what</h3>
+          <p class="feature-description">Members, admins and treasurers each see only what their role allows. Every change is recorded in Activity with who made it and when.</p>
           <ul class="feature-list">
-            <li>
-              <span class="feature-list-check">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
-                  <polyline points="20 6 9 17 4 12"/>
-                </svg>
-              </span>
-              256-bit SSL encryption
-            </li>
-            <li>
-              <span class="feature-list-check">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
-                  <polyline points="20 6 9 17 4 12"/>
-                </svg>
-              </span>
-              Secure member verification
-            </li>
-            <li>
-              <span class="feature-list-check">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
-                  <polyline points="20 6 9 17 4 12"/>
-                </svg>
-              </span>
-              Complete transaction audit trails
-            </li>
+            <li><span class="feature-list-check"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg></span>Sign in with email and password; reset by email</li>
+            <li><span class="feature-list-check"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg></span>Roles: member, admin, treasurer</li>
+            <li><span class="feature-list-check"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg></span>Activity list of every change</li>
           </ul>
-        </div>
-        <div class="feature-visual">
-          <div class="security-visual">
-            <div class="security-item">
-              <div class="security-icon">🔒</div>
-              <div class="security-info">
-                <h4>End-to-End Encryption</h4>
-                <p>All data encrypted in transit and at rest</p>
-              </div>
-            </div>
-            <div class="security-item">
-              <div class="security-icon">🛡️</div>
-              <div class="security-info">
-                <h4>Secure Authentication</h4>
-                <p>Multi-factor authentication for all accounts</p>
-              </div>
-            </div>
-            <div class="security-item">
-              <div class="security-icon">📋</div>
-              <div class="security-info">
-                <h4>Audit Logging</h4>
-                <p>Every action tracked and timestamped</p>
-              </div>
-            </div>
-          </div>
         </div>
       </div>
 
-      <!-- Feature 3: Transparency -->
       <div class="feature-row" data-animate>
         <div class="feature-content">
           <span class="feature-number">03</span>
-          <h3 class="feature-title">Real-Time Transparency</h3>
-          <p class="feature-description">
-            Build trust with complete visibility. Every member can view contributions, balances, 
-            and loan statuses in real-time, with beautiful reports and analytics.
-          </p>
+          <h3 class="feature-title">Everyone sees the same figures</h3>
+          <p class="feature-description">Every member can see the money in the group, what is lent out and what the group can lend right now.</p>
           <ul class="feature-list">
-            <li>
-              <span class="feature-list-check">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
-                  <polyline points="20 6 9 17 4 12"/>
-                </svg>
-              </span>
-              Live contribution tracking
-            </li>
-            <li>
-              <span class="feature-list-check">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
-                  <polyline points="20 6 9 17 4 12"/>
-                </svg>
-              </span>
-              Detailed financial reports
-            </li>
-            <li>
-              <span class="feature-list-check">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round">
-                  <polyline points="20 6 9 17 4 12"/>
-                </svg>
-              </span>
-              Member performance analytics
-            </li>
+            <li><span class="feature-list-check"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg></span>Money in the group, visible to every member</li>
+            <li><span class="feature-list-check"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg></span>Loans and repayments with due dates</li>
+            <li><span class="feature-list-check"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg></span>A statement for each member</li>
           </ul>
-        </div>
-        <div class="feature-visual">
-          <div class="transparency-card">
-            <div class="transparency-header">
-              <h4 class="transparency-title">Group Performance</h4>
-              <div class="transparency-tabs">
-                <span class="transparency-tab">Week</span>
-                <span class="transparency-tab active">Month</span>
-                <span class="transparency-tab">Year</span>
-              </div>
-            </div>
-            <div class="chart-bars">
-              <div class="chart-bar" data-label="Jul"></div>
-              <div class="chart-bar" data-label="Aug"></div>
-              <div class="chart-bar" data-label="Sep"></div>
-              <div class="chart-bar" data-label="Oct"></div>
-              <div class="chart-bar" data-label="Nov"></div>
-              <div class="chart-bar" data-label="Dec"></div>
-            </div>
-          </div>
         </div>
       </div>
     </div>
@@ -2285,9 +1941,9 @@
   <section class="cta-section">
     <div class="cta-container">
       <div class="cta-content-guest">
-        <h2 class="cta-title">Ready to transform your savings group?</h2>
+        <h2 class="cta-title">Start your group</h2>
         <p class="cta-description">
-          Join thousands of groups across Malawi who trust Bank Nkhonde for their financial management.
+          Set up your group, then invite your members.
         </p>
         <div class="cta-buttons">
           <a href="pages/admin_registration.html" class="btn btn-accent btn-xl">
@@ -2302,9 +1958,9 @@
         </div>
       </div>
       <div class="cta-content-user hidden">
-        <h2 class="cta-title">Continue your financial journey</h2>
+        <h2 class="cta-title">Pick up where you left off</h2>
         <p class="cta-description">
-          Access all your groups, track your contributions, and manage your savings in one place.
+          Open your groups, contributions and loans.
         </p>
         <div class="cta-buttons">
           <a href="#" id="ctaDashboardLink" class="btn btn-accent btn-xl">
@@ -2322,13 +1978,13 @@
   </section>
 
   <!-- Footer -->
-  <footer class="footer" id="contact">
+  <footer class="footer">
     <div class="footer-container">
       <div class="footer-grid">
         <div class="footer-brand">
           <div class="footer-logo">
             <div class="footer-logo-icon">
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#0A1628" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#FFFFFF" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
                 <path d="M12 2L2 7l10 5 10-5-10-5z"/>
                 <path d="M2 17l10 5 10-5"/>
                 <path d="M2 12l10 5 10-5"/>
@@ -2336,47 +1992,28 @@
             </div>
             <span class="footer-logo-text">Bank Nkhonde</span>
           </div>
-          <p>Empowering communities through collaborative savings. The premium platform for modern rotating savings groups in Malawi.</p>
+          <p>Record keeping for village banking groups in Malawi.</p>
         </div>
 
         <div class="footer-column">
-          <h4>Company</h4>
+          <h4>Product</h4>
           <ul class="footer-links">
-            <li><a href="#about">About Us</a></li>
-            <li><a href="#features">Features</a></li>
-            <li><a href="#">Careers</a></li>
-            <li><a href="#">Press</a></li>
+            <li><a href="#features">What it does</a></li>
+            <li><a href="#security">Who can see what</a></li>
           </ul>
         </div>
 
         <div class="footer-column">
-          <h4>Support</h4>
+          <h4>Account</h4>
           <ul class="footer-links">
-            <li><a href="#">Help Center</a></li>
-            <li><a href="#">Documentation</a></li>
-            <li><a href="#">Contact Us</a></li>
-            <li><a href="#">Status</a></li>
-          </ul>
-        </div>
-
-        <div class="footer-column">
-          <h4>Legal</h4>
-          <ul class="footer-links">
-            <li><a href="#">Privacy Policy</a></li>
-            <li><a href="#">Terms of Service</a></li>
-            <li><a href="#">Security</a></li>
-            <li><a href="#">Compliance</a></li>
+            <li><a href="login.html">Sign in</a></li>
+            <li><a href="pages/admin_registration.html">Start a club</a></li>
           </ul>
         </div>
       </div>
 
       <div class="footer-bottom">
-        <span class="footer-copyright">© 2026 Bank Nkhonde. All rights reserved.</span>
-        <div class="footer-legal">
-          <a href="#">Privacy</a>
-          <a href="#">Terms</a>
-          <a href="#">Cookies</a>
-        </div>
+        <span class="footer-copyright">&copy; 2026 Bank Nkhonde</span>
       </div>
     </div>
   </footer>
@@ -2395,7 +2032,7 @@
     <div class="notification-btn-pulse"></div>
   </a>
 
-  <script type="module" src="scripts/index_sql.js?v=20260722"></script>
+  <script type="module" src="scripts/index_sql.js?v=20261223"></script>
   <script src="scripts/index-landing.js"></script>
   
   <!-- Fancy Mobile Bottom Navigation (Dashboard & Sign Out Only) -->

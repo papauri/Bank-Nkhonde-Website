@@ -15,13 +15,18 @@ const PROBE = `(() => {
   const vw = innerWidth, out = { sw: document.documentElement.scrollWidth, vw, sticking: [], clipped: [] };
   const name = (e) => e.tagName.toLowerCase() + (e.id ? '#' + e.id : '') + (e.classList.length ? '.' + [...e.classList].slice(0, 2).join('.') : '');
   const inScroller = (e) => { for (let p = e.parentElement; p && p !== document.body; p = p.parentElement) { const o = getComputedStyle(p).overflowX; if (o === 'auto' || o === 'scroll' || o === 'hidden') return true; } return false; };
+  // A closed slide-out menu (fixed, moved off screen) and empty decoration are not "cut off": only text, controls and
+  // images that are PART visible on screen count. A whole element off screen shows up in sw (sideways scroll) instead.
+  const inFixed = (e) => { for (let p = e.parentElement; p && p !== document.body; p = p.parentElement) { if (getComputedStyle(p).position === 'fixed') return true; } return false; };
+  const matters = (e) => /^(a|button|input|select|textarea|img|label)$/i.test(e.tagName) || [...e.childNodes].some(n => n.nodeType === 3 && n.textContent.trim());
   const shown = (e) => { const r = e.getBoundingClientRect(); const cs = getComputedStyle(e); return r.width > 0 && r.height > 0 && cs.visibility !== 'hidden' && cs.display !== 'none' && +cs.opacity !== 0; };
   for (const e of document.body.querySelectorAll('*')) {
     if (!shown(e) || ['svg','path','g','rect','line','text','circle','option','br'].includes(e.tagName.toLowerCase())) continue;
     if (e.closest('[hidden],.hidden,dialog:not([open])')) continue;
     const pos = getComputedStyle(e).position;
     const r = e.getBoundingClientRect();
-    if ((r.right > vw + 1 || r.left < -1) && pos !== 'fixed' && !inScroller(e)) out.sticking.push(name(e) + ' [' + Math.round(r.left) + '..' + Math.round(r.right) + ']');
+    const partly = r.right > 0 && r.left < vw;
+    if ((r.right > vw + 1 || r.left < -1) && partly && pos !== 'fixed' && !inFixed(e) && !inScroller(e) && matters(e)) out.sticking.push(name(e) + ' [' + Math.round(r.left) + '..' + Math.round(r.right) + ']');
     const tag = e.tagName.toLowerCase();
     if (tag === 'select' || tag === 'input' || tag === 'button' || tag === 'a' && e.classList.contains('btn')) {
       const cs = getComputedStyle(e);
@@ -44,6 +49,8 @@ async function sweep(ctx, tab, role, pages, shotsDir) {
     const path = page.startsWith('pages/') ? `/${page}?groupId=${ctx.gid}` : `/${page}`;
     await step('mobile', `${role} ${page} at ${W}px: aligned, nothing cut off`, async () => {
       await tab.nav(path); await sleep(1500);
+      // Wait (up to 10s) for "Loading ..." placeholders to go, so the shot shows the real page.
+      await tab.waitFor(`![...document.querySelectorAll('body *')].some(e => e.offsetParent !== null && e.children.length === 0 && /^Loading\\b/.test(e.textContent.trim()))`, 10000, 'page loaded').catch(() => {});
       const r = await tab.js(PROBE);
       const file = `${role}_${page.replace(/^pages\//, '').replace(/\.html$/, '')}`;
       try { await tab.shot('m_' + file); } catch {}

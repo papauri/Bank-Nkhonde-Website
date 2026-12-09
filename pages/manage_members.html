@@ -8,10 +8,10 @@
   <title>Manage Members - Bank Nkhonde</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../styles/design-system.css?v=20261222">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../styles/design-system.css?v=20261223">
   <link rel="stylesheet" href="../styles/admin-layout.css">
-  <link rel="stylesheet" href="../styles/pages.css?v=20261222">
+  <link rel="stylesheet" href="../styles/pages.css?v=20261223">
   <link rel="icon" type="image/png" href="../assets/favicon.png">
   <style>
     .member-avatar {
@@ -132,11 +132,13 @@
 
     .member-actions {
       display: flex;
+      flex-wrap: wrap;
       gap: var(--bn-space-2);
+      min-width: 0;
     }
 
     .member-actions .btn {
-      flex: 1;
+      flex: 1 1 auto;
       padding: var(--bn-space-3);
       font-size: var(--bn-text-xs);
     }
@@ -490,6 +492,8 @@
     }
 
     @media (max-width: 480px) {
+      .member-actions { justify-content: flex-end; }
+      .member-actions .btn { flex: 0 1 auto; }
       .exit-line { flex-wrap: wrap; }
       .exit-line-value { width: 100%; text-align: left; }
     }
