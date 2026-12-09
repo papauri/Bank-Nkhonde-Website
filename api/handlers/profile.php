@@ -17,6 +17,7 @@ require_once __DIR__ . '/../lib/session.php';
 require_once __DIR__ . '/../lib/password.php';
 require_once __DIR__ . '/../lib/uploads.php';
 require_once __DIR__ . '/../../config/database.php';
+require_once __DIR__ . '/password_reset.php';
 
 // Base columns that always exist (pre-KYC migration).
 const PROFILE_BASE_COLUMNS = 'uid, email, fullName, phone, whatsappNumber, '
@@ -358,6 +359,10 @@ if (!function_exists('change_password')) {
             session_regenerate_id(true);
         }
         $_SESSION['authAt'] = bn_auth_now($pdo);
+
+        // Owner 2026-12-09: "your password was changed" to the stored users.email
+        // (logged on failure, never blocks the change).
+        password_changed_notice($pdo, (string) $user['uid']);
 
         json_response(['success' => true]);
     }

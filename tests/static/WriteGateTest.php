@@ -40,7 +40,9 @@ bn_test('write_gate_exempt_list_is_pinned', function () {
     // Adding to this list opens a write on a lapsed group: it must be a
     // deliberate, reviewed change (LAUNCH_PLAN P3-4 + D4).
     bn_assert_same([
-        'register', 'login', 'logout', 'password.reset.*', 'email.verify.*', 'profile.*',
+        'register', 'login', 'logout', 'password.reset.*',
+        'members.sendPasswordReset',   // SECURITY_PLAN correction 8 (owner 2026-12-09): account security
+        'email.verify.*', 'profile.*',
         'notifications.read', 'notifications.readAll', 'notifications.dismiss',
         'groups.create', 'platform.*', 'cycle.settle', 'cycle.payout.adjust', 'lifecycle.exit', 'lifecycle.settle',
     ], BN_WRITE_GATE_EXEMPT, 'BN_WRITE_GATE_EXEMPT');

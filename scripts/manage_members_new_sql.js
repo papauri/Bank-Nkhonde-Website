@@ -433,6 +433,16 @@ function createMemberRow(member) {
     removeBtn.addEventListener("click", () => openDeleteMemberModal(member));
     actions.appendChild(removeBtn);
 
+    // Owner 2026-12-09: email the member the same link as "Forgot password";
+    // the admin never sees or sets the password. Server re-checks the role.
+    if (!exited && ["admin", "senior_admin", "treasurer"].includes(selectedGroupRole())) {
+      const resetBtn = el("button", "btn btn-ghost btn-sm");
+      resetBtn.textContent = "Send reset email";
+      resetBtn.title = "Send password reset email";
+      resetBtn.addEventListener("click", () => sendPasswordResetEmail(member, resetBtn));
+      actions.appendChild(resetBtn);
+    }
+
     /* EXIT — termination or death. Offered only to a senior admin, because the
        server refuses anyone else; showing it to an admin or treasurer would be
        offering a button that always fails. A deceased member whose estate is
@@ -860,6 +870,24 @@ async function confirmDeleteMember() {
     }
   } finally {
     showLoading(false);
+  }
+}
+
+// ── Send password reset email (members.sendPasswordReset) ───────────────────
+async function sendPasswordResetEmail(member, btn) {
+  if (!selectedGroupId || !member?.uid) return;
+  const name = member.fullName || "this member";
+  if (!window.confirm(`Send a password reset email to ${name}? They get a link to choose a new password themselves.`)) {
+    return;
+  }
+  btn.disabled = true; // a double click would spend 2 of the 3 sends allowed per 15 minutes
+  try {
+    const res = await apiPost("members.sendPasswordReset", {groupId: selectedGroupId, uid: member.uid});
+    showToast(`Reset email sent to ${res.sentTo}`, "success");
+  } catch (error) {
+    handleApiError(error, "Could not send the reset email");
+  } finally {
+    btn.disabled = false;
   }
 }
 

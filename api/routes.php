@@ -75,6 +75,7 @@ const ROUTES = [
     'members.update' => ['POST', 'update_member'],
     'members.remove' => ['POST', 'remove_member'],
     'members.create' => ['POST', 'create_member'],
+    'members.sendPasswordReset' => ['POST', 'send_member_password_reset'],
 
     'loans.list'    => ['GET', 'list_loans'],
     'loans.get'     => ['GET', 'get_loan'],
@@ -211,6 +212,7 @@ const BN_WRITE_GATE_EXEMPT = [
     'login',
     'logout',
     'password.reset.*',
+    'members.sendPasswordReset',   // account security (owner 2026-12-09), not group data
     'email.verify.*',
     'profile.*',
     'notifications.read',

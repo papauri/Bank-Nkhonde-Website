@@ -6,7 +6,8 @@
  *
  * One newest-first feed built server-side as a UNION over the tables that already record what happened:
  * payments, loan_payments, loans (requested / approved / refused / paid out), members (joined / left / exit
- * payout), cycle_payouts (settled), group_expenses, money_reversals and audit_logs (rules.update ONLY).
+ * payout), cycle_payouts (settled), group_expenses, money_reversals and audit_logs (rules.update, group-wide;
+ * members.passwordResetSent, the target member's own row only).
  *
  * Access (enforced in SQL, never by the client):
  *  - admin / senior_admin / treasurer: the whole group.
@@ -114,6 +115,12 @@ if (!function_exists('activity_branches')) {
             // Rules changes: ONLY action 'rules.update' (other audit rows carry no member scope).
             "SELECT al.timestamp, 'rules', 'Group rules changed', al.performedBy, NULL, NULL, 'done', 'group', "
             . "CONCAT('al:', al.logId) FROM audit_logs al WHERE al.groupId = ? AND al.action = 'rules.update'",
+
+            // An admin sent a password reset email (owner 2026-12-09): the target's OWN row (forUid = entityId),
+            // so no other member sees it. No amount, no address.
+            "SELECT al.timestamp, 'member', 'Password reset email sent', al.performedBy, al.entityId, NULL, 'done', "
+            . "'own', CONCAT('al:', al.logId) FROM audit_logs al "
+            . "WHERE al.groupId = ? AND al.action = 'members.passwordResetSent'",
         ];
     }
 }

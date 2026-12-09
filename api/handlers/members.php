@@ -9,7 +9,10 @@
 require_once __DIR__ . '/../lib/http.php';
 require_once __DIR__ . '/../lib/session.php';
 require_once __DIR__ . '/../lib/membership.php';
+require_once __DIR__ . '/../lib/mailer.php';
 require_once __DIR__ . '/../../config/database.php';
+require_once __DIR__ . '/payments.php';        // payment_write_audit
+require_once __DIR__ . '/password_reset.php';  // password_reset_issue, password_reset_mask_email
 
 if (!function_exists('list_members')) {
     function list_members(): void
@@ -758,5 +761,73 @@ if (!function_exists('update_member_status')) {
         $member = $selectStmt->fetch();
 
         json_response($member);
+    }
+}
+
+if (!function_exists('send_member_password_reset')) {
+    /**
+     * POST members.sendPasswordReset {groupId, uid} — owner 2026-12-09: an admin
+     * emails a member the SAME reset link as "Forgot password"; the member sets
+     * their own password, the admin never sees or sets it.
+     *
+     * Admin roles only (re-checked here); the target must be a member of THIS
+     * group (else 404). The mail goes to the target's STORED users.email. The
+     * shared 3-per-15-minutes limit applies (429). sent:true only when the mail
+     * actually went out. Never returns or logs the token.
+     */
+    function send_member_password_reset(): void
+    {
+        $body = read_json_body();
+        $groupId = (string) ($body['groupId'] ?? '');
+        $uid = (string) ($body['uid'] ?? '');
+
+        if ($groupId === '') {
+            json_error('groupId is required.', 422);
+        }
+        if ($uid === '') {
+            json_error('uid is required.', 422);
+        }
+
+        $caller = require_role($groupId, ['admin', 'senior_admin', 'treasurer']);
+
+        $pdo = getDbConnection();
+        $stmt = $pdo->prepare(
+            'SELECT u.uid, u.email, u.fullName FROM members m JOIN users u ON u.uid = m.uid '
+            . 'WHERE m.groupId = :groupId AND m.uid = :uid LIMIT 1'
+        );
+        $stmt->execute([':groupId' => $groupId, ':uid' => $uid]);
+        $target = $stmt->fetch();
+
+        if ($target === false) {
+            json_error('Member not found.', 404);
+        }
+        $email = trim((string) $target['email']);
+        if ($email === '' || !filter_var($email, FILTER_VALIDATE_EMAIL)) {
+            json_error('This member has no email address on their account.', 422);
+        }
+        if (!mail_is_configured()) {
+            json_error('Email is not set up, so the reset email could not be sent.', 503);
+        }
+
+        $status = password_reset_issue($pdo, $target);
+        if ($status === 'rate_limited') {
+            json_error('A reset email was already sent to this member 3 times in the last 15 minutes. Try again later.', 429);
+        }
+        if ($status !== 'sent') {
+            json_error('The reset email could not be sent. Try again later.', 502);
+        }
+
+        $sentTo = password_reset_mask_email($email);
+
+        // Who sent a reset to whom (Activity: the target's own row only). Written
+        // after the send: a failed audit is logged, never turned into "not sent".
+        try {
+            payment_write_audit($pdo, $caller, $groupId, 'pw-reset:' . bin2hex(random_bytes(16)),
+                'members.passwordResetSent', 'user', (string) $target['uid'], null, ['sentTo' => $sentTo]);
+        } catch (Throwable $e) {
+            error_log('[members.sendPasswordReset] audit failed: ' . $e->getMessage());
+        }
+
+        json_response(['sent' => true, 'sentTo' => $sentTo]);
     }
 }

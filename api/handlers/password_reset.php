@@ -82,18 +82,39 @@ if (!function_exists('request_password_reset')) {
             password_reset_generic_ok();
         }
 
+        // Every outcome (sent, rate-limited, DB or mail failure) ends in the
+        // same generic response: the status is deliberately ignored here.
+        password_reset_issue($pdo, $user);
+
+        password_reset_generic_ok();
+    }
+}
+
+if (!function_exists('password_reset_issue')) {
+    /**
+     * THE one way a reset link is issued (self-service request and the admin
+     * "send password reset email"). Rate-limits, retires older tokens, stores
+     * only the sha256 and mails the link to the STORED address ($user is the
+     * users row: uid, email, fullName — never a request-body address).
+     *
+     * Never emits a response; the caller decides what to say.
+     *
+     * @return string 'sent' | 'rate_limited' | 'failed'
+     */
+    function password_reset_issue(PDO $pdo, array $user): string
+    {
         $uid = (string) $user['uid'];
 
         // Rate limit: at most 3 reset requests per user per 15 minutes. Without
         // this the endpoint is a mail bomb aimed at a member's inbox and at the
-        // sending domain's reputation. A throttled caller gets the same 200.
+        // sending domain's reputation.
         $recentStmt = $pdo->prepare(
             'SELECT COUNT(*) FROM password_resets '
             . 'WHERE uid = :uid AND createdAt > (NOW() - INTERVAL 15 MINUTE)'
         );
         $recentStmt->execute([':uid' => $uid]);
         if ((int) $recentStmt->fetchColumn() >= 3) {
-            password_reset_generic_ok();
+            return 'rate_limited';
         }
 
         // random_bytes ONLY — a guessable reset token is an account takeover.
@@ -120,10 +141,8 @@ if (!function_exists('request_password_reset')) {
             $pdo->commit();
         } catch (Throwable $e) {
             $pdo->rollBack();
-            // A DB failure must not become an enumeration oracle: log and still
-            // return the generic success.
             error_log('[password_reset] request failed: ' . $e->getMessage());
-            password_reset_generic_ok();
+            return 'failed';
         }
 
         // Recipient is the STORED address, never the request body.
@@ -132,7 +151,7 @@ if (!function_exists('request_password_reset')) {
 
         try {
             // Built inside the try: a missing APP_BASE_URL or a non-http(s) link
-            // throws, and that must still end in the generic response.
+            // throws, and that is a failure, not a crash.
             $link = password_reset_base_url() . '/pages/reset_password.html?token=' . $token;
             $mail = bn_email_render([
                 'heading' => 'Reset your password',
@@ -146,11 +165,57 @@ if (!function_exists('request_password_reset')) {
             ]);
             send_mail((string) $user['email'], $name, $subject, $mail['text'], $mail['html']);
         } catch (Throwable $e) {
-            // An SMTP failure must not reveal that the address exists — log, return generic.
             error_log('[password_reset] send failed: ' . $e->getMessage());
+            return 'failed';
         }
 
-        password_reset_generic_ok();
+        return 'sent';
+    }
+}
+
+if (!function_exists('password_reset_mask_email')) {
+    /** "jane@gmail.com" -> "j***@gmail.com" (shown to an admin; the full address is never returned). */
+    function password_reset_mask_email(string $email): string
+    {
+        $at = strrpos($email, '@');
+        if ($at === false || $at === 0) {
+            return '***';
+        }
+        return substr($email, 0, 1) . '***' . substr($email, $at);
+    }
+}
+
+if (!function_exists('password_changed_notice')) {
+    /**
+     * "Your password was changed" to the account's STORED users.email, after any
+     * password change. Plain notice, no link. A failure is logged only: it never
+     * blocks or reverts the change that already happened.
+     */
+    function password_changed_notice(PDO $pdo, string $uid): void
+    {
+        try {
+            if (!mail_is_configured()) {
+                return;
+            }
+            $stmt = $pdo->prepare('SELECT email, fullName FROM users WHERE uid = :uid LIMIT 1');
+            $stmt->execute([':uid' => $uid]);
+            $row = $stmt->fetch();
+            if ($row === false || trim((string) $row['email']) === '') {
+                return;
+            }
+            $name = (string) $row['fullName'];
+            $mail = bn_email_render([
+                'heading' => 'Your password was changed',
+                'greetingName' => $name,
+                'paragraphs' => [
+                    'The password for your Bank Nkhonde account was just changed.',
+                    'If this was not you, use Forgot password on the login page or contact your group admin.',
+                ],
+            ]);
+            send_mail((string) $row['email'], $name, 'Your Bank Nkhonde password was changed', $mail['text'], $mail['html']);
+        } catch (Throwable $e) {
+            error_log('[password_reset] changed notice failed: ' . $e->getMessage());
+        }
     }
 }
 
@@ -228,6 +293,9 @@ if (!function_exists('perform_password_reset')) {
             error_log('[password_reset] perform failed: ' . $e->getMessage());
             json_error('An unexpected error occurred.', 500);
         }
+
+        // Owner 2026-12-09: the member is told after ANY password change.
+        password_changed_notice($pdo, $uid);
 
         // Deliberately do NOT open a session — a link that may have been forwarded
         // or sat in an inbox should not grant one. The user signs in normally.
