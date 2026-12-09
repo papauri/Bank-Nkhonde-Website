@@ -336,6 +336,19 @@ Plan detail and progress live in `.claude/LAUNCH_PLAN.md` (created by the planne
         2. The UI lead fixes the sweep findings.
         3. DATES_PLAN D2 (the other ~20 cards and tables).
         4. SECURITY_PLAN B (bank details: password + email code + alert).
+      - COMMITTED 99790f4 (D0 look + D1 dates).
+      - Owner full_pass run: 124 PASS. The real finds were the phone layout of the landing page and Manage members, and
+        the deep link opening before the group loaded. Fixed in d1b95ce (landing page: bank strip and invented claims
+        removed, plain wording).
+      - 6a99bf3 MEMBER_EDIT_PLAN E1-E4: admin edits all details + email, member changes own email by link. Suite 332/0;
+        rc FAIL (cross-group users write) -> fixed -> PASS.
+        LIVE DB needs the email_change_requests CREATE TABLE in .claude/MEMBER_EDIT_PLAN.md (plus loans.targetMonth)
+        before deploy.
+      - 41d8d5c: no unstyled flash between pages (router order, one module copy, Inter link, cache keys 20261223). rc PASS.
+      - NOT browser-verified since d1b95ce. NEXT:
+        1. The owner runs `! node tests/browser/full_pass.mjs`.
+        2. DATES_PLAN D2.
+        3. SECURITY_PLAN B (bank details).
       - LATER:
         - The badge/chip success and info colours are now neutral app-wide (by design; check the look).
         - asOf has no timezone.
