@@ -9,7 +9,7 @@
  * payout), cycle_payouts (settled), group_expenses, money_reversals and audit_logs (rules.update and
  * groups.bankDetailsChanged, group-wide;
  * members.passwordResetSent, members.detailsChanged, members.loanLimitsChanged, members.emailChanged and
- * profile.emailChanged: the target member's own row only).
+ * profile.emailChanged, penalty.waived: the target member's own row only).
  *
  * Access (enforced in SQL, never by the client):
  *  - admin / senior_admin / treasurer: the whole group.
@@ -147,6 +147,18 @@ if (!function_exists('activity_branches')) {
             "SELECT al.timestamp, 'member', CASE al.action WHEN 'members.emailChanged' THEN 'Email changed by an admin' "
             . "ELSE 'Email changed' END, al.performedBy, al.entityId, NULL, 'done', 'own', CONCAT('al:', al.logId) "
             . "FROM audit_logs al WHERE al.groupId = ? AND al.action IN ('members.emailChanged', 'profile.emailChanged')",
+
+            // Owner 2026-12-11: a late fee waived by an admin (whole or part). The member's OWN row (entityId = the
+            // member), with the amount waived and the admin's reason; a loan fee files under loans, a contribution
+            // fee under payments. An admin's own fee waived in a one-admin group is marked (selfWaived).
+            "SELECT al.timestamp, CASE JSON_UNQUOTE(JSON_EXTRACT(al.changesAfterJson, '$.kind')) WHEN 'loan' "
+            . "THEN 'loan' ELSE 'payment' END, CONCAT(CASE JSON_UNQUOTE(JSON_EXTRACT(al.changesAfterJson, '$.kind')) "
+            . "WHEN 'loan' THEN 'Loan late fee waived: ' ELSE 'Contribution late fee waived: ' END, "
+            . "COALESCE(CAST(JSON_UNQUOTE(JSON_EXTRACT(al.changesAfterJson, '$.reason')) AS CHAR CHARACTER SET utf8mb4) "
+            . "COLLATE utf8mb4_unicode_ci, ''), CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(al.changesAfterJson, '$.selfWaived')) "
+            . "= 'true' THEN ' (own fee, only admin)' ELSE '' END), al.performedBy, al.entityId, "
+            . "CAST(JSON_UNQUOTE(JSON_EXTRACT(al.changesAfterJson, '$.amount')) AS DECIMAL(15,2)), 'done', 'own', "
+            . "CONCAT('al:', al.logId) FROM audit_logs al WHERE al.groupId = ? AND al.action = 'penalty.waived'",
         ];
     }
 }

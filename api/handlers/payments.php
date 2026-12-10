@@ -773,14 +773,104 @@ if (!function_exists('payment_penalty_or_refuse')) {
     }
 }
 
+// Owner 2026-12-11: every admin role may waive a late fee (loan or contribution), whole or part, with a reason.
+const PENALTY_WAIVER_ROLES = ['admin', 'senior_admin', 'treasurer'];
+
+if (!function_exists('penalty_waiver_reason_or_refuse')) {
+    /** The waiver's reason from the body: trimmed, 3 to 255 characters, else BnRefusal 422. */
+    function penalty_waiver_reason_or_refuse(array $body): string
+    {
+        $reason = trim(is_string($body['waivedReason'] ?? null) ? $body['waivedReason'] : '');
+        $length = mb_strlen($reason, 'UTF-8');
+        if ($length < 3 || $length > 255) {
+            throw new BnRefusal('Give a reason for the waiver (3 to 255 characters).', 422);
+        }
+        return $reason;
+    }
+}
+
+if (!function_exists('penalty_waiver_amount_or_refuse')) {
+    /**
+     * How much of the outstanding late fee to waive, in minor units. No `amount` (absent or null) = all of it.
+     * A part amount must be above zero and at most the outstanding fee, else BnRefusal 422.
+     */
+    function penalty_waiver_amount_or_refuse(array $body, int $outstandingMinor): int
+    {
+        if (!array_key_exists('amount', $body) || $body['amount'] === null) {
+            return $outstandingMinor;
+        }
+        try {
+            $amountMinor = money_to_minor(payment_money_input_to_string_or_refuse($body['amount']));
+        } catch (InvalidArgumentException $e) {
+            throw new BnRefusal('Enter the amount to waive, above zero, with at most 2 decimals.', 422);
+        }
+        if ($amountMinor <= 0) {
+            throw new BnRefusal('Enter the amount to waive, above zero, with at most 2 decimals.', 422);
+        }
+        if ($amountMinor > $outstandingMinor) {
+            throw new BnRefusal('You can waive at most ' . money_from_minor($outstandingMinor) . '.', 422);
+        }
+        return $amountMinor;
+    }
+}
+
+if (!function_exists('penalty_waiver_self_or_refuse')) {
+    /**
+     * ONE-ADMIN GROUPS (owner 2026-12-08), applied to waivers: an admin may not waive their OWN late fee while another
+     * active admin, senior_admin or treasurer exists (BnRefusal 403). With no other admin it is allowed and the
+     * waiver is marked selfWaived (returns true). Call under the group lock.
+     */
+    function penalty_waiver_self_or_refuse(PDO $pdo, array $caller, string $groupId, string $memberUid): bool
+    {
+        if ((string) $caller['uid'] !== $memberUid) {
+            return false;
+        }
+        if (payment_other_admin_exists($pdo, $groupId, $memberUid)) {
+            throw new BnRefusal('Another admin must waive your own late fee.', 403);
+        }
+        return true;
+    }
+}
+
+if (!function_exists('penalty_waiver_audit')) {
+    /**
+     * The Activity line for one waiver (audit_logs action 'penalty.waived'). entityId is the member whose fee was
+     * waived, so the Activity feed shows it on their own row; the loan/payment, amounts and reason are in the JSON.
+     */
+    function penalty_waiver_audit(
+        PDO $pdo,
+        array $caller,
+        string $groupId,
+        string $kind,
+        string $memberUid,
+        array $ref,
+        int $outstandingBeforeMinor,
+        int $waivedMinor,
+        string $outstandingAfter,
+        string $reason,
+        bool $selfWaived
+    ): void {
+        payment_write_audit($pdo, $caller, $groupId, 'pen-waive:' . bin2hex(random_bytes(16)),
+            'penalty.waived', 'user', $memberUid,
+            ['amountOutstanding' => money_from_minor($outstandingBeforeMinor)],
+            array_merge(['kind' => $kind], $ref, [
+                'amount' => money_from_minor($waivedMinor),
+                'outstandingBefore' => money_from_minor($outstandingBeforeMinor),
+                'outstandingAfter' => $outstandingAfter,
+                'reason' => $reason,
+                'selfWaived' => $selfWaived,
+            ]));
+    }
+}
+
 if (!function_exists('waive_contribution_penalty')) {
     /**
      * POST payments.waivePenalty — forgive the outstanding penalty on a
      * contribution obligation (seed money / monthly contribution / service fee).
      *
-     * SENIOR ADMIN ONLY. Waiving is forgiving real debt, so it sits at the
-     * highest privilege in the group — the same gate repayments.waive uses for
-     * loan penalties.
+     * Any admin role (PENALTY_WAIVER_ROLES, owner 2026-12-11), the whole
+     * outstanding fee or a part (`amount`), always with a reason, and one
+     * Activity line per waiver.
      *
      * A penalty is never silently zeroed. A waiver is a recorded decision with an
      * author and a reason, written to penalty_settlements (paymentId-scoped,
@@ -797,13 +887,9 @@ if (!function_exists('waive_contribution_penalty')) {
     {
         $body = read_json_body();
         $paymentId = (string) ($body['paymentId'] ?? '');
-        $reason = trim((string) ($body['waivedReason'] ?? ''));
 
         if ($paymentId === '') {
             json_error('paymentId is required.', 422);
-        }
-        if ($reason === '') {
-            json_error('waivedReason is required.', 422);
         }
 
         $pdo = getDbConnection();
@@ -816,7 +902,7 @@ if (!function_exists('waive_contribution_penalty')) {
             json_error('Payment not found.', 404);
         }
 
-        $caller = require_role((string) $payment['groupId'], ['senior_admin']);
+        $caller = require_role((string) $payment['groupId'], PENALTY_WAIVER_ROLES);
 
         // C2c: narrowed to the row's member (closed only for a window they were in).
         $rules = payment_member_rules(
@@ -825,12 +911,6 @@ if (!function_exists('waive_contribution_penalty')) {
             (string) $payment['groupId'],
             (string) $payment['uid']
         );
-        $arrearsMinor = money_to_minor(trim((string) $payment['arrears']));
-        // BL-6(b): the percentage basis is this row's own FULL obligation
-        // (totalAmount) — the same snapshot that produced $arrearsMinor above,
-        // not a freshly re-read rule value that could have moved since this row
-        // was recorded/updated.
-        $obligationMinor = money_to_minor(trim((string) $payment['totalAmount']));
         $dueDate = $payment['dueDate'] === null ? null : (string) $payment['dueDate'];
         // C2c: closed at share-out (owner 2026-12-08) - no late fee to waive.
         if (payment_obligation_closed($rules, $dueDate, payment_obligation_key(
@@ -840,15 +920,31 @@ if (!function_exists('waive_contribution_penalty')) {
         ))) {
             $dueDate = null;
         }
-        $penalty = payment_penalty_or_501($rules, $dueDate, $arrearsMinor, $obligationMinor, $paymentId);
 
-        $outstandingMinor = money_to_minor($penalty['amountOutstanding']);
-        if ($outstandingMinor <= 0) {
-            json_error('There is no outstanding penalty on this payment to waive.', 409);
-        }
-
+        $groupId = (string) $payment['groupId'];
         $pdo->beginTransaction();
         try {
+            // The group lock every penalty settlement takes; the fee is worked out under it, so two waivers at
+            // once can never forgive more than is owed.
+            $lockStmt = $pdo->prepare('SELECT groupId FROM `groups` WHERE groupId = :groupId FOR UPDATE');
+            $lockStmt->execute([':groupId' => $groupId]);
+            $selfWaived = penalty_waiver_self_or_refuse($pdo, $caller, $groupId, (string) $payment['uid']);
+            // Re-read the row's arrears under the lock (an approval may have moved them since the read above).
+            // BL-6(b): the percentage basis is this row's own FULL obligation (totalAmount), the same snapshot.
+            $stmt = $pdo->prepare('SELECT arrears, totalAmount FROM payments WHERE paymentId = :paymentId LIMIT 1');
+            $stmt->execute([':paymentId' => $paymentId]);
+            $locked = $stmt->fetch();
+            $arrearsMinor = money_to_minor(trim((string) $locked['arrears']));
+            $obligationMinor = money_to_minor(trim((string) $locked['totalAmount']));
+
+            $penalty = payment_penalty_or_refuse($rules, $dueDate, $arrearsMinor, $obligationMinor, $paymentId);
+            $outstandingMinor = money_to_minor($penalty['amountOutstanding']);
+            if ($outstandingMinor <= 0) {
+                throw new BnRefusal('There is no outstanding penalty on this payment to waive.', 409);
+            }
+            $reason = penalty_waiver_reason_or_refuse($body);
+            $waiveMinor = penalty_waiver_amount_or_refuse($body, $outstandingMinor);
+
             $settlement = $pdo->prepare(
                 'INSERT INTO penalty_settlements '
                 . '(groupId, uid, loanId, paymentId, accruedFrom, accruedTo, daysCharged, '
@@ -867,12 +963,27 @@ if (!function_exists('waive_contribution_penalty')) {
                 ':daysCharged' => $penalty['daysCharged'],
                 ':dailyAmount' => $penalty['dailyAmount'],
                 ':amountAccrued' => $penalty['amountAccrued'],
-                ':amountWaived' => money_from_minor($outstandingMinor),
+                ':amountWaived' => money_from_minor($waiveMinor),
                 ':waivedReason' => $reason,
                 ':settledBy' => $caller['uid'],
             ]);
 
+            // The fee after the waiver, on the same connection before the commit (it nets the new row off).
+            $penaltyAfter = payment_penalty_or_refuse($rules, $dueDate, $arrearsMinor, $obligationMinor, $paymentId);
+
+            penalty_waiver_audit($pdo, $caller, $groupId, 'contribution', (string) $payment['uid'], [
+                'paymentId' => $paymentId,
+                'paymentType' => (string) $payment['paymentType'],
+                'year' => (int) $payment['year'],
+                'month' => $payment['month'] === null ? null : (string) $payment['month'],
+            ], $outstandingMinor, $waiveMinor, (string) $penaltyAfter['amountOutstanding'], $reason, $selfWaived);
+
             $pdo->commit();
+        } catch (BnRefusal $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            json_error($e->publicMessage, $e->httpCode);
         } catch (Throwable $e) {
             if ($pdo->inTransaction()) {
                 $pdo->rollBack();
@@ -880,10 +991,9 @@ if (!function_exists('waive_contribution_penalty')) {
             throw $e;
         }
 
-        // Recomputed on read: the waiver has netted the outstanding penalty to zero.
         json_response([
             'paymentId' => $paymentId,
-            'penalty' => payment_penalty_or_501($rules, $dueDate, $arrearsMinor, $obligationMinor, $paymentId),
+            'penalty' => $penaltyAfter,
         ]);
     }
 }

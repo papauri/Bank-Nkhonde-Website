@@ -57,6 +57,7 @@ import { renderQuickAmounts, renderUpcomingInstalments, actionBarRight, hideIfSi
 import { getParam, setParam, bindCardLinks, setTabCount, markTabSelected, makeRowClickable } from "./bn_list_ui.js";
 import { enhanceTable } from "./bn_table_grid.js?v=20261229";
 import { setBreakdown, stampsFor } from "./breakdown_data.js?v=20261228";
+import { openWaiveFeeModal } from "./waive_fee_modal.js?v=20261211";
 
 // ── Global state ────────────────────────────────────────────────────────────
 let currentUser = null;
@@ -1128,6 +1129,26 @@ function createLoanRow(loan) {
     detailsBtn.textContent = "View details";
     detailsBtn.addEventListener("click", () => showLoanDetails(loan.loanId));
     actions.append(paymentBtn, reminderBtn, detailsBtn);
+    // Owner 2026-12-11: any admin may waive the late fee on a loan, whole or part, with a reason.
+    if (numberOf(loan.penaltyDue) > 0) {
+      const waiveBtn = el("button", "btn btn-ghost btn-sm");
+      waiveBtn.type = "button";
+      waiveBtn.textContent = "Waive fee";
+      waiveBtn.title = `Waive the late fee on this loan (${formatCurrency(loan.penaltyDue)} owed)`;
+      waiveBtn.addEventListener("click", () => openWaiveFeeModal({
+        memberName: loan.borrowerName || "Borrower",
+        what: `Late fee on loan ${loan.loanNumber || ""}`.trim(),
+        outstanding: String(loan.penaltyDue),
+        submit: (amount, reason) => apiPost("repayments.waive", { loanId: loan.loanId, amount, waivedReason: reason }),
+        onDone: async () => {
+          showToast("Late fee waived", "success");
+          await loadLoans();
+          updateStats();
+          renderLoans();
+        },
+      }));
+      actions.appendChild(waiveBtn);
+    }
   } else {
     const detailsBtn = el("button", "btn btn-ghost btn-sm");
     detailsBtn.textContent = "View details";

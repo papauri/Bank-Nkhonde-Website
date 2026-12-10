@@ -171,16 +171,94 @@ bn_test('loan_penalty_paid_through_a_repayment_is_settled', function () use ($bn
     bn_assert_same('partial', $s['status'] ?? null, 'settlement status');
 });
 
-bn_test('loan_penalty_waived_by_senior_admin', function () use ($bnLoan) {
+bn_test('loan_penalty_waived_by_any_admin_whole_or_part', function () use ($bnLoan) {
+    // Owner 2026-12-11: admin, senior_admin and treasurer may waive; part or whole; reason required; logged.
     $c = bn_loan_ctx($bnLoan);
+    $treasurer = bn_fixture_member($c->groupId, 'treasurer', 'Loans treasurer');
+    $admin = bn_fixture_member($c->groupId, 'admin', 'Loans admin');
     $before = bn_call('loan_balance', $c->borrower, ['loanId' => $c->loan2], [], 200, 'balance')['penalty']['amountOutstanding'];
-    bn_call('waive_penalty', $c->borrower, [], ['loanId' => $c->loan2, 'waivedReason' => 't'], 403, 'member waive');
-    $w = bn_call('waive_penalty', $c->chair, [], ['loanId' => $c->loan2, 'waivedReason' => '[TEST] waive'], 200, 'waive');
+    $beforeMinor = money_to_minor($before);
+    bn_assert_true($beforeMinor > 1000000, 'a late fee over 10,000 is owed before the waiver');
+    $body = ['loanId' => $c->loan2, 'waivedReason' => '[TEST] first time late'];
+    bn_call('waive_penalty', $c->borrower, [], $body, 403, 'member waive');
+    // Refusals write nothing.
+    bn_call('waive_penalty', $treasurer, [], $body + ['amount' => money_from_minor($beforeMinor + 1)], 422, 'one tambala over');
+    bn_call('waive_penalty', $treasurer, [], $body + ['amount' => '0'], 422, 'zero');
+    bn_call('waive_penalty', $treasurer, [], $body + ['amount' => '-1'], 422, 'negative');
+    bn_call('waive_penalty', $treasurer, [], $body + ['amount' => '1.234'], 422, 'three decimals');
+    bn_call('waive_penalty', $treasurer, [], ['loanId' => $c->loan2, 'waivedReason' => ' ab ', 'amount' => '1.00'], 422, 'short reason');
+    bn_assert_same(0, count(bn_rows("SELECT 1 FROM penalty_settlements WHERE loanId = :l AND status = 'waived'", [':l' => $c->loan2])),
+        'no waiver row after refusals');
+
+    // Treasurer waives part: the rest stays owed.
+    $w = bn_call('waive_penalty', $treasurer, [], $body + ['amount' => '10000.00'], 200, 'treasurer part waive');
+    bn_assert_same(money_from_minor($beforeMinor - 1000000), $w['penalty']['amountOutstanding'], 'outstanding = before - 10,000');
+    $b = bn_call('loan_balance', $c->borrower, ['loanId' => $c->loan2], [], 200, 'balance after part');
+    bn_assert_same(money_from_minor($beforeMinor - 1000000), $b['penalty']['amountOutstanding'], 'engine outstanding after part');
+    $a = bn_row("SELECT performedBy, entityId, changesAfterJson FROM audit_logs WHERE groupId = :g AND action = 'penalty.waived' "
+        . 'ORDER BY timestamp DESC, logId DESC LIMIT 1', [':g' => $c->groupId]);
+    bn_assert_same($treasurer, $a['performedBy'] ?? null, 'audit: who');
+    bn_assert_same($c->borrower, $a['entityId'] ?? null, 'audit: whom');
+    $j = json_decode((string) ($a['changesAfterJson'] ?? ''), true);
+    bn_assert_same(['loan', $c->loan2, '10000.00', $before, '[TEST] first time late'],
+        [$j['kind'] ?? null, $j['loanId'] ?? null, $j['amount'] ?? null, $j['outstandingBefore'] ?? null, $j['reason'] ?? null],
+        'audit: kind, loan, amount, outstanding before, reason');
+
+    // Admin waives the rest (no amount = all of it).
+    $w = bn_call('waive_penalty', $admin, [], ['loanId' => $c->loan2, 'waivedReason' => '[TEST] rest forgiven'], 200, 'admin full waive');
     bn_assert_same('0.00', $w['penalty']['amountOutstanding'], 'penalty after waiver');
-    $s = bn_row("SELECT amountWaived FROM penalty_settlements WHERE loanId = :l AND status = 'waived'", [':l' => $c->loan2]);
-    bn_assert_same($before, $s['amountWaived'] ?? null, 'waived = the outstanding penalty');
+    $s = bn_rows("SELECT amountWaived FROM penalty_settlements WHERE loanId = :l AND status = 'waived'", [':l' => $c->loan2]);
+    bn_assert_same($before, money_from_minor(bn_sum_rows_minor($s, 'amountWaived')), 'waived in all = the outstanding penalty');
+    bn_assert_same(2, (int) bn_row("SELECT COUNT(*) AS n FROM audit_logs WHERE groupId = :g AND action = 'penalty.waived'",
+        [':g' => $c->groupId])['n'], 'one audit row per waiver');
     bn_assert_same('780000.00', bn_loan_row($c->loan2)['remainingBalance'], 'waiver leaves the loan balance');
-    bn_call('waive_penalty', $c->chair, [], ['loanId' => $c->loan2, 'waivedReason' => 't'], 409, 'nothing left to waive');
+    bn_call('waive_penalty', $c->chair, [], ['loanId' => $c->loan2, 'waivedReason' => '[TEST] again'], 409, 'nothing left to waive');
+
+    // Activity: the borrower sees both waivers on their own feed, with who, amount and reason.
+    $feed = bn_call('activity_list', $c->borrower, ['groupId' => $c->groupId, 'perPage' => 'all', 'type' => 'loan'], [], 200, 'activity');
+    $lines = [];
+    foreach ($feed['rows'] as $r) {
+        if (strpos($r['what'], 'Loan late fee waived') === 0) {
+            $lines[] = [$r['what'], $r['amount'], $r['byName'], $r['forName']];
+        }
+    }
+    usort($lines, fn ($x, $y) => strcmp($x[0], $y[0]));
+    bn_assert_same([
+        ['Loan late fee waived: [TEST] first time late', '10000.00', '[TEST] Loans treasurer', '[TEST] Borrower'],
+        ['Loan late fee waived: [TEST] rest forgiven', money_from_minor($beforeMinor - 1000000), '[TEST] Loans admin', '[TEST] Borrower'],
+    ], $lines, 'activity lines for the two waivers');
+});
+
+bn_test('loan_own_late_fee_needs_another_admin_unless_only_admin', function () {
+    // ONE-ADMIN GROUPS (owner 2026-12-08) applied to waivers: the only admin may waive their own fee (marked);
+    // once another admin exists, their own fee must be waived by someone else.
+    $chair = bn_fixture_user('Solo loan chair');
+    $g = bn_fixture_group($chair, 'Solo loan waiver');
+    bn_rules($g, ['loanPenaltyEnabled' => 1, 'loanPenaltyType' => 'fixed', 'loanPenaltyPeriod' => 'day',
+        'loanPenaltyDailyAmount' => '5000.00', 'loanPenaltyGracePeriodDays' => 0]);
+    $loan = bn_fixture_loan_row($g, $chair);
+    bn_fixture_schedule_row($loan, 1, bn_day(-4), '50000.00');
+    bn_fixture_schedule_row($loan, 2, bn_day(26), '50000.00');
+
+    bn_call('waive_penalty', $chair, [], ['loanId' => $loan, 'amount' => '5000.00', 'waivedReason' => '[TEST] only admin'],
+        200, 'only admin waives own fee');
+    $j = json_decode((string) bn_row("SELECT changesAfterJson FROM audit_logs WHERE groupId = :g AND action = 'penalty.waived'",
+        [':g' => $g])['changesAfterJson'], true);
+    bn_assert_same([true, '5000.00'], [$j['selfWaived'] ?? null, $j['amount'] ?? null], 'audit marks the own-fee waiver');
+    $feed = bn_call('activity_list', $chair, ['groupId' => $g, 'perPage' => 'all', 'type' => 'loan'], [], 200, 'activity');
+    $what = array_values(array_filter(array_column($feed['rows'], 'what'), fn ($w) => strpos($w, 'Loan late fee waived') === 0));
+    bn_assert_same(['Loan late fee waived: [TEST] only admin (own fee, only admin)'], $what, 'activity marks the own-fee waiver');
+
+    $treasurer = bn_fixture_member($g, 'treasurer', 'Solo loan treasurer');
+    [$code, $env] = call_handler('waive_penalty', $chair, [], ['loanId' => $loan, 'amount' => '5000.00', 'waivedReason' => '[TEST] own again']);
+    bn_assert_same([403, 'Another admin must waive your own late fee.'], [$code, $env['error'] ?? null], 'own fee refused with another admin');
+    bn_assert_same(1, count(bn_rows("SELECT 1 FROM penalty_settlements WHERE loanId = :l AND status = 'waived'", [':l' => $loan])),
+        'the refusal wrote no waiver');
+    bn_call('waive_penalty', $treasurer, [], ['loanId' => $loan, 'amount' => '5000.00', 'waivedReason' => '[TEST] by treasurer'],
+        200, 'another admin waives the chair fee');
+    $a = bn_row("SELECT changesAfterJson FROM audit_logs WHERE groupId = :g AND action = 'penalty.waived' AND performedBy = :t",
+        [':g' => $g, ':t' => $treasurer]);
+    bn_assert_same(false, json_decode((string) $a['changesAfterJson'], true)['selfWaived'] ?? null, 'not marked when another admin waives');
 });
 
 /** Anniversary $k of a loan's final due date ('Y-m-d H:i:s' from the schedule), as 'Y-m-d'. */

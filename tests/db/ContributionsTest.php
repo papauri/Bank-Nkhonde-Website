@@ -168,14 +168,86 @@ bn_test('contrib_penalty_part_paid_then_waived', function () use ($bnCon) {
     bn_assert_same('500000.00', $o['seedMoney']['arrears'], 'arrears after top-up');
     bn_assert_same('30000.00', $o['seedMoney']['penalty']['amountOutstanding'], 'penalty 50,000 - 20,000 paid');
 
-    // A plain member cannot waive; the senior admin can.
-    bn_call('waive_contribution_penalty', $c->part, [], ['paymentId' => $c->partPaymentId, 'waivedReason' => 't'], 403, 'member waive');
-    $d = bn_call('waive_contribution_penalty', $c->chair, [], ['paymentId' => $c->partPaymentId, 'waivedReason' => '[TEST] waive'], 200, 'waive');
+    // Owner 2026-12-11: a plain member cannot waive; treasurer and admin can, part or whole, with a reason.
+    $treasurer = bn_fixture_member($c->groupId, 'treasurer', 'Contrib treasurer');
+    $admin = bn_fixture_member($c->groupId, 'admin', 'Contrib admin');
+    $body = ['paymentId' => $c->partPaymentId, 'waivedReason' => '[TEST] hardship'];
+    bn_call('waive_contribution_penalty', $c->part, [], $body, 403, 'member waive');
+    bn_call('waive_contribution_penalty', $treasurer, [], $body + ['amount' => '30000.01'], 422, 'one tambala over');
+    bn_call('waive_contribution_penalty', $treasurer, [], $body + ['amount' => '0.00'], 422, 'zero');
+    bn_call('waive_contribution_penalty', $treasurer, [], $body + ['amount' => '-5'], 422, 'negative');
+    bn_call('waive_contribution_penalty', $treasurer, [], ['paymentId' => $c->partPaymentId, 'waivedReason' => 'ab'], 422, 'short reason');
+    bn_call('waive_contribution_penalty', $treasurer, [], ['paymentId' => $c->partPaymentId, 'waivedReason' => str_repeat('x', 256)], 422, 'long reason');
+    bn_assert_same(0, count(bn_rows("SELECT 1 FROM penalty_settlements WHERE paymentId = :p AND status = 'waived'", [':p' => $c->partPaymentId])),
+        'no waiver row after refusals');
+    $d = bn_call('waive_contribution_penalty', $treasurer, [], $body + ['amount' => '10000.00'], 200, 'treasurer part waive');
+    bn_assert_same('20000.00', $d['penalty']['amountOutstanding'], 'the rest stays owed');
+    $o = bn_con_obligations($c, $c->part);
+    bn_assert_same('20000.00', $o['seedMoney']['penalty']['amountOutstanding'], 'engine outstanding = 30,000 - 10,000');
+    $a = bn_row("SELECT performedBy, entityId, changesAfterJson FROM audit_logs WHERE groupId = :g AND action = 'penalty.waived'",
+        [':g' => $c->groupId]);
+    bn_assert_same([$treasurer, $c->part], [$a['performedBy'] ?? null, $a['entityId'] ?? null], 'audit: who, whom');
+    $j = json_decode((string) ($a['changesAfterJson'] ?? ''), true);
+    bn_assert_same(['contribution', $c->partPaymentId, '10000.00', '30000.00', '20000.00', '[TEST] hardship'],
+        [$j['kind'] ?? null, $j['paymentId'] ?? null, $j['amount'] ?? null, $j['outstandingBefore'] ?? null,
+            $j['outstandingAfter'] ?? null, $j['reason'] ?? null], 'audit: kind, payment, amount, before, after, reason');
+    $d = bn_call('waive_contribution_penalty', $admin, [], ['paymentId' => $c->partPaymentId, 'waivedReason' => '[TEST] rest'], 200, 'admin full waive');
     bn_assert_same('0.00', $d['penalty']['amountOutstanding'], 'penalty after waiver');
-    $w = bn_row("SELECT amountWaived FROM penalty_settlements WHERE paymentId = :p AND status = 'waived'", [':p' => $c->partPaymentId]);
-    bn_assert_same('30000.00', $w['amountWaived'] ?? null, 'waived amount');
+    $w = bn_rows("SELECT amountWaived FROM penalty_settlements WHERE paymentId = :p AND status = 'waived'", [':p' => $c->partPaymentId]);
+    bn_assert_same('30000.00', money_from_minor(bn_sum_rows_minor($w, 'amountWaived')), 'waived in all');
     // Nothing left to waive (edge).
-    bn_call('waive_contribution_penalty', $c->chair, [], ['paymentId' => $c->partPaymentId, 'waivedReason' => 't'], 409, 'second waive');
+    bn_call('waive_contribution_penalty', $c->chair, [], ['paymentId' => $c->partPaymentId, 'waivedReason' => '[TEST] again'], 409, 'second waive');
+    $feed = bn_call('activity_list', $c->part, ['groupId' => $c->groupId, 'perPage' => 'all', 'type' => 'payment'], [], 200, 'activity');
+    $lines = [];
+    foreach ($feed['rows'] as $r) {
+        if (strpos($r['what'], 'Contribution late fee waived') === 0) {
+            $lines[] = [$r['what'], $r['amount'], $r['byName'], $r['forName']];
+        }
+    }
+    usort($lines, fn ($x, $y) => strcmp($x[0], $y[0]));
+    bn_assert_same([
+        ['Contribution late fee waived: [TEST] hardship', '10000.00', '[TEST] Contrib treasurer', '[TEST] Partial'],
+        ['Contribution late fee waived: [TEST] rest', '20000.00', '[TEST] Contrib admin', '[TEST] Partial'],
+    ], $lines, 'activity lines for the two waivers');
+});
+
+bn_test('contrib_own_late_fee_needs_another_admin_unless_only_admin', function () {
+    // ONE-ADMIN GROUPS (owner 2026-12-08) applied to waivers, on a contribution row.
+    $c = new stdClass();
+    $c->chair = bn_fixture_user('Solo contrib chair');
+    $c->groupId = bn_fixture_group($c->chair, 'Solo contrib waiver');
+    bn_rules($c->groupId, [
+        'seedMoneyAmount' => '1000000.00',
+        'seedMoneyRequired' => 1,
+        'seedMoneyDueDate' => bn_day(-10),
+        'monthlyContributionRequired' => 0,
+        'cycleDurationStartDate' => (new DateTimeImmutable('first day of next month'))->format('Y-m-d 00:00:00'),
+        'cycleDurationEndDate' => null,
+        'serviceFeeRequired' => 0,
+        'contributionPenaltyEnabled' => 1,
+        'contributionPenaltyType' => 'fixed',
+        'contributionPenaltyPeriod' => 'day',
+        'contributionPenaltyDailyAmount' => '5000.00',
+        'contributionPenaltyGracePeriodDays' => 0,
+    ]);
+    bn_con_record($c, $c->chair, '100000.00');
+    $paymentId = (string) bn_con_seed_row($c, $c->chair)['paymentId'];
+    $body = ['paymentId' => $paymentId, 'amount' => '1000.00', 'waivedReason' => '[TEST] only admin'];
+
+    bn_call('waive_contribution_penalty', $c->chair, [], $body, 200, 'only admin waives own fee');
+    $j = json_decode((string) bn_row("SELECT changesAfterJson FROM audit_logs WHERE groupId = :g AND action = 'penalty.waived'",
+        [':g' => $c->groupId])['changesAfterJson'], true);
+    bn_assert_same([true, '1000.00'], [$j['selfWaived'] ?? null, $j['amount'] ?? null], 'audit marks the own-fee waiver');
+    $feed = bn_call('activity_list', $c->chair, ['groupId' => $c->groupId, 'perPage' => 'all', 'type' => 'payment'], [], 200, 'activity');
+    $what = array_values(array_filter(array_column($feed['rows'], 'what'), fn ($w) => strpos($w, 'Contribution late fee waived') === 0));
+    bn_assert_same(['Contribution late fee waived: [TEST] only admin (own fee, only admin)'], $what, 'activity marks the own-fee waiver');
+
+    $admin = bn_fixture_member($c->groupId, 'admin', 'Solo contrib admin');
+    [$code, $env] = call_handler('waive_contribution_penalty', $c->chair, [], $body);
+    bn_assert_same([403, 'Another admin must waive your own late fee.'], [$code, $env['error'] ?? null], 'own fee refused with another admin');
+    bn_assert_same(1, count(bn_rows("SELECT 1 FROM penalty_settlements WHERE paymentId = :p AND status = 'waived'", [':p' => $paymentId])),
+        'the refusal wrote no waiver');
+    bn_call('waive_contribution_penalty', $admin, [], $body, 200, 'another admin waives the chair fee');
 });
 
 bn_test('contrib_rejected_topup_keeps_the_verified_part_payment', function () use ($bnCon) {

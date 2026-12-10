@@ -702,7 +702,7 @@ async function memberPagesFlow(ctx) {
     const c=g?Array.from(g.children).filter(e=>e.offsetParent!==null):[];
     return {n:c.length,labels:c.map(e=>{const l=e.querySelector('.bn-stat-label');return l?l.textContent.replace('?','').trim():''}),
       h1:document.querySelectorAll('.bn-page-title, .page-subtitle').length, scrollW:document.documentElement.scrollWidth, innerW:window.innerWidth};})()`);
-  await step('member pages', 'member dashboard shows 3 cards (Overdue, Paid, My loans), no second heading, no sideways scroll at 375px', async () => {
+  await step('member pages', 'member dashboard shows Paid + My loans cards and the Overdue card under What needs doing, no second heading, no sideways scroll at 375px', async () => {
     await mem.nav('/pages/user_dashboard.html');
     await mem.waitFor(`!!document.getElementById('statGrid') && !!document.querySelector('#whatIOweBody')`, 30000, 'dashboard');
     await ctx.sleep(3000);
@@ -717,7 +717,9 @@ async function memberPagesFlow(ctx) {
     const n = await cards();
     await mem.shot('13_member_dashboard_375');
     await mem.emulate(1280, 900, false);
-    const ok = w.n === 3 && /^Overdue$/.test(w.labels[0]) && /^Paid /.test(w.labels[1]) && /^My loans$/.test(w.labels[2])
+    // Since dd0e4a0 (STORY_PLAN) Overdue is its own card at the top of "What needs doing" (#overdueGrid), not in the figure band.
+    const overdueCard = await mem.js(`!!document.querySelector('#overdueGrid [data-info-label]')`);
+    const ok = w.n === 2 && /^Paid /.test(w.labels[0]) && /^My loans$/.test(w.labels[1]) && overdueCard
       && w.h1 === 0 && n.scrollW <= n.innerW + 1 && (!lend.present || (lend.closed && lend.openAfterClick && lend.width > 100));
     return { ok, detail: JSON.stringify({ wide: w, narrow: n, lend }) };
   });
@@ -864,7 +866,8 @@ async function gridFlow(ctx) {
     const g0 = await geom();
     await dragBy(g0, 70 - g0.w); // narrow: the names are cut
     const g1 = await geom();
-    const narrowOk = g1.w <= 80 && g1.cut > 0;
+    // Since 39a203d (tables fit the screen) long text WRAPS instead of being cut, so a narrowed column may cut nothing.
+    const narrowOk = g1.w < g0.w;
     // hover a cut cell: its full text becomes its title
     const hov = await main.js(`(()=>{const {tds}=${COLCELLS};const td=tds.find(td=>[td,...td.querySelectorAll('*')].some(e=>e.scrollWidth>e.clientWidth+1));if(!td)return null;td.scrollIntoView({block:'center'});const r=td.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}})()`);
     if (hov) { await move(hov.x, hov.y, false); await ctx.sleep(250); }
@@ -897,7 +900,7 @@ async function gridFlow(ctx) {
     await ctx.sleep(600);
     const phoneOk = ph.handles === 0 && ph.sized === 0 && ph.sw <= ph.iw + 1;
     await main.js(`Object.keys(localStorage).filter(k=>/^bntg:w:/.test(k)).forEach(k=>localStorage.removeItem(k));true`);
-    return { ok: narrowOk && titled > 0 && wideOk && keptOk && fitOk && phoneOk, detail: JSON.stringify({ narrow: [g0.w, g1.w, g1.cut], titled, wide: [g3.w, g3.cut], reload: [g4.w, g4.cut], fit: [g5.w, g5.cut], phone: ph, stored }).slice(0, 600) };
+    return { ok: narrowOk && (g1.cut === 0 || titled > 0) && wideOk && keptOk && fitOk && phoneOk, detail: JSON.stringify({ narrow: [g0.w, g1.w, g1.cut], titled, wide: [g3.w, g3.cut], reload: [g4.w, g4.cut], fit: [g5.w, g5.cut], phone: ph, stored }).slice(0, 600) };
   });
 }
 

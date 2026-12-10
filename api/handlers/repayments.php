@@ -27,6 +27,7 @@ require_once __DIR__ . '/../lib/money.php';
 require_once __DIR__ . '/../lib/penalty.php';
 require_once __DIR__ . '/../lib/rollover.php';
 require_once __DIR__ . '/../../config/database.php';
+require_once __DIR__ . '/payments.php';       // PENALTY_WAIVER_ROLES, penalty_waiver_* (waive_penalty)
 
 // A repayment may be recorded against a loan that is live. A pending loan has no
 // schedule to pay into; a completed/rejected/defaulted one is closed.
@@ -1421,8 +1422,9 @@ if (!function_exists('waive_penalty')) {
     /**
      * POST repayments.waive — forgive the outstanding penalty on a loan.
      *
-     * SENIOR ADMIN ONLY. Waiving is forgiving real debt, so it sits at the
-     * highest privilege in the group, alongside cycle settlement.
+     * Any admin role (PENALTY_WAIVER_ROLES, owner 2026-12-11), the whole
+     * outstanding fee or a part (`amount`), always with a reason, and one
+     * Activity line per waiver.
      *
      * A penalty is never silently zeroed. A waiver is a recorded decision with an
      * author and a reason, written to penalty_settlements — which is also what
@@ -1432,30 +1434,49 @@ if (!function_exists('waive_penalty')) {
     {
         $body = read_json_body();
         $loanId = (string) ($body['loanId'] ?? '');
-        $reason = trim((string) ($body['waivedReason'] ?? ''));
 
         if ($loanId === '') {
             json_error('loanId is required.', 422);
         }
-        if ($reason === '') {
-            json_error('waivedReason is required.', 422);
-        }
 
         $pdo = getDbConnection();
         $loan = repayment_fetch_loan($pdo, $loanId);
+        $groupId = (string) $loan['groupId'];
 
-        $caller = require_role((string) $loan['groupId'], ['senior_admin']);
+        $caller = require_role($groupId, PENALTY_WAIVER_ROLES);
 
-        $rules = penalty_fetch_rules($pdo, (string) $loan['groupId']);
-        $penalty = repayment_penalty_or_501($loan, $rules);
-
-        $outstandingMinor = money_to_minor($penalty['amountOutstanding']);
-        if ($outstandingMinor <= 0) {
-            json_error('There is no outstanding penalty on this loan to waive.', 409);
-        }
+        $rules = penalty_fetch_rules($pdo, $groupId);
 
         $pdo->beginTransaction();
         try {
+            // The group lock every penalty settlement takes; the loan is re-read and its fee worked out under it,
+            // so two waivers at once can never forgive more than is owed.
+            $lockStmt = $pdo->prepare('SELECT groupId FROM `groups` WHERE groupId = :groupId FOR UPDATE');
+            $lockStmt->execute([':groupId' => $groupId]);
+            $loan = repayment_fetch_loan($pdo, $loanId);
+            $selfWaived = penalty_waiver_self_or_refuse($pdo, $caller, $groupId, (string) $loan['borrowerId']);
+
+            // A repayment still waiting for approval may already carry part of this fee; approving it later
+            // would then collect a fee that was also waived. Settle that repayment first.
+            $pendingFee = $pdo->prepare(
+                "SELECT COUNT(*) FROM loan_payments WHERE loanId = :loanId AND status = 'pending' AND penaltyPortion > 0"
+            );
+            $pendingFee->execute([':loanId' => $loanId]);
+            if ((int) $pendingFee->fetchColumn() > 0) {
+                throw new BnRefusal(
+                    'A repayment on this loan that includes the late fee is waiting for approval. Approve or reject it first.',
+                    409
+                );
+            }
+
+            $penalty = repayment_penalty_or_refuse($loan, $rules);
+            $outstandingMinor = money_to_minor($penalty['amountOutstanding']);
+            if ($outstandingMinor <= 0) {
+                throw new BnRefusal('There is no outstanding penalty on this loan to waive.', 409);
+            }
+            $reason = penalty_waiver_reason_or_refuse($body);
+            $waiveMinor = penalty_waiver_amount_or_refuse($body, $outstandingMinor);
+
             $settlement = $pdo->prepare(
                 'INSERT INTO penalty_settlements '
                 . '(groupId, uid, loanId, paymentId, accruedFrom, accruedTo, daysCharged, '
@@ -1474,12 +1495,27 @@ if (!function_exists('waive_penalty')) {
                 ':daysCharged' => $penalty['daysCharged'],
                 ':dailyAmount' => $penalty['dailyAmount'],
                 ':amountAccrued' => $penalty['amountAccrued'],
-                ':amountWaived' => money_from_minor($outstandingMinor),
+                ':amountWaived' => money_from_minor($waiveMinor),
                 ':waivedReason' => $reason,
                 ':settledBy' => $caller['uid'],
             ]);
 
+            // The penalty after the waiver, worked out BEFORE the commit on the same
+            // connection (so it already nets the waiver row off). If it cannot be
+            // worked out, nothing is committed: never a written waiver behind an error.
+            $penaltyAfter = repayment_penalty_or_refuse($loan, $rules);
+
+            penalty_waiver_audit($pdo, $caller, $groupId, 'loan', (string) $loan['borrowerId'], [
+                'loanId' => $loanId,
+                'loanNumber' => $loan['loanNumber'] ?? null,
+            ], $outstandingMinor, $waiveMinor, (string) $penaltyAfter['amountOutstanding'], $reason, $selfWaived);
+
             $pdo->commit();
+        } catch (BnRefusal $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            json_error($e->publicMessage, $e->httpCode);
         } catch (Throwable $e) {
             if ($pdo->inTransaction()) {
                 $pdo->rollBack();
@@ -1487,10 +1523,9 @@ if (!function_exists('waive_penalty')) {
             throw $e;
         }
 
-        // Recomputed on read: the waiver has netted the outstanding penalty to zero.
         json_response([
             'loan' => repayment_fetch_loan($pdo, $loanId),
-            'penalty' => repayment_penalty_or_501($loan, $rules),
+            'penalty' => $penaltyAfter,
         ]);
     }
 }

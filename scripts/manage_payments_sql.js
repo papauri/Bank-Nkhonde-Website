@@ -83,6 +83,7 @@ import { emptyState, skeletonRows, renderQuickAmounts, actionBarRight, hideIfSin
 import { attachAmountInput, plainAmountText } from "./amount_input.js?v=20261213";
 import { enhanceTable, revealRow } from "./bn_table_grid.js?v=20261229";
 import { setBreakdown, stampsFor } from "./breakdown_data.js?v=20261228";
+import { openWaiveFeeModal } from "./waive_fee_modal.js?v=20261211";
 
 // ── Global state ────────────────────────────────────────────────────────────
 let currentUser = null;
@@ -1280,6 +1281,27 @@ function createPaymentRow(payment, showActions = true) {
     penaltyNote.textContent =
       `Live penalty: ${formatCurrency(penaltyOwed(penalty))} (${describePenaltyBasis(penalty)})`;
     detailsCell.appendChild(penaltyNote);
+    // Owner 2026-12-11: any admin may waive this payment's late fee, whole or part, with a reason. Only the
+    // server's outstanding figure is offered (never the accrued fallback).
+    if (payment.paymentId != null && numberOf(penalty.amountOutstanding) > 0) {
+      const waiveBtn = el("button", "btn btn-ghost btn-sm");
+      waiveBtn.type = "button";
+      waiveBtn.textContent = "Waive fee";
+      waiveBtn.addEventListener("click", () => openWaiveFeeModal({
+        memberName: memberName(payment.uid),
+        what: `Late fee on ${typeLabel}${monthSuffix}`,
+        outstanding: String(penalty.amountOutstanding),
+        submit: (amount, reason) => apiPost("payments.waivePenalty", {
+          paymentId: payment.paymentId, amount, waivedReason: reason,
+        }),
+        onDone: async () => {
+          showToast("Late fee waived", "success");
+          recordModalObligations = null;
+          await loadGroupData();
+        },
+      }));
+      detailsCell.appendChild(waiveBtn);
+    }
   }
   if (payment.notes) {
     const notes = el("div");

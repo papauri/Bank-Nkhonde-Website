@@ -35,6 +35,10 @@
   `api/lib/validate.php` (server gate: profile, members.update, Sheet member cells, members.create, loan guarantors)
   and `scripts/field_check.js` (live message under every tel/email/number field, loaded by page-bootstrap; Sheet phone
   cells use it too). Emails and money/number fields were already refused server-side; unchanged.
+- **2026-12-11, waive fees + adjust finances.** Owner: "have admins be able to easily waive fees etc and adjusting
+  finances and logs accordingly". Answers (AskUserQuestion): WHO waives = ALL admins (admin, senior_admin, treasurer);
+  AMOUNT = full or part (reason required, rest stays owed); ADJUSTMENTS = reverse wrong entries only (SIMPLIFY_PLAN C2b,
+  no free-form balance edits). Every waiver and reversal shows in Activity with who, amount and reason.
 
 ## How to test safely
 - Local: `php -S 127.0.0.1:8000` in this folder. It talks to the TEST DB above.
