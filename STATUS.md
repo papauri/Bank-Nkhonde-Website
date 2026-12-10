@@ -39,6 +39,9 @@
   finances and logs accordingly". Answers (AskUserQuestion): WHO waives = ALL admins (admin, senior_admin, treasurer);
   AMOUNT = full or part (reason required, rest stays owed); ADJUSTMENTS = reverse wrong entries only (SIMPLIFY_PLAN C2b,
   no free-form balance edits). Every waiver and reversal shows in Activity with who, amount and reason.
+  SHIPPED 2026-12-11: waivers 13847ec, reversals e1289e9 (380/0 PHP, full_pass 177/0). Not clicked by hand yet:
+  the Waive and Reverse modals. Remaining owner scope = SIMPLIFY_PLAN unticked boxes (expenses C3/C4, meeting
+  sheet, one Take payment modal, one Reports page, sidebar 10, TOP 10 items).
 
 ## How to test safely
 - Local: `php -S 127.0.0.1:8000` in this folder. It talks to the TEST DB above.

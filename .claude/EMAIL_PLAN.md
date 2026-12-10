@@ -51,15 +51,16 @@ account; every mail is branded; groups can upload a logo; users can optionally u
   `tests/bootstrap.php:73-86` double. Raw tokens for UI proofs come from the sink outbox files.
 
 ## DONE WHEN
-- [ ] No page shows or asks for a join CODE; wizard and Invite page offer a copyable group LINK.
-- [ ] A new signup gets one branded verify mail; the link verifies once and expires after 24 h.
-- [ ] groups.create refuses an unverified user only when mail is configured; the wizard completes in both modes.
-- [ ] An email invite sends a branded mail; its link lets a non-registered person create a verified account and join,
+(Ticked 2026-12-11 on evidence: full_pass 177 steps 0 fail incl. sign-up verify mail + link, invite link create/sign-in, password reset, logo upload/remove, avatar; MailerHeaderTest; php tests/run.php 380/0.)
+- [x] No page shows or asks for a join CODE; wizard and Invite page offer a copyable group LINK.
+- [x] A new signup gets one branded verify mail; the link verifies once and expires after 24 h.
+- [x] groups.create refuses an unverified user only when mail is configured; the wizard completes in both modes.
+- [x] An email invite sends a branded mail; its link lets a non-registered person create a verified account and join,
       and an existing user sign in and join; a lapsed group still answers 402.
-- [ ] admin/senior_admin upload and remove a group logo (png/jpg, max 1 MB); it shows in the nav and in group mails.
-- [ ] Users optionally upload/remove an avatar without needing a group; sidebar + top bar show it, initials otherwise.
-- [ ] Mailer: RFC 2047 subject and names, subject cap, control characters stripped.
-- [ ] `php tests/run.php` passes in full (more than 74); every HTML mail rendered and screenshotted; no real mail sent.
+- [x] admin/senior_admin upload and remove a group logo (png/jpg, max 1 MB); it shows in the nav and in group mails.
+- [x] Users optionally upload/remove an avatar without needing a group; sidebar + top bar show it, initials otherwise.
+- [x] Mailer: RFC 2047 subject and names, subject cap, control characters stripped.
+- [x] `php tests/run.php` passes in full (more than 74); every HTML mail rendered and screenshotted; no real mail sent.
 
 
 ## T0 spec-check corrections (2026-12-03). BINDING; they override the plan where they differ

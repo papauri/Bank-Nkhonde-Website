@@ -10,15 +10,16 @@ RULED OUT: edits to msp-control-panel or the hotel repos, destructive SQL beyond
 API calls, renaming branch master.
 
 DONE WHEN:
-- [ ] php tests/run.php exits 0 on the test DB: all unit + static + DB scenario tests PASS. Known rulebook gaps show as
+(Ticked 2026-12-11 on evidence: php tests/run.php 380/0; full_pass 177 steps 0 fail (wizard, trial, invite, platform page, uploads); no .github/workflows; database/schema.sql + .env.example (EnvExampleTest); licence client api/lib/licence.php (LicenceStatusTest). tools/reset_demo_data.php is the owner-requested TEST-DB reset tool of 2026-12-04, kept on purpose.)
+- [x] php tests/run.php exits 0 on the test DB: all unit + static + DB scenario tests PASS. Known rulebook gaps show as
       SKIP(gap-N), never as PASS.
-- [ ] Repo carries no Firebase workflows, no demo script, no tracked root screenshots. ENVIRONMENT comes from `.env`.
-- [ ] A new chairperson can sign up through the wizard (preset, edit, invite). The group gets a trial. The owner gets an
+- [x] Repo carries no Firebase workflows, no demo script, no tracked root screenshots. ENVIRONMENT comes from `.env`.
+- [x] A new chairperson can sign up through the wizard (preset, edit, invite). The group gets a trial. The owner gets an
       email. A lapsed group refuses every write server-side and still reads and exports.
-- [ ] A platform-admin page lists groups and sets the trial end date or paidUntil.
-- [ ] The licence client is present and inert (status `unconfigured`) until a public key + LICENCE_TENANT are set. The
+- [x] A platform-admin page lists groups and sets the trial end date or paidUntil.
+- [x] The licence client is present and inert (status `unconfigured`) until a public key + LICENCE_TENANT are set. The
       panel SPEC is written.
-- [ ] NEW database/schema.sql (schema only) is generated. `.env.example` covers every key the code reads. The docs are
+- [x] NEW database/schema.sql (schema only) is generated. `.env.example` covers every key the code reads. The docs are
       updated.
 
 ## 0. Verified facts (with proof). These were checked: do not re-derive them.

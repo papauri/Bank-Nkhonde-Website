@@ -76,7 +76,7 @@ Label: FEATURE (owner's words 2026-12-07; the CRITICAL items were approved by As
   at month end reconciles to cashPosition.
 
 ## DONE WHEN
-- [ ] An admin (admin/senior_admin/treasurer) recording for another member through payments.record,
+- [x] (C2 shipped b62a2ec; reversals C2b shipped e1289e9 2026-12-11) An admin (admin/senior_admin/treasurer) recording for another member through payments.record,
       repayments.record or the Sheet bulk save writes approved rows with approvedBy = the recorder. Member uploads stay
       pending. Tests prove both.
 - [ ] Group expenses can be recorded and voided, never deleted. They reduce cashPosition, the share-out held-now and
