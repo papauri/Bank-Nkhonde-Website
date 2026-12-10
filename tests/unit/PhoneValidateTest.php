@@ -70,3 +70,22 @@ bn_test('phone_fields_normalised_and_other_keys_untouched', function () {
         bn_assert_same('Guarantor phone is not a valid phone number. ' . BN_PHONE_HINT, $e->publicMessage, 'guarantor label');
     }
 });
+
+bn_test('phone_unchanged_saved_value_is_kept_even_if_old_format', function () {
+    $stored = ['phone' => '0888', 'whatsappNumber' => '0991234567'];
+    $out = bn_normalize_phone_fields(['phone' => ' 0888 ', 'whatsappNumber' => '0991 234 567'], $stored);
+    bn_assert_same(' 0888 ', $out['phone'], 'unchanged old number passes through (trimmed later by the handler)');
+    bn_assert_same('0991234567', $out['whatsappNumber'], 'changed spacing is normalised');
+    try {
+        bn_normalize_phone_fields(['phone' => '0889'], $stored);
+        bn_assert_true(false, 'a changed bad number must be refused');
+    } catch (BnRefusal $e) {
+        bn_assert_same(422, $e->httpCode, 'changed bad number refused');
+    }
+    try {
+        bn_normalize_phone_fields(['phone' => ''], ['phone' => '']);
+        bn_assert_true(true, 'blank stays allowed');
+    } catch (BnRefusal $e) {
+        bn_assert_true(false, 'blank must not be refused');
+    }
+});

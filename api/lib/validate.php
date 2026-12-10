@@ -58,13 +58,19 @@ if (!function_exists('bn_normalize_phone_fields')) {
     /**
      * Return $body with every phone field it carries normalised (blank -> null).
      * Keys that are absent stay absent; other keys are untouched.
+     * $stored = the values already saved: a value sent back unchanged is kept as it
+     * is, so a number saved before this rule never blocks saving the other fields.
      *
      * @throws BnRefusal 422 on the first value that is not a phone number
      */
-    function bn_normalize_phone_fields(array $body): array
+    function bn_normalize_phone_fields(array $body, array $stored = []): array
     {
         foreach (BN_PHONE_FIELD_LABELS as $key => $label) {
             if (array_key_exists($key, $body)) {
+                $old = $stored[$key] ?? null;
+                if (is_string($old) && $old !== '' && is_string($body[$key]) && trim($body[$key]) === $old) {
+                    continue;   // unchanged saved value
+                }
                 $body[$key] = bn_phone_normalize($body[$key], $label);
             }
         }

@@ -23,7 +23,7 @@ import {updateActiveNav, showToast as showSharedToast} from "./nav_sql.js?v=2026
 import {imageProblem, postImageForm, safeLocalPath} from "./image_upload.js?v=20261204";
 import {attachAmountInput, setAmountValue, plainAmountText} from "./amount_input.js?v=20261213";
 import {formatDateTime} from "./ui.js?v=20261231";
-import {checkFields} from "./field_check.js?v=20261210";
+import {checkFields} from "./field_check.js?v=20261211";
 
 /** The money boxes of Group settings (amounts, not rates or days): commas on screen, plain text on save. */
 const MONEY_FIELD_IDS = [

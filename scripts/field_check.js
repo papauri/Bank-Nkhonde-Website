@@ -7,6 +7,8 @@
  *   input[type=email]   name@place.domain
  *   input[type=number]  digits only, inside the field's min/max, a whole number when the field has
  *                       no step or step="1" (step mismatches such as step=1000 are NOT checked)
+ * A phone left exactly as it was when the field was first entered is not flagged (the server keeps an
+ * unchanged saved number), so an old number never blocks saving the rest of a form.
  * Blank is never flagged here: "required" stays with each page's own checks.
  * Phone and email problems also go into setCustomValidity, so a normal form submit is stopped by the
  * browser. Fields inside an intl-tel-input wrapper (.iti) are left to that widget.
@@ -55,6 +57,8 @@ export function fieldProblem(input) {
   if (skipped(input)) return null;
   const type = (input.getAttribute("type") || "").toLowerCase();
   if (type === "tel") {
+    // A number already saved (the value when the field was first entered) is left alone: the server keeps it too.
+    if (input.dataset.bnStart !== undefined && input.value === input.dataset.bnStart) return null;
     const r = checkPhone(input.value);
     return r.ok ? null : r.error;
   }
@@ -144,6 +148,10 @@ function init() {
   injectCss();
   const target = (e) => (e.target && e.target.matches && e.target.matches(SELECTOR) ? e.target : null);
   // Leaving a field (or changing it) shows the problem; while typing, a message only clears.
+  document.addEventListener("focusin", (e) => {
+    const t = target(e);
+    if (t && t.dataset.bnStart === undefined) t.dataset.bnStart = t.value;
+  });
   document.addEventListener("focusout", (e) => { const t = target(e); if (t) showProblem(t); });
   document.addEventListener("change", (e) => { const t = target(e); if (t) showProblem(t); });
   document.addEventListener("input", (e) => {

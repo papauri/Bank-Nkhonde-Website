@@ -948,11 +948,6 @@ if (!function_exists('create_member')) {
         $groupId = (string) ($body['groupId'] ?? '');
         $email = trim((string) ($body['email'] ?? ''));
         $fullName = trim((string) ($body['fullName'] ?? ''));
-        try {
-            $phone = bn_phone_normalize($body['phone'] ?? null, 'Phone');
-        } catch (BnRefusal $e) {
-            json_error($e->publicMessage, $e->httpCode);
-        }
         $role = (string) ($body['role'] ?? 'member');
 
         if ($groupId === '') {
@@ -971,6 +966,13 @@ if (!function_exists('create_member')) {
         }
 
         $caller = require_role($groupId, ['admin', 'senior_admin', 'treasurer']);
+
+        // The phone is checked only after the caller is known to be a group admin.
+        try {
+            $phone = bn_phone_normalize($body['phone'] ?? null, 'Phone');
+        } catch (BnRefusal $e) {
+            json_error($e->publicMessage, $e->httpCode);
+        }
 
         // Granting admin/senior_admin requires the caller to already be
         // senior_admin — same privilege rule as change_member_role.

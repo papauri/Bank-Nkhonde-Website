@@ -30,7 +30,7 @@
  */
 
 import { initNav } from './nav_sql.js?v=20261231';
-import './field_check.js?v=20261210';   // live phone / email / number checks on every page
+import './field_check.js?v=20261211';   // live phone / email / number checks on every page
 
 document.addEventListener('DOMContentLoaded', () => {
   const nav = document.body.dataset;

@@ -134,9 +134,10 @@ if (!function_exists('update_profile')) {
         $user = require_auth();
         $body = read_json_body();
 
-        // Phone fields must be phone numbers (9-15 digits); stored compact.
+        // Phone fields must be phone numbers (9-15 digits); stored compact. A number
+        // already saved and sent back unchanged is kept (the form sends every field).
         try {
-            $body = bn_normalize_phone_fields($body);
+            $body = bn_normalize_phone_fields($body, profile_select_row(getDbConnection(), (string) $user['uid']) ?? []);
         } catch (BnRefusal $e) {
             json_error($e->publicMessage, $e->httpCode);
         }

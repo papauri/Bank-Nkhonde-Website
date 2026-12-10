@@ -28,7 +28,7 @@
  */
 
 import {apiGet, apiPost, requireSession, listMyGroups, ApiError, redirectToLogin} from "./api.js";
-import {createSheetGrid, parseAmountText} from "./sheet_grid.js?v=20261233";
+import {createSheetGrid, parseAmountText} from "./sheet_grid.js?v=20261234";
 import {hideIfSingleGroup} from "./ui.js?v=20261231";
 import {stampWords} from "./breakdown_data.js?v=20261228";
 

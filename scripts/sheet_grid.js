@@ -55,7 +55,7 @@
  */
 
 import { attachAmountInput, formatAmountText } from './amount_input.js?v=20261213';
-import { checkPhone } from './field_check.js?v=20261210';
+import { checkPhone } from './field_check.js?v=20261211';
 
 // ---------------------------------------------------------------------------------------------
 // Pure helpers (no DOM)
