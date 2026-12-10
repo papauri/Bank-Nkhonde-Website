@@ -84,6 +84,7 @@ import { attachAmountInput, plainAmountText } from "./amount_input.js?v=20261213
 import { enhanceTable, revealRow } from "./bn_table_grid.js?v=20261229";
 import { setBreakdown, stampsFor } from "./breakdown_data.js?v=20261228";
 import { openWaiveFeeModal } from "./waive_fee_modal.js?v=20261211";
+import { openReverseEntryModal } from "./reverse_entry_modal.js?v=20261214";
 
 // ── Global state ────────────────────────────────────────────────────────────
 let currentUser = null;
@@ -108,6 +109,8 @@ function activateTab(tabName) {
 }
 
 const PAYMENT_ADMIN_ROLES = ["admin", "senior_admin", "treasurer"];
+// C2b: who may reverse a counted entry (the server re-checks; this only hides the button).
+const REVERSE_ROLES = ["senior_admin", "treasurer"];
 const SETTLED_STATUSES = ["approved", "completed"];
 
 // ── DOM elements (IDs kept identical to the Firebase original) ─────────────
@@ -1356,6 +1359,26 @@ function createPaymentRow(payment, showActions = true) {
     rejectBtn.addEventListener("click", () => rejectPayment(payment));
     actions.append(approveBtn, rejectBtn);
     actionsCell.appendChild(actions);
+  } else if (showActions && payment.paymentId != null
+    && (payment.approvalStatus === "approved" || payment.approvalStatus === "completed")
+    && REVERSE_ROLES.includes(adminGroups.find((g) => (g.groupId || g.id) === selectedGroupId)?.myRole)) {
+    // C2b: undo the latest counted entry on this payment (the server picks it and shows it in the modal).
+    const reverseBtn = el("button", "btn btn-ghost btn-sm");
+    reverseBtn.type = "button";
+    reverseBtn.textContent = "Reverse";
+    reverseBtn.addEventListener("click", () => openReverseEntryModal({
+      kind: "payment",
+      memberName: memberName(payment.uid),
+      what: `${typeLabel}${monthSuffix}`,
+      preview: async () => (await apiPost("payments.reverse", { paymentId: payment.paymentId, preview: true })).reversal,
+      submit: (reason) => apiPost("payments.reverse", { paymentId: payment.paymentId, reason }),
+      onDone: async () => {
+        showToast("Entry reversed", "success");
+        recordModalObligations = null;
+        await loadGroupData();
+      },
+    }));
+    actionsCell.appendChild(reverseBtn);
   } else {
     actionsCell.dataset.label = "";
   }

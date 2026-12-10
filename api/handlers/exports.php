@@ -975,7 +975,8 @@ if (!function_exists('export_rows_penalties')) {
         $stmt = $pdo->prepare($sql);
         $stmt->execute($params);
 
-        $labels = ['paid' => 'Settled: paid', 'waived' => 'Settled: waived', 'partial' => 'Settled: partly paid'];
+        $labels = ['paid' => 'Settled: paid', 'waived' => 'Settled: waived', 'partial' => 'Settled: partly paid',
+            'reversed' => 'Reversed (entry undone)'];
         $rows = [];
         while (($row = $stmt->fetch()) !== false) {
             $rows[] = [

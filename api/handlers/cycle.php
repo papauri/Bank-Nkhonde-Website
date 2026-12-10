@@ -2223,8 +2223,9 @@ if (!function_exists('cycle_settle')) {
                     }
                     $loan = $part['loan'];
                     $split = $part['split'];
+                    $offsetPaymentId = bin2hex(random_bytes(16));
                     $offsetInsert->execute([
-                        ':paymentId' => bin2hex(random_bytes(16)),
+                        ':paymentId' => $offsetPaymentId,
                         ':loanId' => $loan['loanId'],
                         ':groupId' => $groupId,
                         ':uid' => $loan['borrowerId'],
@@ -2251,7 +2252,8 @@ if (!function_exists('cycle_settle')) {
                         $split['principal'],
                         $part['penalty'],
                         (string) $caller['uid'],
-                        $split['rollover']
+                        $split['rollover'],
+                        $offsetPaymentId
                     );
                     $loanOffsetSumMinor += $part['offsetMinor'];
                     $rowAppliedMinor += $part['offsetMinor'];

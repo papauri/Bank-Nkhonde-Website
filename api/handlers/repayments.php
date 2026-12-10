@@ -891,7 +891,8 @@ if (!function_exists('record_repayment')) {
                         $split['principal'],
                         $split['penalty'] > 0 ? $penalty : null,
                         (string) $caller['uid'],
-                        $split['rollover']
+                        $split['rollover'],
+                        $paymentId
                     );
                 }
 
@@ -1007,7 +1008,8 @@ if (!function_exists('repayment_apply_approved')) {
         int $principalMinor,
         ?array $penalty,
         string $approvedByUid,
-        int $rolloverMinor = 0
+        int $rolloverMinor = 0,
+        ?string $loanPaymentId = null
     ): array {
         if ($rolloverMinor < 0 || $rolloverMinor > $interestMinor) {
             throw new RuntimeException('Rollover interest portion is not part of the interest paid.');
@@ -1128,7 +1130,7 @@ if (!function_exists('repayment_apply_approved')) {
                 'INSERT INTO penalty_settlements '
                 . '(groupId, uid, loanId, paymentId, accruedFrom, accruedTo, daysCharged, '
                 . 'dailyAmount, amountAccrued, amountPaid, amountWaived, status, settledBy, '
-                . 'settledAt, createdAt) '
+                . 'settledAt, createdAt, loanPaymentId) '
                 // paymentId is NULL: that column is an FK to payments (contributions),
                 // not loan_payments. A loan penalty settlement is keyed by loanId;
                 // it lines up with this repayment by loanId + settledAt/settledBy.
@@ -1137,7 +1139,7 @@ if (!function_exists('repayment_apply_approved')) {
                 // inside loan_payments.amount).
                 . 'VALUES (:groupId, :uid, :loanId, NULL, :accruedFrom, :accruedTo, '
                 . ':daysCharged, :dailyAmount, :amountAccrued, :amountPaid, :amountWaived, '
-                . ':status, :settledBy, NOW(), NOW())'
+                . ':status, :settledBy, NOW(), NOW(), :loanPaymentId)'
             );
             $settlement->execute([
                 ':groupId' => $loan['groupId'],
@@ -1154,6 +1156,8 @@ if (!function_exists('repayment_apply_approved')) {
                 // outstanding — the remainder keeps accruing and is not lost.
                 ':status' => $penaltyMinor >= $outstandingMinor ? 'paid' : 'partial',
                 ':settledBy' => $approvedByUid,
+                // S1 item 12: the repayment this fee was paid through (a reversal undoes it).
+                ':loanPaymentId' => $loanPaymentId,
             ]);
         }
 
@@ -1255,7 +1259,8 @@ if (!function_exists('approve_repayment')) {
                 $principalMinor,
                 $penalty,
                 (string) $caller['uid'],
-                $rolloverMinor
+                $rolloverMinor,
+                $paymentId
             );
 
             // S1 rule 6: the entry row. A pending repayment is the borrower's
@@ -1278,6 +1283,308 @@ if (!function_exists('approve_repayment')) {
             'loan' => $updatedLoan,
             'schedule' => repayment_fetch_schedule($pdo, (string) $loan['loanId']),
             'selfApproved' => $selfApproved,
+        ]);
+    }
+}
+
+if (!function_exists('repayment_reverse_core_in_tx')) {
+    /**
+     * C2b (S1 item 11): reverse ONE counted loan repayment. Runs ONLY inside an open transaction whose
+     * owner holds the group's `groups` row FOR UPDATE; locks the loan, then the repayment row. Never
+     * commits, never answers (every refusal is a BnRefusal, nothing written).
+     *
+     * Only the LATEST approved repayment of the loan, only with nothing pending on it. The row becomes
+     * 'reversed' (every reader counts status = 'approved' only). Interest + principal (rollover is not
+     * on the schedule) are taken back off the schedule newest instalment first; amountRepaid and
+     * penaltiesCharged go back; a completed loan reopens; remainingBalance = SUM(schedule.balance) is
+     * asserted. A late fee paid with it is undone (money_reversal_penalty_undo).
+     *
+     * @throws BnRefusal
+     */
+    function repayment_reverse_core_in_tx(
+        PDO $pdo,
+        array $caller,
+        string $groupId,
+        string $paymentId,
+        string $reason,
+        ?string $batchLogId = null
+    ): array {
+        if (!in_array((string) $caller['role'], MONEY_REVERSE_ROLES, true)) {
+            throw new BnRefusal('Only the chair or the treasurer can reverse an entry.', 403);
+        }
+
+        $stmt = $pdo->prepare('SELECT loanId FROM loan_payments WHERE paymentId = :p AND groupId = :g LIMIT 1');
+        $stmt->execute([':p' => $paymentId, ':g' => $groupId]);
+        $loanId = $stmt->fetchColumn();
+        if ($loanId === false) {
+            throw new BnRefusal('Payment not found.', 404);
+        }
+
+        $stmt = $pdo->prepare(
+            'SELECT loanId, groupId, loanNumber, borrowerId, borrowerName, status, principalAmount, approvedAmount, '
+            . 'repaymentPeriod, totalInterest, totalRepayment, monthlyPayment, amountRepaid, remainingBalance, '
+            . 'penaltiesCharged, completedAt, disbursedAt FROM loans WHERE loanId = :l LIMIT 1 FOR UPDATE'
+        );
+        $stmt->execute([':l' => (string) $loanId]);
+        $loan = $stmt->fetch();
+        if ($loan === false || (string) $loan['groupId'] !== $groupId) {
+            throw new BnRefusal('Loan not found.', 404);
+        }
+
+        $stmt = $pdo->prepare('SELECT * FROM loan_payments WHERE paymentId = :p LIMIT 1 FOR UPDATE');
+        $stmt->execute([':p' => $paymentId]);
+        $lp = $stmt->fetch();
+        $status = (string) $lp['status'];
+        if ($status === 'reversed') {
+            throw new BnRefusal('This entry has already been reversed.', 409);
+        }
+        if ($status !== 'approved') {
+            throw new BnRefusal(
+                $status === 'pending'
+                    ? 'This repayment is awaiting approval; approve or reject it instead.'
+                    : 'Only a counted repayment can be reversed.',
+                409
+            );
+        }
+
+        $stmt = $pdo->prepare("SELECT COUNT(*) FROM loan_payments WHERE loanId = :l AND status = 'pending'");
+        $stmt->execute([':l' => (string) $loanId]);
+        if ((int) $stmt->fetchColumn() > 0) {
+            throw new BnRefusal(
+                'A repayment on this loan is awaiting approval; approve or reject it first, then reverse.',
+                409
+            );
+        }
+
+        // Latest only: no other approved repayment counted after it (same second: created after it).
+        $myAt = (string) ($lp['approvedAt'] ?? $lp['paidAt']);
+        $stmt = $pdo->prepare(
+            "SELECT COUNT(*) FROM loan_payments WHERE loanId = :l AND status = 'approved' AND paymentId <> :p "
+            . 'AND (COALESCE(approvedAt, paidAt) > :at OR (COALESCE(approvedAt, paidAt) = :at2 AND createdAt >= :created))'
+        );
+        $stmt->execute([':l' => (string) $loanId, ':p' => $paymentId, ':at' => $myAt, ':at2' => $myAt,
+            ':created' => (string) $lp['createdAt']]);
+        if ((int) $stmt->fetchColumn() > 0) {
+            throw new BnRefusal(
+                'Only the latest repayment on a loan can be reversed; reverse the later one first.',
+                409
+            );
+        }
+
+        $stmt = $pdo->prepare(
+            'SELECT logId, changesAfterJson FROM audit_logs WHERE groupId = :g AND action = \'repayment.entry\' '
+            . "AND entityType = 'loan_payment' AND entityId = :p ORDER BY timestamp DESC LIMIT 1"
+        );
+        $stmt->execute([':g' => $groupId, ':p' => $paymentId]);
+        $entry = $stmt->fetch();
+        if ($entry === false) {
+            throw new BnRefusal(
+                'This repayment was counted before reversals existed, so it cannot be reversed here.',
+                409
+            );
+        }
+        $after = json_decode((string) $entry['changesAfterJson'], true);
+        $after = is_array($after) ? $after : [];
+        $borrower = (string) $lp['uid'];
+
+        $selfReversed = money_reversal_self_check($pdo, $caller, $groupId,
+            [$borrower, $after['recordedBy'] ?? null, $after['approvedBy'] ?? null, $lp['approvedBy'] ?? null]);
+
+        $amountMinor = money_to_minor(trim((string) $lp['amount']));
+        $penaltyMinor = money_to_minor(trim((string) $lp['penaltyPortion']));
+        $interestMinor = money_to_minor(trim((string) $lp['interestPortion']));
+        $principalMinor = money_to_minor(trim((string) $lp['principalPortion']));
+        $rolloverMinor = money_to_minor(trim((string) ($lp['rolloverInterestPortion'] ?? '0.00')));
+        if ($penaltyMinor + $interestMinor + $principalMinor !== $amountMinor
+            || $rolloverMinor < 0 || $rolloverMinor > $interestMinor) {
+            throw new RuntimeException('Stored payment portions do not sum to the amount paid.');
+        }
+
+        $settlement = null;
+        if ($penaltyMinor > 0) {
+            $s = $pdo->prepare(
+                "SELECT * FROM penalty_settlements WHERE loanPaymentId = :p AND status IN ('paid', 'partial') "
+                . 'ORDER BY settlementId DESC LIMIT 1 FOR UPDATE'
+            );
+            $s->execute([':p' => $paymentId]);
+            $settlement = $s->fetch();
+            if ($settlement === false) {
+                throw new BnRefusal(
+                    "This repayment's late fee was settled before it was linked to the repayment, "
+                    . 'so it cannot be reversed here.',
+                    409
+                );
+            }
+            if (money_to_minor(trim((string) $settlement['amountPaid'])) !== $penaltyMinor) {
+                throw new RuntimeException('Linked late fee does not match the repayment penalty portion.');
+            }
+        }
+        money_reversal_window_check($pdo, $groupId, $borrower,
+            [(string) $lp['paidAt'], $settlement === null ? (string) $lp['paidAt'] : (string) $settlement['settledAt']]);
+
+        $claim = $pdo->prepare(
+            "UPDATE loan_payments SET status = 'reversed' WHERE paymentId = :p AND status = 'approved'"
+        );
+        $claim->execute([':p' => $paymentId]);
+        if ($claim->rowCount() !== 1) {
+            throw new BnRefusal('This entry has already been reversed.', 409);
+        }
+
+        // Unwind interest + principal, newest instalment first (apply filled oldest first).
+        $ledgerMinor = ($interestMinor - $rolloverMinor) + $principalMinor;
+        $remaining = $ledgerMinor;
+        $now = new DateTimeImmutable('now');
+        $updateRow = $pdo->prepare(
+            'UPDATE loan_repayment_schedule SET amountPaid = :amountPaid, balance = :balance, status = :status, '
+            . 'paidAt = :paidAt WHERE scheduleId = :scheduleId'
+        );
+        foreach (array_reverse(repayment_fetch_schedule($pdo, (string) $loanId)) as $row) {
+            if ($remaining <= 0) {
+                break;
+            }
+            $totalDue = money_to_minor(trim((string) $row['totalDue']));
+            $paid = money_to_minor(trim((string) $row['amountPaid']));
+            if ($paid <= 0) {
+                continue;
+            }
+            $take = min($remaining, $paid);
+            $remaining -= $take;
+            $newPaid = $paid - $take;
+            $newBalance = $totalDue - $newPaid;
+            if ($newBalance <= 0) {
+                $rowStatus = 'paid';
+            } else {
+                $rowStatus = new DateTimeImmutable((string) $row['dueDate']) < $now ? 'overdue' : 'pending';
+            }
+            $updateRow->execute([
+                ':amountPaid' => money_from_minor($newPaid),
+                ':balance' => money_from_minor($newBalance),
+                ':status' => $rowStatus,
+                ':paidAt' => $newBalance <= 0 ? $row['paidAt'] : null,
+                ':scheduleId' => $row['scheduleId'],
+            ]);
+        }
+        if ($remaining !== 0) {
+            throw new RuntimeException('Reversed repayment could not be taken back off the schedule in full.');
+        }
+
+        $oldRepaidMinor = money_to_minor(trim((string) $loan['amountRepaid']));
+        $amountRepaidMinor = $oldRepaidMinor - $ledgerMinor;
+        $penaltiesChargedMinor = money_to_minor(trim((string) $loan['penaltiesCharged'])) - $penaltyMinor;
+        if ($amountRepaidMinor < 0 || $penaltiesChargedMinor < 0) {
+            throw new RuntimeException('Reversal would make the loan totals negative.');
+        }
+        $remainingBalanceMinor = money_to_minor(trim((string) $loan['totalRepayment'])) - $amountRepaidMinor;
+
+        $reopen = (string) $loan['status'] === 'completed';
+        $loanUpdate = $pdo->prepare(
+            'UPDATE loans SET amountRepaid = :amountRepaid, remainingBalance = :remainingBalance, '
+            . 'penaltiesCharged = :penaltiesCharged, status = :status, completedAt = :completedAt, updatedAt = NOW() '
+            . 'WHERE loanId = :loanId AND amountRepaid = :old'
+        );
+        $loanUpdate->execute([
+            ':amountRepaid' => money_from_minor($amountRepaidMinor),
+            ':remainingBalance' => money_from_minor($remainingBalanceMinor),
+            ':penaltiesCharged' => money_from_minor($penaltiesChargedMinor),
+            ':status' => $reopen ? ($loan['disbursedAt'] !== null ? 'disbursed' : 'approved') : (string) $loan['status'],
+            ':completedAt' => $reopen ? null : $loan['completedAt'],
+            ':loanId' => (string) $loanId,
+            ':old' => money_from_minor($oldRepaidMinor),
+        ]);
+        if ($loanUpdate->rowCount() !== 1) {
+            throw new BnRefusal('This loan changed while it was being reversed; reload and try again.', 409);
+        }
+
+        // The invariant every repayment keeps: what the loan says it is owed = what its schedule owes.
+        $scheduleMinor = 0;
+        foreach (repayment_fetch_schedule($pdo, (string) $loanId) as $row) {
+            $scheduleMinor += money_to_minor(trim((string) $row['balance']));
+        }
+        if ($scheduleMinor !== $remainingBalanceMinor) {
+            throw new RuntimeException('remainingBalance does not equal the schedule balance after the reversal.');
+        }
+
+        $penaltyBefore = $settlement === null ? null : money_reversal_penalty_undo($pdo, $settlement);
+
+        $reversalId = money_reversal_record($pdo, $caller, [
+            'groupId' => $groupId,
+            'kind' => 'repayment',
+            'paymentId' => null,
+            'loanPaymentId' => $paymentId,
+            'entryLogId' => (string) $entry['logId'],
+            'uid' => $borrower,
+            'amount' => money_from_minor($amountMinor),
+            'penaltyAmount' => money_from_minor($penaltyMinor),
+            'reason' => $reason,
+            'batchLogId' => $batchLogId,
+            'before' => [
+                'loanId' => (string) $loanId,
+                'amountRepaid' => (string) $loan['amountRepaid'],
+                'remainingBalance' => (string) $loan['remainingBalance'],
+                'penaltiesCharged' => (string) $loan['penaltiesCharged'],
+                'status' => (string) $loan['status'],
+                'completedAt' => $loan['completedAt'],
+                'lateFee' => $penaltyBefore,
+                'selfReversed' => $selfReversed,
+            ],
+        ]);
+
+        return [
+            'reversalId' => $reversalId,
+            'kind' => 'repayment',
+            'paymentId' => $paymentId,
+            'loanId' => (string) $loanId,
+            'uid' => $borrower,
+            'amount' => money_from_minor($amountMinor),
+            'penaltyAmount' => money_from_minor($penaltyMinor),
+            'paidAt' => $lp['paidAt'],
+            'selfReversed' => $selfReversed,
+            'entryLogId' => (string) $entry['logId'],
+            'reopened' => $reopen,
+        ];
+    }
+}
+
+if (!function_exists('reverse_repayment')) {
+    /**
+     * POST repayments.reverse {paymentId, reason, preview?} - chair / treasurer only. preview runs every
+     * check and write, then rolls back (reason not needed).
+     */
+    function reverse_repayment(): void
+    {
+        $body = read_json_body();
+        $paymentId = (string) ($body['paymentId'] ?? '');
+        if ($paymentId === '') {
+            json_error('paymentId is required.', 422);
+        }
+        $preview = ($body['preview'] ?? false) === true;
+
+        $pdo = getDbConnection();
+        $stmt = $pdo->prepare('SELECT groupId FROM loan_payments WHERE paymentId = :p LIMIT 1');
+        $stmt->execute([':p' => $paymentId]);
+        $groupId = $stmt->fetchColumn();
+        if ($groupId === false) {
+            json_error('Payment not found.', 404);
+        }
+        $groupId = (string) $groupId;
+        $caller = require_role($groupId, MONEY_REVERSE_ROLES);
+
+        try {
+            $reason = $preview ? 'preview' : money_reversal_reason_or_refuse($body);
+        } catch (BnRefusal $e) {
+            json_error($e->publicMessage, $e->httpCode);
+        }
+
+        $result = money_reversal_run($pdo, $groupId, $preview,
+            fn () => repayment_reverse_core_in_tx($pdo, $caller, $groupId, $paymentId, $reason));
+        if ($preview) {
+            $result['reversalId'] = null;
+        }
+
+        json_response([
+            'preview' => $preview,
+            'reversal' => $result,
+            'loan' => $preview ? null : repayment_fetch_loan($pdo, (string) $result['loanId']),
         ]);
     }
 }

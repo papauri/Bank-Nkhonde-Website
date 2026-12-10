@@ -282,7 +282,7 @@ if (!function_exists('statement_build_penalties')) {
             . 'ps.paymentId, l.loanNumber '
             . 'FROM penalty_settlements ps '
             . 'LEFT JOIN loans l ON l.loanId = ps.loanId '
-            . 'WHERE ps.groupId = :groupId AND ps.uid = :uid ';
+            . "WHERE ps.groupId = :groupId AND ps.uid = :uid AND ps.status <> 'reversed' ";
         $params = [':groupId' => $groupId, ':uid' => $uid];
         if ($year !== null) {
             $sql .= 'AND YEAR(ps.settledAt) = :year ';

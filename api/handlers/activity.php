@@ -109,9 +109,13 @@ if (!function_exists('activity_branches')) {
             . "NULL, ge.amount, CASE WHEN ge.voidedAt IS NULL THEN 'done' ELSE 'reversed' END, 'group', "
             . "CONCAT('ge:', ge.expenseId) FROM group_expenses ge WHERE ge.groupId = ?",
 
-            // Reversals of a member's payment or repayment.
-            "SELECT mr.reversedAt, 'reversal', CASE mr.kind WHEN 'payment' THEN 'Payment reversed' "
-            . "ELSE 'Loan repayment reversed' END, mr.reversedBy, mr.uid, mr.amount, 'reversed', 'own', "
+            // Reversals of a member's payment or repayment (C2b): who (reversedBy), whom (uid), the amount
+            // and the reason in plain words; a late fee undone with it, and the one-admin mark (selfReversed).
+            "SELECT mr.reversedAt, 'reversal', CONCAT(CASE mr.kind WHEN 'payment' THEN 'Payment reversed: ' "
+            . "ELSE 'Loan repayment reversed: ' END, mr.reason, CASE WHEN mr.kind = 'payment' AND mr.penaltyAmount > 0 "
+            . "THEN CONCAT(' (late fee ', mr.penaltyAmount, ' also undone)') ELSE '' END, "
+            . "CASE WHEN JSON_UNQUOTE(JSON_EXTRACT(mr.beforeJson, '$.selfReversed')) = 'true' "
+            . "THEN ' (own entry, only admin)' ELSE '' END), mr.reversedBy, mr.uid, mr.amount, 'reversed', 'own', "
             . "CONCAT('mr:', mr.reversalId) FROM money_reversals mr WHERE mr.groupId = ?",
 
             // Rules changes: ONLY action 'rules.update' (other audit rows carry no member scope).

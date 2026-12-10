@@ -4088,9 +4088,11 @@ if (!function_exists('payment_recent_entry_exists')) {
         $stmt = $pdo->prepare(
             'SELECT entityId, changesAfterJson FROM audit_logs '
             . 'WHERE groupId = :groupId AND action = :action AND performedBy = :uid '
-            . 'AND timestamp >= NOW() - INTERVAL 120 SECOND'
+            . 'AND timestamp >= NOW() - INTERVAL 120 SECOND '
+            // C2b: a reversed entry is no longer money recorded; re-recording it is not a double click.
+            . 'AND logId NOT IN (SELECT entryLogId FROM money_reversals WHERE groupId = :groupId2)'
         );
-        $stmt->execute([':groupId' => $groupId, ':action' => $action, ':uid' => $callerUid]);
+        $stmt->execute([':groupId' => $groupId, ':action' => $action, ':uid' => $callerUid, ':groupId2' => $groupId]);
         foreach ($stmt->fetchAll() as $row) {
             $after = json_decode((string) $row['changesAfterJson'], true);
             if (!is_array($after) || (string) ($after['recordedBy'] ?? '') !== $callerUid) {
@@ -5103,6 +5105,489 @@ if (!function_exists('approve_payment')) {
             // rather than leaving the admin to guess.
             'penaltySettled' => $approval['penaltySettled'],
             'selfApproved' => $approval['selfApproved'],
+        ]);
+    }
+}
+
+/*
+ * C2b REVERSE ENTRY (SIMPLIFY_PLAN S1 items 9-14, owner Q4 2026-12-07, owner 2026-12-11 "reverse wrong
+ * entries" only). A chair (senior_admin) or treasurer undoes ONE counted entry (the audit row S1 rule 6
+ * writes at every approval) with a reason. Nothing is deleted: a payments row goes back to what it held
+ * before the entry, a loan repayment row becomes 'reversed', a late fee settled with it becomes
+ * 'reversed' at 0.00, and money_reversals + audit_logs record who, whom, how much and why.
+ */
+const MONEY_REVERSE_ROLES = ['senior_admin', 'treasurer'];
+
+if (!function_exists('money_reversal_reason_or_refuse')) {
+    /** The required reason, trimmed: 3-255 characters, else 422. */
+    function money_reversal_reason_or_refuse(array $body): string
+    {
+        $reason = $body['reason'] ?? null;
+        $reason = is_string($reason) ? trim($reason) : '';
+        $len = mb_strlen($reason, 'UTF-8');
+        if ($len < 3 || $len > 255) {
+            throw new BnRefusal('Give a reason for the reversal (3 to 255 characters).', 422);
+        }
+
+        return $reason;
+    }
+}
+
+if (!function_exists('money_reversal_self_check')) {
+    /**
+     * Nobody reverses an entry they paid, recorded or approved themselves (S1 item 9). The owner's
+     * one-admin rule (2026-12-08 "Allow, mark it") applies the same way C2 does: when no OTHER active
+     * admin, senior_admin or treasurer exists in the group, it is allowed and marked selfReversed.
+     *
+     * @param array<int, ?string> $involved the payer, the recorder and the approver
+     * @return bool selfReversed
+     * @throws BnRefusal 403
+     */
+    function money_reversal_self_check(PDO $pdo, array $caller, string $groupId, array $involved): bool
+    {
+        $me = (string) $caller['uid'];
+        $own = false;
+        foreach ($involved as $uid) {
+            if (is_string($uid) && $uid !== '' && strcasecmp($uid, $me) === 0) {
+                $own = true;
+            }
+        }
+        if (!$own) {
+            return false;
+        }
+        if (payment_other_admin_exists($pdo, $groupId, $me)) {
+            throw new BnRefusal(
+                'Another chair or treasurer must reverse an entry you paid, recorded or approved yourself.',
+                403
+            );
+        }
+
+        return true;
+    }
+}
+
+if (!function_exists('money_reversal_window_check')) {
+    /**
+     * S1 item 13: money already counted in a SETTLED share-out, or a member whose exit payout is
+     * settled, is never reversed (409, nothing written).
+     *
+     * @param array<int, ?string> $dates the entry's paidAt and its late fee's settledAt
+     * @throws BnRefusal 409
+     */
+    function money_reversal_window_check(PDO $pdo, string $groupId, string $uid, array $dates): void
+    {
+        $settledEnd = payment_last_settled_end($pdo, $groupId);
+        foreach ($dates as $at) {
+            if ($settledEnd !== null && ($at === null || (string) $at < $settledEnd)) {
+                throw new BnRefusal(
+                    'This entry belongs to a cycle that has already been shared out, so it cannot be reversed.',
+                    409
+                );
+            }
+        }
+        $stmt = $pdo->prepare('SELECT exitSettledAt FROM members WHERE groupId = :g AND uid = :u LIMIT 1');
+        $stmt->execute([':g' => $groupId, ':u' => $uid]);
+        $exit = $stmt->fetchColumn();
+        if ($exit !== false && $exit !== null) {
+            throw new BnRefusal(
+                "This member's exit payout has been settled, so their entries cannot be reversed.",
+                409
+            );
+        }
+    }
+}
+
+if (!function_exists('money_reversal_penalty_undo')) {
+    /**
+     * S1 item 12, as built: the late fee settled with a reversed entry is no longer paid. The spec's
+     * negative counter-row cannot be read (money_to_minor() accepts no sign, so every settlement reader
+     * would fail), so the ORIGINAL settlement row is flipped in place to status 'reversed', amountPaid
+     * 0.00 (every reader sums amountPaid, so the fee is owed again). Its accrual facts stay on the row;
+     * what it held is returned for beforeJson + the audit row, and money_reversals.penaltyAmount keeps
+     * the amount. Conditional UPDATE + rowCount guard.
+     *
+     * @return array{settlementId: int, amountPaid: string, status: string, settledAt: string, settledBy: string}
+     * @throws BnRefusal 409
+     */
+    function money_reversal_penalty_undo(PDO $pdo, array $orig): array
+    {
+        $stmt = $pdo->prepare(
+            "UPDATE penalty_settlements SET status = 'reversed', amountPaid = '0.00' "
+            . "WHERE settlementId = :id AND status IN ('paid', 'partial') AND amountPaid = :amt"
+        );
+        $stmt->execute([':id' => (int) $orig['settlementId'], ':amt' => (string) $orig['amountPaid']]);
+        if ($stmt->rowCount() !== 1) {
+            throw new BnRefusal('The late fee paid with this entry changed; reload and try again.', 409);
+        }
+
+        return [
+            'settlementId' => (int) $orig['settlementId'],
+            'amountPaid' => (string) $orig['amountPaid'],
+            'status' => (string) $orig['status'],
+            'settledAt' => (string) $orig['settledAt'],
+            'settledBy' => (string) $orig['settledBy'],
+        ];
+    }
+}
+
+if (!function_exists('money_reversal_record')) {
+    /**
+     * The money_reversals row + the audit row, in the caller's transaction. UNIQUE(entryLogId) makes
+     * a second reversal of the same entry a 409 even if two requests race past the status checks.
+     *
+     * @return string reversalId
+     * @throws BnRefusal 409
+     */
+    function money_reversal_record(PDO $pdo, array $caller, array $r): string
+    {
+        $reversalId = bin2hex(random_bytes(16));
+        $flags = JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE;
+        try {
+            $pdo->prepare(
+                'INSERT INTO money_reversals (reversalId, groupId, kind, paymentId, loanPaymentId, entryLogId, uid, '
+                . 'amount, penaltyAmount, reason, reversedBy, reversedAt, batchLogId, beforeJson) VALUES '
+                . '(:reversalId, :groupId, :kind, :paymentId, :loanPaymentId, :entryLogId, :uid, :amount, '
+                . ':penaltyAmount, :reason, :reversedBy, NOW(), :batchLogId, :beforeJson)'
+            )->execute([
+                ':reversalId' => $reversalId,
+                ':groupId' => $r['groupId'],
+                ':kind' => $r['kind'],
+                ':paymentId' => $r['paymentId'],
+                ':loanPaymentId' => $r['loanPaymentId'],
+                ':entryLogId' => $r['entryLogId'],
+                ':uid' => $r['uid'],
+                ':amount' => $r['amount'],
+                ':penaltyAmount' => $r['penaltyAmount'],
+                ':reason' => $r['reason'],
+                ':reversedBy' => (string) $caller['uid'],
+                ':batchLogId' => $r['batchLogId'],
+                ':beforeJson' => json_encode($r['before'], $flags),
+            ]);
+        } catch (PDOException $e) {
+            if (($e->errorInfo[1] ?? null) === 1062) {
+                throw new BnRefusal('This entry has already been reversed.', 409);
+            }
+            throw $e;
+        }
+
+        payment_write_audit($pdo, $caller, (string) $r['groupId'], 'rev:' . $reversalId,
+            $r['kind'] === 'payment' ? 'payment.reversed' : 'repayment.reversed',
+            $r['kind'] === 'payment' ? 'payment' : 'loan_payment',
+            (string) ($r['kind'] === 'payment' ? $r['paymentId'] : $r['loanPaymentId']),
+            $r['before'],
+            [
+                'reversalId' => $reversalId,
+                'entryLogId' => $r['entryLogId'],
+                'uid' => $r['uid'],
+                'amount' => $r['amount'],
+                'penaltyAmount' => $r['penaltyAmount'],
+                'reason' => $r['reason'],
+                'batchLogId' => $r['batchLogId'],
+                'selfReversed' => $r['before']['selfReversed'],
+            ]);
+
+        return $reversalId;
+    }
+}
+
+if (!function_exists('payment_reverse_core_in_tx')) {
+    /**
+     * Reverse the LATEST counted entry on one payments row (S1 item 10). Runs ONLY inside an open
+     * transaction whose owner already holds the group's `groups` row FOR UPDATE; never commits, never
+     * answers (every refusal is a BnRefusal, nothing written).
+     *
+     * "Latest" = the un-reversed payment.entry whose verifiedBefore + added equals the row's amountPaid
+     * now (the row has not moved since) and that no other un-reversed entry follows. With $entryLogId
+     * set, any other entry is a 409 ("reverse the later one first"). No 'reversed' status and no
+     * negative row: amountPaid -= added, arrears and status recomputed (0 -> 'unpaid'), paidAt back to
+     * the previous entry's, standing flags recomputed, the late fee settled with it undone.
+     *
+     * @return array{reversalId: string, kind: string, paymentId: string, uid: string, amount: string,
+     *     penaltyAmount: string, paidAt: ?string, selfReversed: bool, entryLogId: string, payment: array, member: array}
+     * @throws BnRefusal
+     */
+    function payment_reverse_core_in_tx(
+        PDO $pdo,
+        array $caller,
+        string $groupId,
+        string $paymentId,
+        ?string $entryLogId,
+        string $reason,
+        ?string $batchLogId = null
+    ): array {
+        if (!in_array((string) $caller['role'], MONEY_REVERSE_ROLES, true)) {
+            throw new BnRefusal('Only the chair or the treasurer can reverse an entry.', 403);
+        }
+
+        $stmt = $pdo->prepare('SELECT * FROM payments WHERE paymentId = :p AND groupId = :g LIMIT 1 FOR UPDATE');
+        $stmt->execute([':p' => $paymentId, ':g' => $groupId]);
+        $row = $stmt->fetch();
+        if ($row === false) {
+            throw new BnRefusal('Payment not found.', 404);
+        }
+        if (!in_array((string) $row['approvalStatus'], PAYMENT_SETTLED_STATUSES, true)) {
+            throw new BnRefusal(
+                (string) $row['approvalStatus'] === 'pending'
+                    ? 'This payment is awaiting approval; approve or reject it instead.'
+                    : 'Only a counted payment can be reversed.',
+                409
+            );
+        }
+        $uid = (string) $row['uid'];
+        $paidMinor = money_to_minor(trim((string) $row['amountPaid']));
+
+        $stmt = $pdo->prepare(
+            'SELECT logId, timestamp, changesBeforeJson, changesAfterJson FROM audit_logs '
+            . "WHERE groupId = :g AND action = 'payment.entry' AND entityType = 'payment' AND entityId = :p "
+            . 'AND logId NOT IN (SELECT entryLogId FROM money_reversals WHERE groupId = :g2) '
+            . 'ORDER BY timestamp DESC'
+        );
+        $stmt->execute([':g' => $groupId, ':p' => $paymentId, ':g2' => $groupId]);
+        $entries = [];
+        foreach ($stmt->fetchAll() as $e) {
+            $before = json_decode((string) $e['changesBeforeJson'], true);
+            $after = json_decode((string) $e['changesAfterJson'], true);
+            if (!is_array($after)) {
+                continue;
+            }
+            try {
+                $vb = money_to_minor((string) (is_array($before) ? ($before['verifiedBefore'] ?? '0.00') : '0.00'));
+                $added = money_to_minor((string) ($after['added'] ?? ''));
+            } catch (InvalidArgumentException $ex) {
+                continue;
+            }
+            $entries[] = ['logId' => (string) $e['logId'], 'at' => (string) $e['timestamp'],
+                'vb' => $vb, 'added' => $added, 'after' => $after];
+        }
+
+        $latest = null;
+        foreach ($entries as $e) {
+            if ($e['added'] > 0 && $e['vb'] + $e['added'] === $paidMinor) {
+                $latest = $e;
+                break;
+            }
+        }
+        if ($latest === null || $entries[0]['at'] > $latest['at']) {
+            throw new BnRefusal(
+                'This payment has no counted entry that can be reversed: it was counted before reversals '
+                . 'existed, or it has changed since.',
+                409
+            );
+        }
+        if ($entryLogId !== null && $entryLogId !== $latest['logId']) {
+            $known = false;
+            foreach ($entries as $e) {
+                $known = $known || $e['logId'] === $entryLogId;
+            }
+            $check = $pdo->prepare('SELECT COUNT(*) FROM money_reversals WHERE entryLogId = :e');
+            $check->execute([':e' => $entryLogId]);
+            if ((int) $check->fetchColumn() > 0) {
+                throw new BnRefusal('This entry has already been reversed.', 409);
+            }
+            throw new BnRefusal(
+                $known
+                    ? 'Only the latest entry on this payment can be reversed; reverse the later one first.'
+                    : 'That entry is not on this payment.',
+                $known ? 409 : 404
+            );
+        }
+
+        $after = $latest['after'];
+        $addedMinor = $latest['added'];
+        $penaltyMinor = money_to_minor((string) ($after['penaltySettled'] ?? '0.00'));
+        $entryPaidAt = isset($after['paidAt']) ? (string) $after['paidAt'] : null;
+
+        $selfReversed = money_reversal_self_check($pdo, $caller, $groupId,
+            [$uid, $after['recordedBy'] ?? null, $after['approvedBy'] ?? null]);
+
+        $settlement = null;
+        if ($penaltyMinor > 0) {
+            $s = $pdo->prepare(
+                "SELECT * FROM penalty_settlements WHERE paymentId = :p AND status IN ('paid', 'partial') "
+                . 'AND amountPaid = :amt ORDER BY settledAt DESC, settlementId DESC LIMIT 1 FOR UPDATE'
+            );
+            $s->execute([':p' => $paymentId, ':amt' => money_from_minor($penaltyMinor)]);
+            $settlement = $s->fetch();
+            if ($settlement === false) {
+                throw new BnRefusal('The late fee paid with this entry cannot be found, so it cannot be reversed.', 409);
+            }
+        }
+        money_reversal_window_check($pdo, $groupId, $uid,
+            [$entryPaidAt, $settlement === null ? $entryPaidAt : (string) $settlement['settledAt']]);
+
+        $newPaidMinor = $paidMinor - $addedMinor;
+        if ($newPaidMinor < 0) {
+            throw new RuntimeException('Reversal would make amountPaid negative.');
+        }
+        $totalMinor = money_to_minor(trim((string) $row['totalAmount']));
+        $arrearsMinor = max(0, $totalMinor - $newPaidMinor);
+        if ($newPaidMinor === 0) {
+            [$approvalStatus, $paymentStatus] = ['unpaid', 'Pending'];
+        } elseif ($newPaidMinor >= $totalMinor) {
+            [$approvalStatus, $paymentStatus] = ['completed', 'Completed'];
+        } else {
+            [$approvalStatus, $paymentStatus] = ['approved', 'Pending'];
+        }
+
+        // The money left on the row was paid when the previous entry was (a top-up moved paidAt).
+        $paidAt = $row['paidAt'];
+        foreach ($entries as $e) {
+            if ($e['logId'] !== $latest['logId'] && $newPaidMinor > 0 && $e['vb'] + $e['added'] === $newPaidMinor
+                && isset($e['after']['paidAt'])) {
+                $paidAt = (string) $e['after']['paidAt'];
+                break;
+            }
+        }
+
+        $upd = $pdo->prepare(
+            'UPDATE payments SET amountPaid = :paid, arrears = :arrears, approvalStatus = :st, '
+            . 'paymentStatus = :ps, paidAt = :paidAt, updatedAt = NOW() '
+            . "WHERE paymentId = :p AND approvalStatus IN ('approved', 'completed') AND amountPaid = :old"
+        );
+        $upd->execute([
+            ':paid' => money_from_minor($newPaidMinor),
+            ':arrears' => money_from_minor($arrearsMinor),
+            ':st' => $approvalStatus,
+            ':ps' => $paymentStatus,
+            ':paidAt' => $paidAt,
+            ':p' => $paymentId,
+            ':old' => money_from_minor($paidMinor),
+        ]);
+        if ($upd->rowCount() !== 1) {
+            throw new BnRefusal('This payment changed while it was being reversed; reload and try again.', 409);
+        }
+
+        $penaltyBefore = $settlement === null ? null : money_reversal_penalty_undo($pdo, $settlement);
+
+        $rules = payment_member_rules($pdo, payment_fetch_rules($pdo, $groupId), $groupId, $uid);
+        $flags = payment_recompute_member_flags($pdo, $groupId, $uid, $rules);
+
+        $before = [
+            'amountPaid' => money_from_minor($paidMinor),
+            'arrears' => (string) $row['arrears'],
+            'approvalStatus' => (string) $row['approvalStatus'],
+            'paymentStatus' => (string) $row['paymentStatus'],
+            'paidAt' => $row['paidAt'],
+            'lateFee' => $penaltyBefore,
+            'selfReversed' => $selfReversed,
+        ];
+        $reversalId = money_reversal_record($pdo, $caller, [
+            'groupId' => $groupId,
+            'kind' => 'payment',
+            'paymentId' => $paymentId,
+            'loanPaymentId' => null,
+            'entryLogId' => $latest['logId'],
+            'uid' => $uid,
+            'amount' => money_from_minor($addedMinor),
+            'penaltyAmount' => money_from_minor($penaltyMinor),
+            'reason' => $reason,
+            'batchLogId' => $batchLogId,
+            'before' => $before,
+        ]);
+
+        $stmt = $pdo->prepare('SELECT * FROM payments WHERE paymentId = :p LIMIT 1');
+        $stmt->execute([':p' => $paymentId]);
+
+        return [
+            'reversalId' => $reversalId,
+            'kind' => 'payment',
+            'paymentId' => $paymentId,
+            'uid' => $uid,
+            'amount' => money_from_minor($addedMinor),
+            'penaltyAmount' => money_from_minor($penaltyMinor),
+            'paidAt' => $entryPaidAt,
+            'selfReversed' => $selfReversed,
+            'entryLogId' => $latest['logId'],
+            'payment' => $stmt->fetch(),
+            'member' => $flags,
+        ];
+    }
+}
+
+if (!function_exists('money_reversal_run')) {
+    /**
+     * The transaction around a reversal core: `groups` FOR UPDATE first, then the core. preview=true
+     * runs every check and every write, then rolls back (the modal shows exactly what would be undone,
+     * or the refusal). Any refusal or error rolls back: a 409 means nothing was written.
+     */
+    function money_reversal_run(PDO $pdo, string $groupId, bool $preview, callable $core): array
+    {
+        $pdo->beginTransaction();
+        try {
+            $lock = $pdo->prepare('SELECT groupId FROM `groups` WHERE groupId = :g FOR UPDATE');
+            $lock->execute([':g' => $groupId]);
+            $result = $core();
+            if ($preview) {
+                $pdo->rollBack();
+            } else {
+                $pdo->commit();
+            }
+        } catch (BnRefusal $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            json_error($e->publicMessage, $e->httpCode);
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
+
+        return $result;
+    }
+}
+
+if (!function_exists('reverse_payment')) {
+    /**
+     * POST payments.reverse {paymentId, reason, entryLogId?, preview?} - chair / treasurer only.
+     * preview: the checks and the figures, nothing kept (reason not needed).
+     */
+    function reverse_payment(): void
+    {
+        $body = read_json_body();
+        $paymentId = (string) ($body['paymentId'] ?? '');
+        if ($paymentId === '') {
+            json_error('paymentId is required.', 422);
+        }
+        $entryLogId = isset($body['entryLogId']) && is_string($body['entryLogId']) && $body['entryLogId'] !== ''
+            ? $body['entryLogId'] : null;
+        $preview = ($body['preview'] ?? false) === true;
+
+        $pdo = getDbConnection();
+        $stmt = $pdo->prepare('SELECT groupId FROM payments WHERE paymentId = :p LIMIT 1');
+        $stmt->execute([':p' => $paymentId]);
+        $groupId = $stmt->fetchColumn();
+        if ($groupId === false) {
+            json_error('Payment not found.', 404);
+        }
+        $groupId = (string) $groupId;
+        $caller = require_role($groupId, MONEY_REVERSE_ROLES);
+
+        try {
+            $reason = $preview ? 'preview' : money_reversal_reason_or_refuse($body);
+        } catch (BnRefusal $e) {
+            json_error($e->publicMessage, $e->httpCode);
+        }
+
+        $result = money_reversal_run($pdo, $groupId, $preview,
+            fn () => payment_reverse_core_in_tx($pdo, $caller, $groupId, $paymentId, $entryLogId, $reason));
+
+        json_response([
+            'preview' => $preview,
+            'reversal' => [
+                'reversalId' => $preview ? null : $result['reversalId'],
+                'kind' => 'payment',
+                'paymentId' => $paymentId,
+                'uid' => $result['uid'],
+                'amount' => $result['amount'],
+                'penaltyAmount' => $result['penaltyAmount'],
+                'paidAt' => $result['paidAt'],
+                'selfReversed' => $result['selfReversed'],
+                'entryLogId' => $result['entryLogId'],
+            ],
+            'payment' => $preview ? null : $result['payment'],
+            'member' => $preview ? null : $result['member'],
         ]);
     }
 }

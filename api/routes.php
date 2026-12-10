@@ -102,6 +102,8 @@ const ROUTES = [
     'repayments.waive'   => ['POST', 'waive_penalty'],
     'repayments.pending' => ['GET', 'pending_repayments'],
     'repayments.reject'  => ['POST', 'reject_repayment'],
+    // C2b: undo the latest counted repayment of a loan, with a reason; chair/treasurer only, write-gated.
+    'repayments.reverse' => ['POST', 'reverse_repayment'],
     'repayments.mine'    => ['GET', 'my_repayments'],
 
     'payments.list'        => ['GET', 'list_payments'],
@@ -109,6 +111,8 @@ const ROUTES = [
     'payments.record'      => ['POST', 'record_payment'],
     'payments.approve'     => ['POST', 'approve_payment'],
     'payments.reject'      => ['POST', 'reject_payment'],
+    // C2b: undo the latest counted entry on a payment, with a reason; chair/treasurer only, write-gated.
+    'payments.reverse'     => ['POST', 'reverse_payment'],
     'payments.waivePenalty' => ['POST', 'waive_contribution_penalty'],
     'payments.groupArrears' => ['GET', 'group_arrears_summary'],
     'payments.memberBreakdown' => ['GET', 'group_member_breakdown'],
@@ -125,6 +129,8 @@ const ROUTES = [
     'sheet.contributions' => ['GET', 'sheet_contributions'],
     // Task 6: bulk contribution save (validate|save), all-or-nothing, idempotent, audited.
     'sheet.saveContributions' => ['POST', 'sheet_save_contributions'],
+    // C2b: undo every row a committed Sheet save counted (by its logId), all-or-nothing; chair/treasurer only.
+    'sheet.reverse' => ['POST', 'sheet_reverse_contributions'],
     // Task 7: the Members tab (contact details only); admin roles only.
     'sheet.members' => ['GET', 'sheet_members'],
     'sheet.saveMembers' => ['POST', 'sheet_save_members'],

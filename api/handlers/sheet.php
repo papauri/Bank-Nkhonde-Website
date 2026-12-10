@@ -535,6 +535,8 @@ if (!function_exists('sheet_save_contributions_in_tx')) {
                 'approvalStatus' => null,
                 'paymentId' => null,
                 'verifiedBefore' => null,
+                // C2b: the entry a row that counted at once wrote (null while it waits); sheet.reverse uses it.
+                'entryLogId' => null,
             ];
             try {
                 $gridRow = $gridRows[$ch['uid']] ?? null;
@@ -599,6 +601,7 @@ if (!function_exists('sheet_save_contributions_in_tx')) {
                 $out['approvalStatus'] = (string) $result['status'];
                 $out['paymentId'] = (string) $result['payment']['paymentId'];
                 $out['verifiedBefore'] = $result['effect']['verifiedBefore'];
+                $out['entryLogId'] = $result['entryLogId'];
                 $out['effect'] = [
                     'verified' => $result['effect']['verifiedBefore'],
                     'adding' => $result['effect']['adding'],
@@ -1116,5 +1119,83 @@ if (!function_exists('sheet_save_members')) {
         }
 
         json_response($outcome['body'], $outcome['code']);
+    }
+}
+
+if (!function_exists('sheet_reverse_contributions')) {
+    /**
+     * POST sheet.reverse {groupId, logId, reason, preview?} - C2b (S1 item 13, owner Q4 "sheet bulk saves
+     * reversible the same way"): undo every row a committed Sheet save COUNTED, all-or-nothing. Chair /
+     * treasurer only. Each row goes through payment_reverse_core_in_tx with that row's own entry, so a
+     * row changed after the batch (a later top-up, a reversal, a pending claim) refuses the whole batch
+     * (409, nothing written). Rows that were waiting for another admin wrote no entry and are left alone.
+     * A save made before rows carried entryLogId is refused (409).
+     */
+    function sheet_reverse_contributions(): void
+    {
+        $body = read_json_body();
+        $groupId = $body['groupId'] ?? '';
+        $logId = $body['logId'] ?? '';
+        if (!is_string($groupId) || $groupId === '' || !is_string($logId) || $logId === '') {
+            json_error('groupId and logId are required.', 422);
+        }
+        $preview = ($body['preview'] ?? false) === true;
+
+        $caller = require_role($groupId, MONEY_REVERSE_ROLES);
+        try {
+            $reason = $preview ? 'preview' : money_reversal_reason_or_refuse($body);
+        } catch (BnRefusal $e) {
+            json_error($e->publicMessage, $e->httpCode);
+        }
+
+        $pdo = getDbConnection();
+        $result = money_reversal_run($pdo, $groupId, $preview, function () use ($pdo, $caller, $groupId, $logId, $reason) {
+            $stmt = $pdo->prepare(
+                'SELECT changesAfterJson FROM audit_logs WHERE logId = :l AND groupId = :g AND action = :a LIMIT 1'
+            );
+            $stmt->execute([':l' => $logId, ':g' => $groupId, ':a' => SHEET_SAVE_ACTION]);
+            $raw = $stmt->fetchColumn();
+            $saved = $raw === false ? null : json_decode((string) $raw, true);
+            if (!is_array($saved) || ($saved['saved'] ?? false) !== true || !is_array($saved['rows'] ?? null)) {
+                throw new BnRefusal('Sheet save not found.', 404);
+            }
+
+            $targets = [];
+            foreach ($saved['rows'] as $row) {
+                if (($row['status'] ?? '') !== 'saved') {
+                    continue;
+                }
+                if (!array_key_exists('entryLogId', $row)) {
+                    throw new BnRefusal(
+                        'This Sheet save was made before reversals existed; reverse its payments one by one.',
+                        409
+                    );
+                }
+                if ($row['entryLogId'] !== null) {
+                    $targets[] = [(string) $row['paymentId'], (string) $row['entryLogId']];
+                }
+            }
+            if ($targets === []) {
+                throw new BnRefusal('Nothing in this Sheet save was counted, so there is nothing to reverse.', 409);
+            }
+
+            $done = [];
+            $totalMinor = 0;
+            foreach ($targets as [$paymentId, $entryLogId]) {
+                $r = payment_reverse_core_in_tx($pdo, $caller, $groupId, $paymentId, $entryLogId, $reason, $logId);
+                $totalMinor += money_to_minor($r['amount']);
+                $done[] = [
+                    'paymentId' => $paymentId,
+                    'uid' => $r['uid'],
+                    'amount' => $r['amount'],
+                    'penaltyAmount' => $r['penaltyAmount'],
+                    'selfReversed' => $r['selfReversed'],
+                ];
+            }
+
+            return ['rows' => $done, 'count' => count($done), 'total' => money_from_minor($totalMinor)];
+        });
+
+        json_response(['preview' => $preview, 'logId' => $logId] + $result);
     }
 }

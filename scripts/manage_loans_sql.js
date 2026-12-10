@@ -58,6 +58,7 @@ import { getParam, setParam, bindCardLinks, setTabCount, markTabSelected, makeRo
 import { enhanceTable } from "./bn_table_grid.js?v=20261229";
 import { setBreakdown, stampsFor } from "./breakdown_data.js?v=20261228";
 import { openWaiveFeeModal } from "./waive_fee_modal.js?v=20261211";
+import { openReverseEntryModal } from "./reverse_entry_modal.js?v=20261214";
 
 // ── Global state ────────────────────────────────────────────────────────────
 let currentUser = null;
@@ -1762,10 +1763,13 @@ function loanLogRow(dateText, noteText, amountText, tagText, tagColor) {
  * PAYMENTS ALREADY MADE — the log of what was actually handed over, newest
  * first, each with its date. A pending row is money claimed, not money received,
  * and is tagged as such.
+ * C2b: with `reverse` (chair / treasurer only), the newest counted repayment carries a "Reverse" button; the
+ * server re-checks everything and only ever reverses the latest one.
  * @param {HTMLElement} parent
  * @param {Array<Object>|undefined} rows
+ * @param {{memberName: string, what: string, onDone: function(): void}|null} [reverse]
  */
-function appendLoanPaymentLog(parent, rows) {
+function appendLoanPaymentLog(parent, rows, reverse = null) {
   const list = Array.isArray(rows) ? rows : [];
   const { wrap, list: listEl } = loanLogSection("Payments made", list.length ? String(list.length) : "");
 
@@ -1775,21 +1779,41 @@ function appendLoanPaymentLog(parent, rows) {
     empty.textContent = "No repayment has been received on this loan yet.";
     listEl.appendChild(empty);
   } else {
+    // The newest COUNTED repayment (by when it was counted), the only one the server will reverse.
+    let newest = null;
+    for (const row of list) {
+      if (row.status === "approved" && row.approvedAt
+        && (newest === null || String(row.approvedAt) > String(newest.approvedAt))) newest = row;
+    }
     for (const row of list) {
       const parts = [];
       if (row.scheduledMonth) parts.push(`Month ${row.scheduledMonth}`);
       if (row.paymentMethod) parts.push(String(row.paymentMethod).replace(/_/g, " "));
       if (row.approvedAt) parts.push(`counted ${formatDateTime(row.approvedAt)}`);
       const pending = row.status === "pending";
-      listEl.appendChild(
-        loanLogRow(
-          formatDateTime(row.paidAt),
-          parts.join(" · "),
-          formatCurrency(row.amount),
-          pending ? "awaiting approval" : "",
-          "var(--bn-warning-dark)",
-        ),
+      const logRow = loanLogRow(
+        formatDateTime(row.paidAt),
+        parts.join(" · "),
+        formatCurrency(row.amount),
+        pending ? "awaiting approval" : "",
+        "var(--bn-warning-dark)",
       );
+      if (reverse && row === newest && row.paymentId) {
+        const reverseBtn = el("button", "btn btn-ghost btn-sm");
+        reverseBtn.type = "button";
+        reverseBtn.textContent = "Reverse";
+        reverseBtn.style.marginLeft = "var(--bn-space-2)";
+        reverseBtn.addEventListener("click", () => openReverseEntryModal({
+          kind: "repayment",
+          memberName: reverse.memberName,
+          what: reverse.what,
+          preview: async () => (await apiPost("repayments.reverse", { paymentId: row.paymentId, preview: true })).reversal,
+          submit: (reason) => apiPost("repayments.reverse", { paymentId: row.paymentId, reason }),
+          onDone: reverse.onDone,
+        }));
+        logRow.lastElementChild.appendChild(reverseBtn);
+      }
+      listEl.appendChild(logRow);
     }
   }
   parent.appendChild(wrap);
@@ -2561,7 +2585,17 @@ async function showLoanDetails(loanId) {
        - what is still to come, with due dates (loan_repayment_schedule)
      The panel previously showed neither, so "where is this loan up to?" could
      only be answered by leaving the screen. */
-  appendLoanPaymentLog(modalBody, data.history);
+  const canReverse = ["senior_admin", "treasurer"].includes(
+    adminGroups.find((g) => (g.groupId || g.id) === (loan.groupId || selectedGroupId))?.myRole);
+  appendLoanPaymentLog(modalBody, data.history, canReverse ? {
+    memberName: borrowerName,
+    what: `Loan repayment${loan.loanNumber ? ` on ${loan.loanNumber}` : ""}`,
+    onDone: async () => {
+      showToast("Repayment reversed", "success");
+      modal.remove();
+      await loadGroupData();
+    },
+  } : null);
   appendLoanScheduleLog(modalBody, data.schedule);
 
   if (loan.purpose) {
