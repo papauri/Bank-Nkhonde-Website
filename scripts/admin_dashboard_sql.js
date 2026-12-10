@@ -41,7 +41,7 @@
 import { requireSession, apiGet, apiPost, logout, ApiError, redirectToLogin } from "./api.js";
 import { formatCurrency } from "./utils_financial.js";
 import { cycleMonths } from "./obligation_months.js";
-import { emptyState, formatDate, formatDateTime } from "./ui.js?v=20261217";
+import { emptyState, formatDate, formatDateTime } from "./ui.js?v=20261231";
 import { attachAmountInput, setAmountValue, plainAmountText } from "./amount_input.js?v=20261213";
 import { attachCardInfo, infoContent, closeInfoPanel } from "./card_info.js";
 import { setBreakdown, stampsFor } from "./breakdown_data.js?v=20261228";
@@ -287,7 +287,7 @@ function renderIdentity(user) {
     (email ? email.split("@")[0] : "Admin");
 
   setText("sidebarUserName", displayName);
-  const initial = displayName.charAt(0).toUpperCase();
+  const initial = firstLetter(displayName);
   setText("sidebarUserInitials", initial);
   setText("topbarUserInitials", initial);
 }
@@ -511,7 +511,7 @@ function buildGroupSelectionCard(group) {
   const icon = document.createElement("div");
   icon.className = "group-selection-icon";
   icon.textContent = group.groupName
-    ? group.groupName.charAt(0).toUpperCase()
+    ? firstLetter(group.groupName)
     : "G";
 
   const info = document.createElement("div");
@@ -751,7 +751,7 @@ function buildDuePaymentCard(payment, groupId) {
 
   const avatar = document.createElement("div");
   avatar.className = "due-payment-avatar";
-  avatar.textContent = payment.memberName.charAt(0).toUpperCase();
+  avatar.textContent = firstLetter(payment.memberName);
 
   const name = document.createElement("div");
   name.className = "due-payment-name";
@@ -1202,12 +1202,19 @@ function buildActiveLoanItems() {
  * @param {string} value
  * @return {string}
  */
+/** First LETTER of a name for an avatar ("[TEST] Quick Chair" -> "T"), "?" when there is none. */
+function firstLetter(name) {
+  const m = String(name || "").match(/\p{L}/u);
+  return m ? m[0].toUpperCase() : "?";
+}
+
 function formatServerDate(value) {
   if (!value) return "";
   // Safari refuses "YYYY-MM-DD HH:MM:SS"; the T separator parses everywhere.
   const d = new Date(String(value).replace(" ", "T"));
   if (Number.isNaN(d.getTime())) return "";
-  return d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+  // One app date format ("5 Sep 2026"); en-GB would print "Sept".
+  return `${d.getDate()} ${["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"][d.getMonth()]} ${d.getFullYear()}`;
 }
 
 /**
@@ -1283,7 +1290,7 @@ function buildStatModalItem(item, type) {
 
   const avatar = document.createElement("div");
   avatar.className = "stat-modal-item-avatar";
-  avatar.textContent = item.name ? item.name.charAt(0).toUpperCase() : "?";
+  avatar.textContent = firstLetter(item.name);
 
   const info = document.createElement("div");
   info.className = "stat-modal-item-info";
@@ -2535,12 +2542,12 @@ function parseServerDate(value) {
 }
 
 /**
- * "Jul 15" style short date.
+ * "15 Jul" style short date.
  * @param {Date} date
  * @return {string}
  */
 function formatDateShort(date) {
-  return date.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  return `${date.getDate()} ${["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"][date.getMonth()]}`;
 }
 
 /**

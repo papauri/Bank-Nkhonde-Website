@@ -49,7 +49,7 @@
  */
 
 import {apiGet, apiPost, requireSession, listMyGroups, ApiError, redirectToLogin} from "./api.js";
-import { hideIfSingleGroup, formatDateTime } from "./ui.js?v=20261217";
+import { hideIfSingleGroup, formatDateTime } from "./ui.js?v=20261231";
 
 const BROADCAST_ADMIN_ROLES = ["admin", "senior_admin", "treasurer"];
 

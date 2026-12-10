@@ -79,7 +79,7 @@ import { formatCurrency, formatCurrencyFromMinor } from "./utils_financial.js";
 import { isOutOfCycleMonth } from "./obligation_months.js";
 import { attachColumnHelp } from "./column_help.js";
 import { setTabCount, markTabSelected, setParam } from "./bn_list_ui.js";
-import { emptyState, skeletonRows, renderQuickAmounts, actionBarRight, hideIfSingleGroup, formatDateTime, isoSortKey } from "./ui.js?v=20261217";
+import { emptyState, skeletonRows, renderQuickAmounts, actionBarRight, hideIfSingleGroup, formatDateTime, isoSortKey } from "./ui.js?v=20261231";
 import { attachAmountInput, plainAmountText } from "./amount_input.js?v=20261213";
 import { enhanceTable, revealRow } from "./bn_table_grid.js?v=20261229";
 import { setBreakdown, stampsFor } from "./breakdown_data.js?v=20261228";
@@ -928,6 +928,22 @@ function renderAccountantSummary() {
  * @return {HTMLTableRowElement}
  */
 function buildFollowupRow(f) {
+  // Display only: "September contribution · October contribution" reads "Sep · Oct contribution" in the table cell.
+  // Items that are not "<Month> <what>" stay as the server wrote them; Detail below lists every item in full.
+  const MONTHS_FULL = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+  const shortMissing = (items) => {
+    const groups = [];
+    for (const item of items) {
+      const m = /^([A-Za-z]+) (.+)$/.exec(String(item));
+      const mi = m ? MONTHS_FULL.indexOf(m[1]) : -1;
+      if (mi < 0) { groups.push({ plain: String(item) }); continue; }
+      let g = groups.find((x) => x.what === m[2]);
+      if (!g) { g = { what: m[2], months: [] }; groups.push(g); }
+      g.months.push(m[1].slice(0, 3));
+    }
+    return groups.map((g) => (g.plain ? g.plain : `${g.months.join(" · ")} ${g.what}`)).join(" · ");
+  };
+
   const tr = document.createElement("tr");
   const cell = (label, cls) => {
     const td = document.createElement("td");
@@ -951,7 +967,7 @@ function buildFollowupRow(f) {
   // What's missing: the items with their months, as the cards listed them; Detail opens the split under it.
   const missTd = cell("What's missing");
   const summary = document.createElement("span");
-  summary.textContent = missing.length ? missing.join(" · ") : "Nothing missing";
+  summary.textContent = missing.length ? shortMissing(missing) : "Nothing missing";
   missTd.appendChild(summary);
 
   // Owed (hover: the overdue / not yet due split, the server's own figures)

@@ -28,7 +28,7 @@ import {
   ApiError,
   redirectToLogin,
 } from "./api.js";
-import {statusPill, formatDateTime, isoSortKey} from "./ui.js?v=20261217";
+import {statusPill, formatDateTime, isoSortKey} from "./ui.js?v=20261231";
 import {getParam, setParam, bindCardLinks, setTabCount, markTabSelected} from "./bn_list_ui.js";
 import {pageStatInfo} from "./card_info.js";
 import {enhanceTable} from "./bn_table_grid.js?v=20261229";

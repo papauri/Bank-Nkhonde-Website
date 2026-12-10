@@ -26,7 +26,7 @@ import {attachCardInfo, infoContent} from "./card_info.js";
 import {attachColumnHelp} from "./column_help.js";
 import {enhanceTable} from "./bn_table_grid.js?v=20261229";
 import {attachAmountInput, setAmountValue, plainAmountText} from "./amount_input.js?v=20261213";
-import {emptyState, sectionHead, formatDateTime, hideIfSingleGroup} from "./ui.js?v=20261217";
+import {emptyState, sectionHead, formatDateTime, hideIfSingleGroup} from "./ui.js?v=20261231";
 
 const SHAREOUT_ADMIN_ROLES = ["admin", "senior_admin", "treasurer"];
 const AMOUNT_RE = /^\d+(\.\d{1,2})?$/;

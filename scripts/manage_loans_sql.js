@@ -53,7 +53,7 @@ import {
 import { formatCurrency } from "./utils_financial.js";
 import { attachAmountInput, setAmountValue, plainAmountText } from "./amount_input.js?v=20261213";
 import { attachCardInfo, infoContent, pageStatInfo } from "./card_info.js";
-import { renderQuickAmounts, renderUpcomingInstalments, actionBarRight, hideIfSingleGroup, formatDateTime, isoSortKey } from "./ui.js?v=20261217";
+import { renderQuickAmounts, renderUpcomingInstalments, actionBarRight, hideIfSingleGroup, formatDateTime, isoSortKey } from "./ui.js?v=20261231";
 import { getParam, setParam, bindCardLinks, setTabCount, markTabSelected, makeRowClickable } from "./bn_list_ui.js";
 import { enhanceTable } from "./bn_table_grid.js?v=20261229";
 import { setBreakdown, stampsFor } from "./breakdown_data.js?v=20261228";
@@ -967,6 +967,7 @@ function createLoanRow(loan) {
   // A cleared balance beats the stored status: never badge a loan as owing when
   // there is nothing left to collect.
   const statusClass = isLoanSettled(loan) ? "success"
+    : isLoanOverdue(loan) ? "danger"
     : (loan.status === "approved" || loan.status === "disbursed") ? "info"
       : loan.status === "rejected" ? "danger"
         : "warning";
@@ -993,7 +994,7 @@ function createLoanRow(loan) {
   };
   const statusStamp = el("span", `badge badge-${statusClass} bn-stamp`);
   statusStamp.dataset.stamp = "status";
-  statusStamp.textContent = isLoanSettled(loan) ? "Fully repaid" : (STATUS_WORDS[loan.status] || loan.status);
+  statusStamp.textContent = isLoanSettled(loan) ? "Fully repaid" : isLoanOverdue(loan) ? "Overdue" : (STATUS_WORDS[loan.status] || loan.status);
   statusStamp.title = "Loan status";
   borrowerCell.insertBefore(statusStamp, borrowerCell.children[1] || null);
   // The request purpose / rejection reason (the old Details column) shows on hover over the name.
@@ -1056,7 +1057,8 @@ function createLoanRow(loan) {
   const progressCell = el("td");
   if (repaid > 0 || loan.status === "approved" || loan.status === "disbursed") {
     progressCell.dataset.label = "Repaid";
-    const amountLine = el("div", "loan-cell-repaid");
+    // Green ink only when something has been repaid; a nil figure is plain ink.
+    const amountLine = el("div", repaid > 0 ? "loan-cell-repaid" : "loan-cell-repaid is-zero");
     amountLine.textContent = formatCurrency(repaid);
     progressCell.appendChild(amountLine);
     if (loan.status === "approved" || loan.status === "disbursed") {

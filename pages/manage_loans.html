@@ -147,6 +147,24 @@
       font-weight: 700;
     }
 
+    .loan-cell-repaid.is-zero {
+      color: var(--bn-ink);
+    }
+
+    /* Status stamp next to the borrower: Active is an ink-blue outline (Pending ochre, Overdue red, Repaid green
+       come from the shared stamp style). */
+    .badge.badge-info.bn-stamp[data-stamp="status"] {
+      display: inline-flex;
+      align-items: center;
+      padding: 0 6px;
+      border: 1.5px solid var(--bn-accent);
+      border-radius: 3px;
+      color: var(--bn-accent);
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+    }
+
     .loan-cell-remaining {
       color: var(--bn-danger);
       font-weight: 700;
@@ -1221,7 +1239,7 @@
 
 
   <script src="../scripts/modal-utils.js"></script>
-  <script type="module" src="../scripts/page-bootstrap.js?v=20261223"></script>
-  <script type="module" src="../scripts/manage_loans_sql.js?v=20261229"></script>
+  <script type="module" src="../scripts/page-bootstrap.js?v=20261231"></script>
+  <script type="module" src="../scripts/manage_loans_sql.js?v=20261231"></script>
 </body>
 </html>

@@ -32,7 +32,7 @@ import {
   ApiError,
   redirectToLogin,
 } from "./api.js";
-import { formatDateTime } from "./ui.js?v=20261217";
+import { formatDateTime } from "./ui.js?v=20261231";
 
 // ── Global state ────────────────────────────────────────────────────────────
 let currentUser = null;

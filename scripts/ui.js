@@ -496,7 +496,9 @@ export function formatDateTime(value) {
   const m = readMoment(value);
   if (!m) return "-";
   const day = `${m.d.getDate()} ${MONTHS_SHORT[m.d.getMonth()]} ${m.d.getFullYear()}`;
-  return m.hasTime ? `${day}, ${pad2(m.d.getHours())}:${pad2(m.d.getMinutes())}` : day;
+  // Exactly 00:00:00 is a date stored as a DATETIME: show the date alone.
+  const midnight = m.d.getHours() === 0 && m.d.getMinutes() === 0 && m.d.getSeconds() === 0;
+  return m.hasTime && !midnight ? `${day}, ${pad2(m.d.getHours())}:${pad2(m.d.getMinutes())}` : day;
 }
 
 /**

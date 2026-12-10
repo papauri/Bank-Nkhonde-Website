@@ -28,7 +28,7 @@
 
 import { requireSession, apiGet, apiPost, logout, ApiError, redirectToLogin, listMyGroups, apiUrl } from "./api.js";
 import { attachCardInfo, infoContent } from "./card_info.js";
-import { renderQuickAmounts, formatDateTime, isoSortKey } from "./ui.js?v=20261217";
+import { renderQuickAmounts, formatDateTime, isoSortKey } from "./ui.js?v=20261231";
 import { formatCurrency } from "./utils_financial.js";
 import { owedMonths, cycleMonths, isCycleMonth, isOutOfCycleMonth } from "./obligation_months.js";
 import { enhanceTable } from "./bn_table_grid.js?v=20261229";
@@ -4493,16 +4493,13 @@ function startOfToday() {
 }
 
 /**
- * "Jul 15, 2026" style date.
+ * "15 Jul 2026" style date.
  * @param {Date} date
  * @return {string}
  */
 function formatDate(date) {
-  return date.toLocaleDateString("en-US", {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  });
+  // One app date format ("5 Nov 2026"), the same as the rest of the app.
+  return `${date.getDate()} ${["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"][date.getMonth()]} ${date.getFullYear()}`;
 }
 
 /**

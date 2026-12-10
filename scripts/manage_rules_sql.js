@@ -19,10 +19,10 @@
  */
 
 import {apiGet, apiPost, requireSession, listMyGroups, ApiError, redirectToLogin, apiUrl} from "./api.js";
-import {updateActiveNav, showToast as showSharedToast} from "./nav_sql.js?v=20261223";
+import {updateActiveNav, showToast as showSharedToast} from "./nav_sql.js?v=20261231";
 import {imageProblem, postImageForm, safeLocalPath} from "./image_upload.js?v=20261204";
 import {attachAmountInput, setAmountValue, plainAmountText} from "./amount_input.js?v=20261213";
-import {formatDateTime} from "./ui.js?v=20261217";
+import {formatDateTime} from "./ui.js?v=20261231";
 
 /** The money boxes of Group settings (amounts, not rates or days): commas on screen, plain text on save. */
 const MONEY_FIELD_IDS = [

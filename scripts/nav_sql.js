@@ -32,7 +32,7 @@ import {
 } from "./api.js";
 import {imageProblem, postImageForm, safeLocalPath} from "./image_upload.js?v=20261204";
 import {initSpaRouter} from "./spa-router.js?v=20261225";
-import {formatDate} from "./ui.js?v=20261217";
+import {formatDate} from "./ui.js?v=20261231";
 import {initializeNotifications, cleanupNotifications} from "./notifications-handler_sql.js";
 
 const LOGIN_URL = "../login.html";
@@ -167,10 +167,12 @@ function svgIcon(key, size = "20") {
  * @return {string} Up to two uppercase initials.
  */
 function initialsFrom(fullName) {
-  const parts = String(fullName || "").trim().split(/\s+/).filter(Boolean);
+  // Initials come from letters only, so "[TEST] Quick Chair" gives "TC" in the avatar, not "[Q".
+  const lead = (w) => (String(w).match(/\p{L}/u) || [""])[0].toUpperCase();
+  const parts = String(fullName || "").trim().split(/\s+/).filter((w) => lead(w));
   if (parts.length === 0) return "U";
-  const first = parts[0].charAt(0).toUpperCase();
-  const last = parts.length > 1 ? parts[parts.length - 1].charAt(0).toUpperCase() : "";
+  const first = lead(parts[0]);
+  const last = parts.length > 1 ? lead(parts[parts.length - 1]) : "";
   return (first + last) || "U";
 }
 

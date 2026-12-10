@@ -56,7 +56,7 @@
 import {apiGet, requireSession, listMyGroups, ApiError, redirectToLogin, logout, downloadExport} from "./api.js";
 import { formatCurrency } from "./utils_financial.js";
 import { isOwedMonth } from "./obligation_months.js";
-import { formatDateTime, hideIfSingleGroup } from "./ui.js?v=20261217";
+import { formatDateTime, hideIfSingleGroup } from "./ui.js?v=20261231";
 import { attachCardInfo, infoContent } from "./card_info.js";
 import { attachColumnHelp } from "./column_help.js";
 import { mountAccountingDownload } from "./accounting_download.js";

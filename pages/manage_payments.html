@@ -139,6 +139,19 @@
     /* Money by type: the All types row is bold and stays last. */
     .money-by-type { margin-bottom: var(--bn-space-5); }
     .money-by-type tr.is-total td { font-weight: 700; color: var(--bn-dark); }
+    /* Wide screens: the three money columns share equal comfortable widths, Type takes the rest; headings stay on one line.
+       (ID selectors so they win over the shared grid's content-sized column rules.) */
+    @media (min-width: 769px) {
+      #moneyByTypeTable.bntg thead th:nth-child(n+2),
+      #moneyByTypeTable.bntg tbody td:nth-child(n+2) { width: 22%; min-width: 9rem; }
+      #moneyByTypeTable.bntg thead th:has(.bn-info-toggle) { white-space: nowrap; }
+      #followupsTable.bntg thead th:has(.bn-info-toggle),
+      #followupsTable.bntg thead th { white-space: nowrap; }
+      #followupsTable.bntg tbody td.bntg-fit { white-space: nowrap; }
+      /* What's missing may be narrow and wrap; the other columns keep to their content so the table fits 1280px. */
+      #followupsTable.bntg :is(thead th, tbody td).bntg-long { min-width: 7rem; }
+      #followupsTable.bntg :is(thead th, tbody td) { padding-left: 6px; padding-right: 6px; }
+    }
 
     /* One plain line under the month bar / above the follow-up rows. */
     .acct-line { margin: var(--bn-space-2) 0 var(--bn-space-3); font-size: var(--bn-text-sm); color: var(--bn-gray-700); line-height: 1.45; }
@@ -748,7 +761,7 @@ Thank you for your cooperation.</textarea>
   </div>
 
   <script src="../scripts/modal-utils.js"></script>
-  <script type="module" src="../scripts/page-bootstrap.js?v=20261223"></script>
-  <script type="module" src="../scripts/manage_payments_sql.js?v=20261230"></script>
+  <script type="module" src="../scripts/page-bootstrap.js?v=20261231"></script>
+  <script type="module" src="../scripts/manage_payments_sql.js?v=20261231"></script>
 </body>
 </html>

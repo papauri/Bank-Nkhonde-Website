@@ -9,7 +9,7 @@
  * No innerHTML with server data: createElement + textContent only.
  */
 import { apiGet, requireSession, listMyGroups, ApiError, redirectToLogin } from "./api.js";
-import { hideIfSingleGroup, formatDateTime, isoSortKey, statusPill, emptyState } from "./ui.js?v=20261217";
+import { hideIfSingleGroup, formatDateTime, isoSortKey, statusPill, emptyState } from "./ui.js?v=20261231";
 import { formatCurrency } from "./utils_financial.js";
 import { attachColumnHelp } from "./column_help.js";
 import { enhanceTable } from "./bn_table_grid.js?v=20261229";
