@@ -969,7 +969,7 @@ function buildFollowupRow(f) {
   for (const s of stampsFor({ behind: f.isOverdue }, { behind: "Has money past its due date." })) nameTd.appendChild(s);
 
   // What's missing: the items with their months, as the cards listed them; Detail opens the split under it.
-  const missTd = cell("What's missing");
+  const missTd = cell("What's missing", "cell-stack");
   const summary = document.createElement("span");
   summary.textContent = missing.length ? shortMissing(missing) : "Nothing missing";
   missTd.appendChild(summary);
@@ -1014,7 +1014,7 @@ function buildFollowupRow(f) {
   // Detail: each missing obligation, split by whether it is actually late (inside the What's missing cell, so the
   // grid still pages and sorts the rows).
   const detail = document.createElement("div");
-  detail.className = "acct-followup-detail";
+  detail.className = "acct-followup-detail cell-detail";
   detail.hidden = true;
   toggleBtn.addEventListener("click", () => {
     detail.hidden = !detail.hidden;
@@ -1331,6 +1331,7 @@ function createPaymentRow(payment, showActions = true) {
   // "hide empty cells on mobile" rule (design-system.css ~922-925) and an
   // empty <td> is simply blank on desktop.
   detailsCell.dataset.label = detailsCell.childNodes.length ? "Details" : "";
+  detailsCell.classList.add("cell-stack");
   row.appendChild(detailsCell);
 
   // DATES_PLAN D2: the month (or year) the payment is for, and when it was paid (same fields as the export).

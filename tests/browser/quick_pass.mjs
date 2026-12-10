@@ -42,6 +42,22 @@ const TARGETED = [
       const rows = box.querySelectorAll('tbody tr').length;
       return { ok: !w.hidden && rows >= 1, detail: (w.hidden ? 'hidden' : 'shown') + ', ' + rows + ' row(s)' };
     })()` },
+  // Owner 2026-12-11: on a phone the opened Detail split was squeezed beside the label, words broken letter by letter.
+  ...[360, 1280].map((vp) => ({ role: 'chair', page: 'manage_payments', vp, name: 'follow-up Detail reads in full at ' + vp, expr: `(() => {
+      const box = document.getElementById('followupsBox');
+      const btn = box && [...box.querySelectorAll('tbody tr button')].find(b => b.textContent.trim() === 'Detail');
+      if (!btn) return { ok: false, detail: 'no Detail button' };
+      btn.click();
+      const d = btn.closest('tr').querySelector('.cell-detail'); const td = d && d.closest('td');
+      if (!d || d.hidden) return { ok: false, detail: 'detail did not open' };
+      const dw = d.getBoundingClientRect().width, tw = td.getBoundingClientRect().width;
+      const items = [...d.querySelectorAll('.followup-detail-item > span:first-child')];
+      const narrow = items.filter(s => s.getBoundingClientRect().width < 90).map(s => s.textContent.slice(0, 20));
+      const cut = getComputedStyle(td).overflow === 'hidden' && td.scrollHeight > td.clientHeight + 1;
+      btn.click();
+      return { ok: (${vp} > 768 || dw >= tw * 0.9) && narrow.length === 0 && !cut,
+        detail: 'detail ' + Math.round(dw) + ' / cell ' + Math.round(tw) + ' px; narrow: ' + (narrow.join(' | ') || 'none') + '; cut: ' + cut };
+    })()` })),
 ];
 // ==============================================================================================
 

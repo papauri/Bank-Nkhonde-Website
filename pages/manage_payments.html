@@ -198,7 +198,8 @@
     .acct-followup-detail[hidden] { display: none; }
     .followup-detail-head { margin: var(--bn-space-1) 0; font-weight: 700; color: var(--bn-gray); }
     .followup-detail-head.is-late { color: var(--bn-danger-dark); }
-    .followup-detail-item { display: flex; justify-content: space-between; gap: var(--bn-space-3); padding: 2px 0; }
+    /* the note drops under the item when the column is narrow, so the item name is never squeezed */
+    .followup-detail-item { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: var(--bn-space-3); padding: 2px 0; }
     .followup-detail-note { color: var(--bn-gray); white-space: nowrap; }
     .followup-detail-total { margin-top: var(--bn-space-1); padding-top: var(--bn-space-1); border-top: 1px dashed var(--bn-rule); font-weight: 700; }
     .acct-followup-more {

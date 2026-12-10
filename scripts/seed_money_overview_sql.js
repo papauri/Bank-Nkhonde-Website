@@ -321,6 +321,7 @@ function createSeedMoneyRow(item) {
     detailsCell.appendChild(penaltyNote);
   }
   detailsCell.dataset.label = detailsCell.childNodes.length ? "Details" : "";
+  detailsCell.classList.add("cell-stack");
   row.appendChild(detailsCell);
 
   return row;

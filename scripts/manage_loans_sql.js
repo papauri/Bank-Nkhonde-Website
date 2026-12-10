@@ -566,6 +566,7 @@ function createPendingPaymentRow(payment) {
     detailsCell.appendChild(link);
   }
   detailsCell.dataset.label = detailsCell.childNodes.length ? "Details" : "";
+  detailsCell.classList.add("cell-stack");
   row.appendChild(detailsCell);
 
   const actionsCell = el("td");

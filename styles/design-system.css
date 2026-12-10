@@ -1004,6 +1004,19 @@ table.data-table tbody tr:last-child td {
     border-bottom: none;
   }
 
+  /* A cell holding more than one line (notes, an opened Detail split): its block parts take the card's full width
+     under the label instead of being squeezed into the narrow column beside it, which broke words letter by
+     letter (owner 2026-12-11, Payments "Who to follow up on" > Detail on a phone). Short parts (a summary, a button)
+     stay on the label's line. */
+  .table-responsive td.cell-stack {
+    flex-wrap: wrap;
+  }
+  .table-responsive td.cell-stack > div {
+    flex: 1 0 100%;
+    min-width: 0;
+    text-align: left;
+  }
+
   /* Hide empty colspan cells on mobile (e.g. tfoot spacers) */
   .table-responsive td[data-label=""],
   .table-responsive td:empty {
@@ -3353,6 +3366,8 @@ html.bntg-locked, html.bntg-locked body { overflow: hidden !important; }
 .bntg-cards tbody td { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; padding: 4px 0; border-bottom: 1px solid var(--bn-gray-100); text-align: right; white-space: normal; word-break: break-word; }
 .bntg-cards tbody td:last-child { border-bottom: 0; }
 .bntg-cards tbody td::before { content: attr(data-label); flex-shrink: 0; max-width: 40%; font-size: var(--bn-text-xs); font-weight: 600; color: var(--bn-gray); text-align: left; white-space: nowrap; }
+.bntg-cards tbody td.cell-stack { flex-wrap: wrap; }
+.bntg-cards tbody td.cell-stack > div { flex: 1 0 100%; min-width: 0; text-align: left; }
 .bntg-cards tbody td[data-label=""], .bntg-cards tbody td:empty { display: none; }
 .bntg-cards tbody td[colspan] { display: block; text-align: center; color: var(--bn-gray); }
 .bntg-cards tbody td[colspan]::before { content: none; }
@@ -3396,6 +3411,10 @@ html.bntg-locked, html.bntg-locked body { overflow: hidden !important; }
   /* never cut (grid): money and other right-aligned figures, nowrap cells, cells that hold row buttons ("?" toggles do not count) */
   .bntg-scroll.bntg-scroll table.bntg.bntg tbody td:is(.cell-right, .num, .cell-nowrap, .bntg-acts, :has(:is(button, .btn):not(.bn-info-toggle))) {
     min-width: 0; max-width: none; overflow: visible; text-overflow: clip;
+  }
+  /* an opened Detail box inside a grid cell (Payments follow-up split) is read in full, not cut to one line */
+  .bntg-scroll.bntg-scroll table.bntg.bntg tbody td:has(> .cell-detail:not([hidden])) {
+    max-width: none; white-space: normal; overflow: visible; text-overflow: clip;
   }
   :is(.bntg-scroll.bntg-scroll table.bntg.bntg, .table-container:not(.bntg-cards) .table.table, .table-container:not(.bntg-cards) table.data-table.data-table, .table-container:not(.bntg-cards) .data-table.data-table table) tbody td:is(.cell-right, .num) {
     text-align: right; font-variant-numeric: tabular-nums;
