@@ -10,6 +10,7 @@ require_once __DIR__ . '/../lib/http.php';
 require_once __DIR__ . '/../lib/session.php';
 require_once __DIR__ . '/../lib/membership.php';
 require_once __DIR__ . '/../lib/mailer.php';
+require_once __DIR__ . '/../lib/validate.php';   // bn_normalize_phone_fields
 require_once __DIR__ . '/../../config/database.php';
 require_once __DIR__ . '/payments.php';        // payment_write_audit
 require_once __DIR__ . '/password_reset.php';  // password_reset_issue, password_reset_mask_email
@@ -356,6 +357,9 @@ if (!function_exists('member_update_contacts_core')) {
      */
     function member_update_contacts_core(PDO $pdo, string $groupId, string $uid, array $fields): ?array
     {
+        // Phone fields must be phone numbers (9-15 digits); stored compact.
+        $fields = bn_normalize_phone_fields($fields);
+
         $updates = [];
         $params = [':groupId' => $groupId, ':uid' => $uid];
 
@@ -495,6 +499,14 @@ if (!function_exists('update_member')) {
         }
         if ($changed === []) {
             json_error('No updatable fields provided.', 422);
+        }
+
+        // Phone fields must be phone numbers; the normalised values are what
+        // both the members row and the users copy below receive.
+        try {
+            $body = bn_normalize_phone_fields($body);
+        } catch (BnRefusal $e) {
+            json_error($e->publicMessage, $e->httpCode);
         }
 
         // users-only personal fields (S1), validated before any write.
@@ -936,7 +948,11 @@ if (!function_exists('create_member')) {
         $groupId = (string) ($body['groupId'] ?? '');
         $email = trim((string) ($body['email'] ?? ''));
         $fullName = trim((string) ($body['fullName'] ?? ''));
-        $phone = member_optional_text($body['phone'] ?? null);
+        try {
+            $phone = bn_phone_normalize($body['phone'] ?? null, 'Phone');
+        } catch (BnRefusal $e) {
+            json_error($e->publicMessage, $e->httpCode);
+        }
         $role = (string) ($body['role'] ?? 'member');
 
         if ($groupId === '') {

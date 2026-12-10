@@ -16,6 +16,7 @@ require_once __DIR__ . '/../lib/http.php';
 require_once __DIR__ . '/../lib/session.php';
 require_once __DIR__ . '/../lib/password.php';
 require_once __DIR__ . '/../lib/uploads.php';
+require_once __DIR__ . '/../lib/validate.php';   // bn_normalize_phone_fields
 require_once __DIR__ . '/../../config/database.php';
 require_once __DIR__ . '/password_reset.php';
 
@@ -132,6 +133,13 @@ if (!function_exists('update_profile')) {
     {
         $user = require_auth();
         $body = read_json_body();
+
+        // Phone fields must be phone numbers (9-15 digits); stored compact.
+        try {
+            $body = bn_normalize_phone_fields($body);
+        } catch (BnRefusal $e) {
+            json_error($e->publicMessage, $e->httpCode);
+        }
 
         $updates = [];
         $params = [':uid' => (string) $user['uid']];

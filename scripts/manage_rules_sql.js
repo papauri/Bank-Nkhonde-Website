@@ -23,6 +23,7 @@ import {updateActiveNav, showToast as showSharedToast} from "./nav_sql.js?v=2026
 import {imageProblem, postImageForm, safeLocalPath} from "./image_upload.js?v=20261204";
 import {attachAmountInput, setAmountValue, plainAmountText} from "./amount_input.js?v=20261213";
 import {formatDateTime} from "./ui.js?v=20261231";
+import {checkFields} from "./field_check.js?v=20261210";
 
 /** The money boxes of Group settings (amounts, not rates or days): commas on screen, plain text on save. */
 const MONEY_FIELD_IDS = [
@@ -521,6 +522,12 @@ function collectPenaltySettings(rulesUpdate) {
 
 async function saveGovernanceSettings() {
   if (!selectedGroupId) return;
+  // No <form> here, so the browser never checks these number fields itself: a typo such as "1e"
+  // would otherwise read as blank and silently clear the setting.
+  if (!checkFields(document.getElementById("governanceTab") || document)) {
+    showToast("Fix the fields marked in red first.", "error");
+    return;
+  }
 
   showSpinner(true);
   try {

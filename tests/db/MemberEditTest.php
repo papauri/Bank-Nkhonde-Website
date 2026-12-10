@@ -95,14 +95,14 @@ function bn_me_new_email(string $tag): string
 bn_test('admin_edits_all_personal_details_with_audit_names_only_and_a_notice', function () {
     bn_with_env(bn_mail_env(), function () {
         $f = bn_me_group('ME edit');
-        $body = ['groupId' => $f['g'], 'uid' => $f['target'], 'phone' => ' 0991 222 ', 'address' => 'Plot 9, Area 47',
+        $body = ['groupId' => $f['g'], 'uid' => $f['target'], 'phone' => ' 0991 222 333 ', 'address' => 'Plot 9, Area 47',
             'nationality' => 'Malawian', 'occupation' => 'Teacher', 'dateOfBirth' => '1990-05-01', 'idNumber' => 'ID-SECRET-9'];
         $d = bn_call('update_member', $f['admin'], [], $body, 200, 'admin edits details');
         bn_assert_same($f['target'], $d['uid'], 'returns the members row');
-        bn_assert_same('0991 222', $d['phone'], 'members.phone');
+        bn_assert_same('0991222333', $d['phone'], 'members.phone (stored compact)');
 
         $u = bn_me_user($f['target']);
-        bn_assert_same(['0991 222', 'Plot 9, Area 47', 'Malawian', 'Teacher', '1990-05-01 00:00:00', 'ID-SECRET-9'],
+        bn_assert_same(['0991222333', 'Plot 9, Area 47', 'Malawian', 'Teacher', '1990-05-01 00:00:00', 'ID-SECRET-9'],
             [$u['phone'], $u['address'], $u['nationality'], $u['occupation'], $u['dateOfBirth'], $u['idNumber']],
             'users row (phone mirrored, users-only fields stored)');
 
@@ -166,7 +166,7 @@ bn_test('admin_edit_gates_member_403_and_plain_admin_cannot_edit_the_chair', fun
     bn_call('update_member', null, [], $body, 401, 'anonymous');
     bn_assert_same(null, bn_me_user($f['target'])['address'], 'nothing written');
 
-    $chairBody = ['groupId' => $f['g'], 'uid' => $f['chair'], 'phone' => '0888'];
+    $chairBody = ['groupId' => $f['g'], 'uid' => $f['chair'], 'phone' => '0888123456'];
     $e = bn_call('update_member', $f['admin'], [], $chairBody, 403, 'admin edits the chair');
     bn_assert_same("Only the chair can change a chair's details.", $e['error'], 'plain message');
     bn_call('update_member', $f['treasurer'], [], $chairBody, 403, 'treasurer edits the chair');
@@ -428,7 +428,7 @@ bn_test('admin_edit_of_a_person_in_two_groups_never_touches_the_shared_users_row
     $aBefore = $rowA();
 
     // The repro: A's admin sets address + date of birth (and a phone) for a person also in B.
-    $e = bn_call('update_member', $f['admin'], [], ['groupId' => $f['g'], 'uid' => $t, 'phone' => '0999',
+    $e = bn_call('update_member', $f['admin'], [], ['groupId' => $f['g'], 'uid' => $t, 'phone' => '0999123456',
         'address' => 'X', 'dateOfBirth' => '1990-01-01'], 409, 'users fields of a two-group person');
     bn_assert_same(MEMBER_SHARED_USERS_REFUSAL, $e['error'], 'plain message');
     bn_call('update_member', $f['admin'], [], ['groupId' => $f['g'], 'uid' => $t, 'nextOfKinName' => 'K'], 409,
@@ -445,7 +445,7 @@ bn_test('admin_edit_of_a_person_in_two_groups_never_touches_the_shared_users_row
     // The Sheet path goes through the same core guard.
     $caught = null;
     try {
-        member_update_contacts_core(bn_pdo(), $f['g'], $t, ['nextOfKinPhone' => '0881']);
+        member_update_contacts_core(bn_pdo(), $f['g'], $t, ['nextOfKinPhone' => '0881123456']);
     } catch (Throwable $x) {
         $caught = $x;
     }
@@ -453,8 +453,8 @@ bn_test('admin_edit_of_a_person_in_two_groups_never_touches_the_shared_users_row
 
     // Name / phone / WhatsApp change only A's members row.
     bn_call('update_member', $f['admin'], [], ['groupId' => $f['g'], 'uid' => $t, 'fullName' => 'Renamed in A',
-        'phone' => '0991'], 200, 'name + phone for a two-group person');
-    bn_assert_same(['Renamed in A', '0991'], array_values($rowA()), "A's members row");
+        'phone' => '0991123456'], 200, 'name + phone for a two-group person');
+    bn_assert_same(['Renamed in A', '0991123456'], array_values($rowA()), "A's members row");
     bn_assert_same('[TEST] extra', bn_row('SELECT fullName FROM members WHERE groupId = :g AND uid = :u',
         [':g' => $gB, ':u' => $t])['fullName'], "B's members row unchanged");
     $u = bn_row('SELECT fullName, phone FROM users WHERE uid = :u', [':u' => $t]);

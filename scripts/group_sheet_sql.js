@@ -28,16 +28,16 @@
  */
 
 import {apiGet, apiPost, requireSession, listMyGroups, ApiError, redirectToLogin} from "./api.js";
-import {createSheetGrid, parseAmountText} from "./sheet_grid.js?v=20261213";
+import {createSheetGrid, parseAmountText} from "./sheet_grid.js?v=20261233";
 import {hideIfSingleGroup} from "./ui.js?v=20261231";
 import {stampWords} from "./breakdown_data.js?v=20261228";
 
 const ADMIN_ROLES = ["admin", "senior_admin", "treasurer"];
 const MEMBER_FIELDS = [
-  {key: "phone", label: "Phone", help: "The member's phone number in this group (up to 20 characters)."},
-  {key: "whatsappNumber", label: "WhatsApp", help: "The member's WhatsApp number in this group (up to 20 characters)."},
+  {key: "phone", label: "Phone", type: "phone", help: "The member's phone number in this group: 9 to 15 digits, may start with +."},
+  {key: "whatsappNumber", label: "WhatsApp", type: "phone", help: "The member's WhatsApp number in this group: 9 to 15 digits, may start with +."},
   {key: "nextOfKinName", label: "Next of kin", help: "Name of the person to contact for this member. Stored on the person, so it shows in all their groups."},
-  {key: "nextOfKinPhone", label: "Next of kin phone", help: "Phone number of the next of kin (up to 20 characters). Stored on the person."},
+  {key: "nextOfKinPhone", label: "Next of kin phone", type: "phone", help: "Phone number of the next of kin: 9 to 15 digits, may start with +. Stored on the person."},
   {key: "nextOfKinRelationship", label: "Relationship", help: "How the next of kin is related to the member, e.g. Spouse (up to 100 characters). Stored on the person."},
 ];
 const SHORT_LOCK_TEXT = {
@@ -526,7 +526,7 @@ async function loadMembers() {
   });
   if (!M.grid) {
     const columns = [{key: "name", label: "Member", type: "text", width: 150, help: "Every member of the group. Names are changed in Members, not here."}]
-      .concat(MEMBER_FIELDS.map((f) => ({key: f.key, label: f.label, type: "text", width: 150, help: f.help})));
+      .concat(MEMBER_FIELDS.map((f) => ({key: f.key, label: f.label, type: f.type || "text", width: 150, help: f.help})));
     M.grid = createSheetGrid($("gsMembersGrid"), {
       columns,
       rows,

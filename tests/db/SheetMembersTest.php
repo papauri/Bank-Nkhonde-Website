@@ -183,21 +183,22 @@ bn_test('sheet_members_over_length_is_refused_and_nothing_written', function () 
     $before = bn_sm_row($c->groupId, $m);
     $audit0 = bn_sm_audit_count($c->groupId);
 
+    // Phone cells: more than 15 digits (or letters, or too few digits) is not a phone number.
     $cases = [
-        ['phone', str_repeat('1', 21), 20],
-        ['whatsappNumber', str_repeat('2', 21), 20],
-        ['nextOfKinName', str_repeat('é', 256), 255],
-        ['nextOfKinPhone', str_repeat('3', 21), 20],
-        ['nextOfKinRelationship', str_repeat('r', 101), 100],
+        ['phone', str_repeat('1', 21), 'Phone is not a valid phone number. ' . BN_PHONE_HINT],
+        ['whatsappNumber', str_repeat('2', 16), 'WhatsApp number is not a valid phone number. ' . BN_PHONE_HINT],
+        ['nextOfKinName', str_repeat('é', 256), 'nextOfKinName is too long (at most 255 characters).'],
+        ['nextOfKinPhone', '0991-abc-123', 'Next of kin phone is not a valid phone number. ' . BN_PHONE_HINT],
+        ['phone', '09912345', 'Phone is not a valid phone number. ' . BN_PHONE_HINT],
+        ['nextOfKinRelationship', str_repeat('r', 101), 'nextOfKinRelationship is too long (at most 100 characters).'],
     ];
-    foreach ($cases as [$field, $value, $max]) {
+    foreach ($cases as [$field, $value, $message]) {
         $other = $field === 'phone' ? 'whatsappNumber' : 'phone';
         $d = bn_sm_save($c->chair, $c->groupId, 'save', [
             bn_sm_ch($m, $other, '0880000000'),
             bn_sm_ch($m, $field, $value),
-        ], bn_sm_uuid(), 200, "{$field} too long");
-        bn_assert_same("refused: {$field} is too long (at most {$max} characters).", $d['rows'][1]['result'],
-            "{$field} refused");
+        ], bn_sm_uuid(), 200, "{$field} refused");
+        bn_assert_same("refused: {$message}", $d['rows'][1]['result'], "{$field} refusal text");
     }
     bn_assert_same($before, bn_sm_row($c->groupId, $m), 'nothing written');
     bn_assert_same($audit0, bn_sm_audit_count($c->groupId), 'no audit row');
@@ -205,12 +206,12 @@ bn_test('sheet_members_over_length_is_refused_and_nothing_written', function () 
     // The boundary: exactly the column width saves; characters, not bytes
     // (255 x 'é' is 510 bytes and fits varchar(255) utf8mb4).
     bn_sm_save($c->chair, $c->groupId, 'save', [
-        bn_sm_ch($m, 'phone', str_repeat('1', 20)),
+        bn_sm_ch($m, 'phone', '+265 991 234 567'),
         bn_sm_ch($m, 'nextOfKinName', str_repeat('é', 255)),
         bn_sm_ch($m, 'nextOfKinRelationship', str_repeat('r', 100)),
     ], bn_sm_uuid(), 201, 'exactly the widths');
     $row = bn_sm_row($c->groupId, $m);
-    bn_assert_same([str_repeat('1', 20), str_repeat('é', 255), str_repeat('r', 100)],
+    bn_assert_same(['+265991234567', str_repeat('é', 255), str_repeat('r', 100)],
         [$row['phone'], $row['nextOfKinName'], $row['nextOfKinRelationship']], 'stored at full width');
 });
 
@@ -355,19 +356,22 @@ bn_test('members_update_same_behaviour_through_the_core', function () use ($bnSm
     $c = bn_sm_ctx($bnSm);
     $m = bn_fixture_member($c->groupId, 'member', 'Update');
 
-    $d = bn_call('update_member', $c->chair, [], ['groupId' => $c->groupId, 'uid' => $m, 'phone' => ' 0991 ',
+    $d = bn_call('update_member', $c->chair, [], ['groupId' => $c->groupId, 'uid' => $m, 'phone' => ' 0991 234 567 ',
         'nextOfKinName' => 'Kin', 'idNumber' => 'ID-1'], 200, 'members + KYC fields');
-    bn_assert_same('0991', $d['phone'], 'returns the members row');
+    bn_assert_same('0991234567', $d['phone'], 'returns the members row (stored compact)');
     bn_assert_same($m, $d['uid'], 'row uid');
     bn_assert_true(!array_key_exists('nextOfKinName', $d), 'the response is the members row, as before');
     $row = bn_sm_row($c->groupId, $m);
-    bn_assert_same(['0991', 'Kin', 'ID-1'], [$row['phone'], $row['nextOfKinName'], $row['idNumber']], 'stored');
+    bn_assert_same(['0991234567', 'Kin', 'ID-1'], [$row['phone'], $row['nextOfKinName'], $row['idNumber']], 'stored');
 
     $before = bn_sm_row($c->groupId, $m);
     $e = bn_call('update_member', $c->chair, [], ['groupId' => $c->groupId, 'uid' => $m,
         'phone' => str_repeat('9', 21)], 422, 'over-long phone (was a 500)');
-    bn_assert_same('phone is too long (at most 20 characters).', $e['error'], 'over-long message');
-    bn_call('update_member', $c->chair, [], ['groupId' => $c->groupId, 'uid' => $m, 'phone' => '0992',
+    bn_assert_same('Phone is not a valid phone number. ' . BN_PHONE_HINT, $e['error'], 'over-long message');
+    $e = bn_call('update_member', $c->chair, [], ['groupId' => $c->groupId, 'uid' => $m,
+        'whatsappNumber' => '09912'], 422, 'too few digits');
+    bn_assert_same('WhatsApp number is not a valid phone number. ' . BN_PHONE_HINT, $e['error'], 'short number message');
+    bn_call('update_member', $c->chair, [], ['groupId' => $c->groupId, 'uid' => $m, 'phone' => '0992123456',
         'nextOfKinRelationship' => str_repeat('r', 101)], 422, 'over-long KYC field with a valid phone');
     bn_assert_same($before, bn_sm_row($c->groupId, $m), 'a 422 writes nothing (not even the valid phone)');
 
@@ -383,7 +387,7 @@ bn_test('members_update_same_behaviour_through_the_core', function () use ($bnSm
     $e = bn_call('update_member', $c->chair, [], ['groupId' => $c->groupId, 'uid' => $m, 'fullName' => '  '],
         422, 'empty fullName');
     bn_assert_same('fullName cannot be empty.', $e['error'], 'fullName message');
-    $e = bn_call('update_member', $c->chair, [], ['groupId' => $c->groupId, 'uid' => 'test_nobody', 'phone' => '1'],
+    $e = bn_call('update_member', $c->chair, [], ['groupId' => $c->groupId, 'uid' => 'test_nobody', 'phone' => '0991234567'],
         404, 'not a member');
     bn_assert_same('Member not found.', $e['error'], '404 message');
     bn_call('update_member', $c->chair, [], ['groupId' => '', 'uid' => $m, 'phone' => '1'], 422, 'no groupId');
@@ -402,8 +406,8 @@ bn_test('member_update_contacts_core_throws_bnrefusal_and_emits_nothing', functi
     $c = bn_sm_ctx($bnSm);
     $m = bn_fixture_member($c->groupId, 'member', 'Core direct');
     $cases = [
-        [['phone' => str_repeat('1', 21)], 422, 'phone is too long (at most 20 characters).'],
-        [['nextOfKinPhone' => str_repeat('1', 21)], 422, 'nextOfKinPhone is too long (at most 20 characters).'],
+        [['phone' => str_repeat('1', 21)], 422, 'Phone is not a valid phone number. ' . BN_PHONE_HINT],
+        [['nextOfKinPhone' => str_repeat('1', 21)], 422, 'Next of kin phone is not a valid phone number. ' . BN_PHONE_HINT],
         [[], 422, 'No updatable fields provided.'],
         [['role' => 'admin', 'status' => 'inactive'], 422, 'No updatable fields provided.'],
         [['fullName' => ' '], 422, 'fullName cannot be empty.'],
@@ -424,7 +428,7 @@ bn_test('member_update_contacts_core_throws_bnrefusal_and_emits_nothing', functi
     $GLOBALS['__bn_first'] = null;
     $caught = null;
     try {
-        member_update_contacts_core(bn_pdo(), $c->groupId, 'test_nobody', ['phone' => '1']);
+        member_update_contacts_core(bn_pdo(), $c->groupId, 'test_nobody', ['phone' => '0991234567']);
     } catch (Throwable $t) {
         $caught = $t;
     }

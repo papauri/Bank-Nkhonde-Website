@@ -29,6 +29,12 @@
   reads from `.env`. The owner deploys; we stop at push.
 - **Constraint:** no edits to `msp-control-panel` or the hotel repos from this project's sessions. Panel-side work
   (per-group subscriptions in the signed licence answer) is written as a SPEC/handover for a panel session.
+- **2026-12-10, data validation.** Owner: "Make sure there is data validation ... numbers, phone numbers, emails, when
+  editing even in cells." Assumption made: a phone is 9 to 15 digits, optional leading `+`, spaces/dashes/dots/brackets
+  allowed when typing, stored compact (`+265991234567`); blank stays allowed where the field is optional. One rule:
+  `api/lib/validate.php` (server gate: profile, members.update, Sheet member cells, members.create, loan guarantors)
+  and `scripts/field_check.js` (live message under every tel/email/number field, loaded by page-bootstrap; Sheet phone
+  cells use it too). Emails and money/number fields were already refused server-side; unchanged.
 
 ## How to test safely
 - Local: `php -S 127.0.0.1:8000` in this folder. It talks to the TEST DB above.

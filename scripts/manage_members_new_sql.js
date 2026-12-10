@@ -763,7 +763,7 @@ function buildKycDetails(member) {
   details.appendChild(note);
 
   KYC_FIELD_DEFS.forEach(([id, memberKey, label]) => {
-    details.appendChild(textField(id, label, member[memberKey] || ""));
+    details.appendChild(textField(id, label, member[memberKey] || "", /Phone$/.test(memberKey) ? "tel" : "text"));
   });
 
   return details;

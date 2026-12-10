@@ -16,6 +16,7 @@
 require_once __DIR__ . '/../lib/http.php';
 require_once __DIR__ . '/../lib/session.php';
 require_once __DIR__ . '/../lib/money.php';
+require_once __DIR__ . '/../lib/validate.php';   // bn_phone_normalize (guarantor phones)
 require_once __DIR__ . '/../../config/database.php';
 // member_arrears_penalties_minor() — the loan eligibility gate/preview needs
 // a member's contribution arrears/penalty standing, computed the same way
@@ -1570,9 +1571,14 @@ if (!function_exists('loan_validate_guarantors')) {
                   ['guarantor2Name', 'guarantor2Phone', 'guarantor2Relationship']] as $keys) {
             [$nameKey, $phoneKey, $relKey] = $keys;
             $name = loan_optional_text($body[$nameKey] ?? null);
+            try {
+                $phone = bn_phone_normalize($body[$phoneKey] ?? null, BN_PHONE_FIELD_LABELS[$phoneKey]);
+            } catch (BnRefusal $e) {
+                json_error($e->publicMessage, $e->httpCode);
+            }
             $slots[] = [
                 'name' => $name,
-                'phone' => loan_optional_text($body[$phoneKey] ?? null),
+                'phone' => $phone,
                 'relationship' => loan_optional_text($body[$relKey] ?? null),
             ];
         }

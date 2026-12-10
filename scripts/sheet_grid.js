@@ -15,9 +15,10 @@
  *                                          "abc" -> error.
  *
  * ---- createSheetGrid(container, options) -> grid ------------------------------------------------
- *   options.columns   [{key, label, type?: 'text'|'amount'|'status', width?: px, help?: string}]
+ *   options.columns   [{key, label, type?: 'text'|'amount'|'phone'|'status', width?: px, help?: string}]
  *                     The first column is the sticky row header. 'amount' cells are validated through
- *                     parseAmountText; 'status' columns get a drop-down filter; others a text filter.
+ *                     parseAmountText; 'phone' cells through checkPhone (blank allowed, stored compact
+ *                     "0991234567"); 'status' columns get a drop-down filter; others a text filter.
  *                     `help` text is shown behind a small "?" next to the column title.
  *   options.rows      [{id, values:{[colKey]: string}, total?: string, locked?: boolean, ...anything}]
  *   options.cellView(row, col, value) -> string | {text, title?, className?}   optional display override
@@ -54,6 +55,7 @@
  */
 
 import { attachAmountInput, formatAmountText } from './amount_input.js?v=20261213';
+import { checkPhone } from './field_check.js?v=20261210';
 
 // ---------------------------------------------------------------------------------------------
 // Pure helpers (no DOM)
@@ -289,6 +291,10 @@ export function createSheetGrid(container, options = {}) {
       const p = parseAmountText(v);
       if (!p.ok) return { ok: false, reason: 'invalid', message: p.error };
       v = p.value;
+    } else if (col.type === 'phone') {
+      const p = checkPhone(v);   // blank clears the number; otherwise 9-15 digits, stored compact
+      if (!p.ok) return { ok: false, reason: 'invalid', message: p.error };
+      v = p.value;
     }
     const old = entry.values[col.key] == null ? '' : String(entry.values[col.key]);
     if (v === old) return { ok: true, changed: false };
@@ -505,6 +511,7 @@ export function createSheetGrid(container, options = {}) {
     input.setAttribute('aria-label', 'Edit ' + (col.label == null ? col.key : col.label));
     input.value = initial != null ? initial : (entry.values[col.key] == null ? '' : String(entry.values[col.key]));
     if (col.type === 'amount') attachAmountInput(input);   // commas as you type; added before the grid's own blur handler
+    if (col.type === 'phone') input.inputMode = 'tel';     // phone keypad on mobiles
     td.replaceChildren(input);
     editing = { entry, c: p.c, td, input };
     input.addEventListener('keydown', (e) => {
