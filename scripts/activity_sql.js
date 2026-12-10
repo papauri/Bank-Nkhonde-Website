@@ -12,7 +12,7 @@ import { apiGet, requireSession, listMyGroups, ApiError, redirectToLogin } from 
 import { hideIfSingleGroup, formatDateTime, isoSortKey, statusPill, emptyState } from "./ui.js?v=20261217";
 import { formatCurrency } from "./utils_financial.js";
 import { attachColumnHelp } from "./column_help.js";
-import { enhanceTable } from "./bn_table_grid.js?v=20261228";
+import { enhanceTable } from "./bn_table_grid.js?v=20261229";
 
 const STATUS = {
   counted: ["Counted", "success"],

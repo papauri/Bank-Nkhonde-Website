@@ -322,6 +322,54 @@ if (!function_exists('loan_max_amount_minor')) {
     }
 }
 
+if (!function_exists('member_loan_limits')) {
+    /**
+     * LIMITS_PLAN (owner 2026-12-10): the limits that apply to ONE member, and
+     * where each comes from. members.maxLoanAmount / maxActiveLoans set by an
+     * admin win (higher or lower than the group); NULL = the group's rule.
+     * ONE reader for request, approval and loans.eligibility. force_loan keeps
+     * the group rule (S4).
+     *
+     * A stored member amount of 0 or less cannot be written (members.loanLimits
+     * refuses it, S6); if one were ever there it is read as "not set".
+     *
+     * @return array{maxAmountMinor:?int, maxAmountSource:string, maxActive:int, maxActiveSource:string}
+     *         maxAmountMinor null = no cap. Sources are 'member' or 'group'.
+     */
+    function member_loan_limits(PDO $pdo, string $groupId, string $uid, ?array $rules): array
+    {
+        $stmt = $pdo->prepare(
+            'SELECT maxLoanAmount, maxActiveLoans FROM members WHERE groupId = :groupId AND uid = :uid LIMIT 1'
+        );
+        $stmt->execute([':groupId' => $groupId, ':uid' => $uid]);
+        $row = $stmt->fetch() ?: [];
+
+        $limits = [
+            'maxAmountMinor' => loan_max_amount_minor($rules),
+            'maxAmountSource' => 'group',
+            'maxActive' => (int) ($rules['loanRulesMaxActiveLoansByMember'] ?? LOAN_FALLBACK_MAX_ACTIVE_LOANS),
+            'maxActiveSource' => 'group',
+        ];
+
+        $rawAmount = $row['maxLoanAmount'] ?? null;
+        if ($rawAmount !== null && trim((string) $rawAmount) !== '') {
+            $memberMinor = money_to_minor(trim((string) $rawAmount));
+            if ($memberMinor > 0) {
+                $limits['maxAmountMinor'] = $memberMinor;
+                $limits['maxAmountSource'] = 'member';
+            }
+        }
+
+        $rawCount = $row['maxActiveLoans'] ?? null;
+        if ($rawCount !== null && (int) $rawCount >= 1) {
+            $limits['maxActive'] = (int) $rawCount;
+            $limits['maxActiveSource'] = 'member';
+        }
+
+        return $limits;
+    }
+}
+
 if (!function_exists('loan_guard_loans_enabled')) {
     /**
      * D1: a savings-only club (loansEnabled = 0) gives no new loans. A group
@@ -1353,9 +1401,12 @@ if (!function_exists('request_loan')) {
         // money. Null = not given (older form), the loan behaves as before.
         $targetMonth = loan_validate_target_month($body['targetMonth'] ?? null, $rules);
 
-        $maxAmountMinor = loan_max_amount_minor($rules);
+        // LIMITS_PLAN: this member's own limits (or the group's), the same
+        // helper approval and loans.eligibility read.
+        $limits = member_loan_limits($pdo, $groupId, (string) $caller['uid'], $rules);
+        $maxAmountMinor = $limits['maxAmountMinor'];
         if ($maxAmountMinor !== null && $principalMinor > $maxAmountMinor) {
-            json_error('principalAmount exceeds the maximum loan amount for this group.', 422);
+            json_error('Your limit is ' . loan_format_mwk($maxAmountMinor) . ' per loan.', 422);
         }
 
         // Amount-banded term bounds — the SAME helper used by force_loan() and
@@ -1373,7 +1424,7 @@ if (!function_exists('request_loan')) {
         // Single source of truth shared with loans.eligibility (loan_eligibility_endpoint)
         // — the modal preview and this server-side gate can never disagree.
         $standing = loan_member_standing($pdo, $groupId, (string) $caller['uid']);
-        $eligibility = loan_eligibility_check($rules, $standing);
+        $eligibility = loan_eligibility_check($rules, $standing, $limits);
         if (!$eligibility['eligible']) {
             json_error(implode(' ', $eligibility['reasons']), 409);
         }
@@ -1697,15 +1748,19 @@ if (!function_exists('loan_eligibility_check')) {
      *                            falls back to LOAN_FALLBACK_MAX_ACTIVE_LOANS
      *                            and no arrears/penalty requirement).
      * @param array      $standing loan_member_standing() output.
+     * @param array|null $limits  member_loan_limits() output (LIMITS_PLAN); null =
+     *                            the group's rule, as before.
      * @return array{eligible: bool, reasons: string[]}
      */
-    function loan_eligibility_check(?array $rules, array $standing): array
+    function loan_eligibility_check(?array $rules, array $standing, ?array $limits = null): array
     {
         $reasons = [];
 
-        $maxActive = (int) ($rules['loanRulesMaxActiveLoansByMember'] ?? LOAN_FALLBACK_MAX_ACTIVE_LOANS);
+        $maxActive = $limits !== null
+            ? (int) $limits['maxActive']
+            : (int) ($rules['loanRulesMaxActiveLoansByMember'] ?? LOAN_FALLBACK_MAX_ACTIVE_LOANS);
         if ((int) $standing['activeLoanCount'] >= $maxActive) {
-            $reasons[] = 'You already have the maximum number of active loans allowed.';
+            $reasons[] = 'You may have at most ' . $maxActive . ($maxActive === 1 ? ' loan' : ' loans') . ' at once.';
         }
 
         $requireArrearsCleared = (int) ($rules['requireArrearsClearedBeforeLoan'] ?? 0) === 1;
@@ -1767,7 +1822,9 @@ if (!function_exists('loan_eligibility_endpoint')) {
         }
 
         $standing = loan_member_standing($pdo, $groupId, $targetUid);
-        $eligibility = loan_eligibility_check($rules, $standing);
+        // LIMITS_PLAN: the TARGET member's limits (the uid-override for admins).
+        $limits = member_loan_limits($pdo, $groupId, $targetUid, $rules);
+        $eligibility = loan_eligibility_check($rules, $standing, $limits);
 
         // P3-12: each loan's all-in owed today, from the same read-safe helper
         // loans.list/get use (null + totalOwedError on a set-up fault).
@@ -1790,14 +1847,18 @@ if (!function_exists('loan_eligibility_endpoint')) {
             'totalRemaining' => money_from_minor((int) $standing['totalRemainingMinor']),
             'arrears' => money_from_minor((int) $standing['arrearsMinor']),
             'penalties' => money_from_minor((int) $standing['penaltiesMinor']),
-            'maxActiveLoans' => (int) ($rules['loanRulesMaxActiveLoansByMember'] ?? LOAN_FALLBACK_MAX_ACTIVE_LOANS),
+            'maxActiveLoans' => $limits['maxActive'],
             // J7 — the ceiling on a single request, so a member can see what they
-            // may ask for before they ask. NULL when the group sets no cap: an
+            // may ask for before they ask. NULL when there is no cap: an
             // absent limit is not a limit of zero, and must not render as one.
-            // 0.00 is the stored "no cap" (loan_max_amount_minor()).
-            'maxLoanAmount' => loan_max_amount_minor($rules) === null
+            // 0.00 is the stored group "no cap" (loan_max_amount_minor()).
+            // LIMITS_PLAN: this member's own limit when an admin set one.
+            'maxLoanAmount' => $limits['maxAmountMinor'] === null
                 ? null
-                : money_from_minor((int) loan_max_amount_minor($rules)),
+                : money_from_minor((int) $limits['maxAmountMinor']),
+            // 'member' = an admin set this member's own limit; 'group' = the group's rule.
+            'maxLoanAmountSource' => $limits['maxAmountSource'],
+            'maxActiveLoansSource' => $limits['maxActiveSource'],
             'requireArrearsCleared' => (int) ($rules['requireArrearsClearedBeforeLoan'] ?? 0) === 1,
             'requirePenaltiesCleared' => (int) ($rules['requirePenaltiesClearedBeforeLoan'] ?? 0) === 1,
             // The guarantor policy, from the SAME helper the request gate uses,
@@ -1820,7 +1881,7 @@ if (!function_exists('loan_eligibility_endpoint')) {
         ];
 
         // DATES_PLAN D1: what the member can ask for right now = the smaller of
-        // the group cap (null = no cap) and what the group can lend, from the
+        // the member's limit per loan (null = no cap) and what the group can lend, from the
         // SAME helper as payments.groupMoney (max(0, cash)). Advisory only; it
         // never changes eligible/reasons. A cash figure that cannot be worked
         // out gives null here, never a failed eligibility read.
@@ -1830,7 +1891,7 @@ if (!function_exists('loan_eligibility_endpoint')) {
         } catch (Throwable $e) {
             $groupCanLendMinor = null;
         }
-        $askCapMinor = loan_max_amount_minor($rules);
+        $askCapMinor = $limits['maxAmountMinor'];
         $response['groupCanLend'] = $groupCanLendMinor === null ? null : money_from_minor($groupCanLendMinor);
         $response['canAskUpTo'] = $groupCanLendMinor === null
             ? null
@@ -1852,7 +1913,7 @@ if (!function_exists('loan_eligibility_endpoint')) {
                 // max either. Clamped BEFORE the term bounds below, since the
                 // amount band (loan_term_bounds_for_principal()) reads the
                 // principal that will actually be requested.
-                $previewMaxMinor = loan_max_amount_minor($rules);
+                $previewMaxMinor = $limits['maxAmountMinor'];
                 if ($previewMaxMinor !== null && $previewPrincipalMinor > $previewMaxMinor) {
                     $previewPrincipalMinor = $previewMaxMinor;
                 }
@@ -1964,6 +2025,27 @@ if (!function_exists('approve_loan')) {
 
         $rules = loan_fetch_group_rules($pdo, (string) $loan['groupId']);
         loan_guard_calculation_method($rules);
+
+        // LIMITS_PLAN S1 + S2 (new at approval): the BORROWER's limits, never
+        // the approver's, with the amount actually being lent. This loan is
+        // pending, so loan_member_standing() counts it; it is left out here,
+        // or a member allowed 1 loan could never have their own loan approved.
+        $borrowerId = (string) $loan['borrowerId'];
+        $limits = member_loan_limits($pdo, (string) $loan['groupId'], $borrowerId, $rules);
+        if ($limits['maxAmountMinor'] !== null && $approvedMinor > $limits['maxAmountMinor']) {
+            json_error("The borrower's limit is " . loan_format_mwk($limits['maxAmountMinor'])
+                . ' per loan. Approve a smaller amount or change their limit.', 422);
+        }
+        $otherActive = 0;
+        foreach (loan_member_standing($pdo, (string) $loan['groupId'], $borrowerId)['activeLoans'] as $active) {
+            if ((string) $active['loanId'] !== $loanId) {
+                $otherActive++;
+            }
+        }
+        if ($otherActive >= $limits['maxActive']) {
+            json_error('The borrower may have at most ' . $limits['maxActive']
+                . ($limits['maxActive'] === 1 ? ' loan' : ' loans') . ' at once.', 409);
+        }
 
         // D2 re-checked at approval with the amount actually being lent; this
         // loan is excluded from "already owed" and counted once as the new one.

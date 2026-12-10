@@ -55,7 +55,7 @@ import { attachAmountInput, setAmountValue, plainAmountText } from "./amount_inp
 import { attachCardInfo, infoContent, pageStatInfo } from "./card_info.js";
 import { renderQuickAmounts, renderUpcomingInstalments, actionBarRight, hideIfSingleGroup, formatDateTime, isoSortKey } from "./ui.js?v=20261217";
 import { getParam, setParam, bindCardLinks, setTabCount, markTabSelected, makeRowClickable } from "./bn_list_ui.js";
-import { enhanceTable } from "./bn_table_grid.js?v=20261228";
+import { enhanceTable } from "./bn_table_grid.js?v=20261229";
 import { setBreakdown, stampsFor } from "./breakdown_data.js?v=20261228";
 
 // ── Global state ────────────────────────────────────────────────────────────
@@ -116,7 +116,7 @@ const spinner = () => document.getElementById("spinner");
  * @return {Promise<void>}
  */
 /**
- * DATES_PLAN D2: "Last paid" and "Next due" headings before "Actions". The page HTML is shared with a restyle, so
+ * DATES_PLAN D2: the "Next due" heading before "Actions" ("Last paid" is in the Repaid cell's hover slip since 2026-12-10). The page HTML is shared with a restyle, so
  * they are added here (once) before the grid reads the head.
  * @param {?HTMLTableElement} table
  */
@@ -124,7 +124,7 @@ function addLoanDateHeads(table) {
   const row = table && table.tHead && table.tHead.rows[0];
   const actions = row && row.cells[row.cells.length - 1];
   if (!actions || row.querySelector("th[data-d2]")) return;
-  for (const label of ["Last paid", "Next due"]) {
+  for (const label of ["Next due"]) {
     const th = document.createElement("th");
     th.dataset.d2 = "date";
     th.textContent = label;
@@ -142,7 +142,7 @@ export async function init() {
   if (pendingPaymentsTable) enhanceTable(pendingPaymentsTable, { label: "Pending loan payments", defaultSort: { label: "Date", dir: -1 } });
   const loansTable = document.getElementById("loansTable");
   addLoanDateHeads(loansTable);
-  if (loansTable) enhanceTable(loansTable, { label: "Loans", defaultSort: { label: "Applied", dir: -1 } });
+  if (loansTable) enhanceTable(loansTable, { label: "Loans", defaultSort: { label: "Applied", dir: -1 }, actionsMenu: "all" });
   try {
     currentUser = await requireSession(); // redirects to login on 401
   } catch (error) {
@@ -925,7 +925,7 @@ function renderLoans() {
     const message = currentTab === "all" || !currentTab
       ? "No loans found"
       : (TAB_EMPTY_WORDS[currentTab] || "No loans found");
-    container.appendChild(emptyTableRow(message, 12));
+    container.appendChild(emptyTableRow(message, 8));
     return;
   }
 
@@ -984,32 +984,48 @@ function createLoanRow(loan) {
     s.style.marginLeft = "6px";
     borrowerCell.appendChild(s);
   }
-  row.appendChild(borrowerCell);
-
-  const appliedCell = el("td");
-  appliedCell.dataset.label = "Applied";
-  appliedCell.textContent = createdDate;
-  appliedCell.dataset.sort = isoSortKey(loan.requestedAt);
-  row.appendChild(appliedCell);
-
-  const statusCell = el("td");
-  statusCell.dataset.label = "Status";
-  const statusBadge = el("span", `badge badge-${statusClass}`);
-  // Was printing the raw DB enum ("approved"/"completed"). Same wording as the
-  // member view, and settled wins over the stored status.
+  // Status is a stamp after the name (owner 2026-12-10: the loans table has to fit 1280px). Same words as before; a
+  // cleared balance beats the stored status.
   const STATUS_WORDS = {
     pending: "Pending", approved: "Active", disbursed: "Active",
     completed: "Fully repaid", repaid: "Fully repaid",
     rejected: "Rejected", defaulted: "Defaulted",
   };
-  statusBadge.textContent = isLoanSettled(loan)
-    ? "Fully repaid"
-    : (STATUS_WORDS[loan.status] || loan.status);
-  statusCell.appendChild(statusBadge);
-  row.appendChild(statusCell);
+  const statusStamp = el("span", `badge badge-${statusClass} bn-stamp`);
+  statusStamp.dataset.stamp = "status";
+  statusStamp.textContent = isLoanSettled(loan) ? "Fully repaid" : (STATUS_WORDS[loan.status] || loan.status);
+  statusStamp.title = "Loan status";
+  borrowerCell.insertBefore(statusStamp, borrowerCell.children[1] || null);
+  // The request purpose / rejection reason (the old Details column) shows on hover over the name.
+  const hoverLines = [];
+  if (loan.status === "pending" && loan.purpose) {
+    hoverLines.push(`Purpose: ${loan.purpose}`, `Repayment period: ${loan.repaymentPeriod} month(s)`);
+    if (loan.targetMonth) {
+      const m = /^(\d{4})-(\d{2})$/.exec(String(loan.targetMonth));
+      const monthLabel = m
+        ? new Date(Number(m[1]), Number(m[2]) - 1, 1).toLocaleDateString("en-GB", { month: "long", year: "numeric" })
+        : String(loan.targetMonth);
+      const now = new Date();
+      const thisMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+      hoverLines.push(String(loan.targetMonth) > thisMonth
+        ? `Month needed: ${monthLabel} (can be approved from 1 ${monthLabel})`
+        : `Month needed: ${monthLabel}`);
+    }
+  }
+  if (loan.status === "rejected" && loan.rejectionReason) hoverLines.push(`Loan rejected. Reason: ${loan.rejectionReason}`);
+  if (hoverLines.length && borrowerCell.firstChild) borrowerCell.firstChild.title = hoverLines.join(String.fromCharCode(10));
+  row.appendChild(borrowerCell);
+
+  const appliedCell = el("td");
+  appliedCell.dataset.label = "Applied";
+  // Date only (owner 2026-12-10, so the table fits a 1280px screen); the time is the cell's hover title and sorts too.
+  appliedCell.textContent = createdDate.replace(/,\s*\d{1,2}:\d{2}$/, "");
+  appliedCell.title = createdDate;
+  appliedCell.dataset.sort = isoSortKey(loan.requestedAt);
+  row.appendChild(appliedCell);
 
   const principalCell = el("td", "cell-right");
-  principalCell.dataset.label = "Loan amount";
+  principalCell.dataset.label = "Loan";
   principalCell.textContent = formatCurrency(principal);
   row.appendChild(principalCell);
 
@@ -1018,13 +1034,8 @@ function createLoanRow(loan) {
   interestCell.textContent = formatCurrency(interest);
   row.appendChild(interestCell);
 
-  const repaidCell = el("td", "cell-right loan-cell-repaid");
-  repaidCell.dataset.label = "Repaid";
-  repaidCell.textContent = formatCurrency(repaid);
-  row.appendChild(repaidCell);
-
   const remainingCell = el("td", "cell-right loan-cell-remaining");
-  remainingCell.dataset.label = "Still to be paid back";
+  remainingCell.dataset.label = "Still to pay";
   remainingCell.textContent = formatCurrency(remaining);
   // STORY_PLAN S1: what is left, split by the server (repayment_total_owed): the schedule's principal and interest,
   // then overdue interest and the late penalty on top, to the all-in figure.
@@ -1040,67 +1051,39 @@ function createLoanRow(loan) {
   }
   row.appendChild(remainingCell);
 
+  // Repaid (owner 2026-12-10): the amount repaid on one line, the bar and its percentage under it. This folds the old
+  // separate Repaid column into this one so the table fits a 1280px screen; the server export keeps its Repaid column.
   const progressCell = el("td");
-  if (loan.status === "approved" || loan.status === "disbursed") {
-    const progress = el("div", "loan-progress");
-    const bar = el("div", "loan-progress-bar");
-    const fill = el("div", "loan-progress-fill");
-    fill.style.width = `${progressPercent}%`;
-    bar.appendChild(fill);
-    const textRow = el("div", "loan-progress-text");
-    const percentSpan = el("span");
-    percentSpan.textContent = `${progressPercent.toFixed(0)}% repaid`;
-    textRow.appendChild(percentSpan);
-    progress.append(bar, textRow);
-    progressCell.appendChild(progress);
-    progressCell.dataset.label = "Progress";
+  if (repaid > 0 || loan.status === "approved" || loan.status === "disbursed") {
+    progressCell.dataset.label = "Repaid";
+    const amountLine = el("div", "loan-cell-repaid");
+    amountLine.textContent = formatCurrency(repaid);
+    progressCell.appendChild(amountLine);
+    if (loan.status === "approved" || loan.status === "disbursed") {
+      const progress = el("div", "loan-progress");
+      const bar = el("div", "loan-progress-bar");
+      const fill = el("div", "loan-progress-fill");
+      fill.style.width = `${progressPercent}%`;
+      bar.appendChild(fill);
+      const textRow = el("div", "loan-progress-text");
+      const percentSpan = el("span");
+      percentSpan.textContent = `${progressPercent.toFixed(0)}%`;
+      percentSpan.title = "of what the loan will cost in all, repaid so far";
+      textRow.appendChild(percentSpan);
+      progress.append(bar, textRow);
+      progressCell.appendChild(progress);
+    }
+    // The server's own repaid figure is the sort key (the cell text starts with it but carries a percentage too).
+    if (loan.amountRepaid != null && Number.isFinite(Number(loan.amountRepaid))) progressCell.dataset.sort = String(loan.amountRepaid);
   } else {
     progressCell.dataset.label = "";
   }
+  // The last money received (approved repayments only, from loans.list) is in the hover slip of the Repaid figure.
+  if (loan.lastPaymentAt && progressCell.firstChild) setBreakdown(progressCell, [{ label: "Last paid", value: formatDateTime(loan.lastPaymentAt) }]);
   row.appendChild(progressCell);
 
-  const detailsCell = el("td");
-  if (loan.status === "pending" && loan.purpose) {
-    const bookingInfo = el("div", "loan-details-box");
-    const label = el("div", "loan-details-box-label");
-    label.textContent = "Loan request details";
-    const purposeLine = el("div", "loan-details-box-line");
-    purposeLine.textContent = `Purpose: ${loan.purpose}`;
-    const periodLine = el("div", "loan-details-box-line");
-    periodLine.textContent = `Repayment period: ${loan.repaymentPeriod} month(s)`;
-    bookingInfo.append(label, purposeLine, periodLine);
-    // Booked in advance (owner 2026-12-09): the month the member needs the money. The server refuses approval
-    // before that month starts, so the admin is told here rather than only by an error.
-    if (loan.targetMonth) {
-      const m = /^(\d{4})-(\d{2})$/.exec(String(loan.targetMonth));
-      const monthLabel = m
-        ? new Date(Number(m[1]), Number(m[2]) - 1, 1).toLocaleDateString("en-GB", { month: "long", year: "numeric" })
-        : String(loan.targetMonth);
-      const now = new Date();
-      const thisMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
-      const monthLine = el("div", "loan-details-box-line");
-      monthLine.textContent = String(loan.targetMonth) > thisMonth
-        ? `Month needed: ${monthLabel} (can be approved from 1 ${monthLabel})`
-        : `Month needed: ${monthLabel}`;
-      bookingInfo.appendChild(monthLine);
-    }
-    detailsCell.appendChild(bookingInfo);
-  }
-  if (loan.status === "rejected" && loan.rejectionReason) {
-    const rejectInfo = el("div", "loan-rejected-box");
-    const label = el("div", "loan-rejected-box-label");
-    label.textContent = "Loan rejected";
-    const reasonLine = el("div", "loan-rejected-box-reason");
-    reasonLine.textContent = `Reason: ${loan.rejectionReason}`;
-    rejectInfo.append(label, reasonLine);
-    detailsCell.appendChild(rejectInfo);
-  }
-  detailsCell.dataset.label = detailsCell.childNodes.length ? "Details" : "";
-  row.appendChild(detailsCell);
-
-  // DATES_PLAN D2: last money received (approved repayments only) and the next unpaid instalment, both from
-  // loans.list. After Details so the page's nth-child(9) Details width rule still hits Details.
-  for (const [label, day] of [["Last paid", loan.lastPaymentAt], ["Next due", loan.nextDueDate]]) {
+  // DATES_PLAN D2: the next unpaid instalment, from loans.list.
+  for (const [label, day] of [["Next due", loan.nextDueDate]]) {
     const td = el("td");
     td.dataset.label = label;
     if (day) td.dataset.sort = isoSortKey(day);
@@ -1120,10 +1103,21 @@ function createLoanRow(loan) {
     rejectBtn.addEventListener("click", () => rejectLoan(loan.loanId));
     const standingBtn = el("button", "btn btn-ghost btn-sm");
     standingBtn.textContent = "Borrower standing";
-    actions.append(approveBtn, rejectBtn, standingBtn);
+    const pendingDetailsBtn = el("button", "btn btn-ghost btn-sm");
+    pendingDetailsBtn.textContent = "View details";
+    pendingDetailsBtn.addEventListener("click", () => showLoanDetails(loan.loanId));
+    actions.append(approveBtn, rejectBtn, standingBtn, pendingDetailsBtn);
   } else if (isLoanActive(loan)) {
     const paymentBtn = el("button", "btn btn-accent btn-sm");
-    paymentBtn.textContent = "Record repayment";
+    // Short on a wide screen (the table has to fit 1280px), full words on a phone; the name stays "Record repayment".
+    paymentBtn.setAttribute("aria-label", "Record repayment");
+    paymentBtn.title = "Record repayment";
+    {
+      // el() takes (tag, className) only: set the words explicitly (review 2026-12-10: the button was blank).
+      const long = el("span", "lbl-long"); long.textContent = "Record repayment";
+      const short = el("span", "lbl-short"); short.textContent = "Record";
+      paymentBtn.append(long, short);
+    }
     paymentBtn.addEventListener("click", () => openRecordPaymentModal(loan.loanId));
     const reminderBtn = el("button", "btn btn-secondary btn-sm");
     reminderBtn.textContent = "Remind";
@@ -1154,7 +1148,7 @@ function createLoanRow(loan) {
   standingRow.hidden = true;
   const standingCell = el("td");
   standingCell.dataset.label = "";
-  standingCell.colSpan = 12;
+  standingCell.colSpan = 8;
   const panelBody = el("div", "loan-standing-panel");
   standingCell.appendChild(panelBody);
   standingRow.appendChild(standingCell);

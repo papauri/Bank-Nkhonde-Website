@@ -8,8 +8,8 @@
  * payments, loan_payments, loans (requested / approved / refused / paid out), members (joined / left / exit
  * payout), cycle_payouts (settled), group_expenses, money_reversals and audit_logs (rules.update and
  * groups.bankDetailsChanged, group-wide;
- * members.passwordResetSent, members.detailsChanged, members.emailChanged and profile.emailChanged: the
- * target member's own row only).
+ * members.passwordResetSent, members.detailsChanged, members.loanLimitsChanged, members.emailChanged and
+ * profile.emailChanged: the target member's own row only).
  *
  * Access (enforced in SQL, never by the client):
  *  - admin / senior_admin / treasurer: the whole group.
@@ -135,6 +135,13 @@ if (!function_exists('activity_branches')) {
             . "al.changesAfterJson, '$.fieldsText')) AS CHAR CHARACTER SET utf8mb4) COLLATE utf8mb4_unicode_ci, '')), "
             . "al.performedBy, al.entityId, NULL, 'done', 'own', CONCAT('al:', al.logId) FROM audit_logs al "
             . "WHERE al.groupId = ? AND al.action = 'members.detailsChanged'",
+
+            // LIMITS_PLAN S8: an admin set a member's own loan limits. The member's OWN row, with the old and new
+            // limits as text (limitsText). No amount column: a limit is not money moved.
+            "SELECT al.timestamp, 'member', CONCAT('Loan limits changed: ', COALESCE(CAST(JSON_UNQUOTE(JSON_EXTRACT("
+            . "al.changesAfterJson, '$.limitsText')) AS CHAR CHARACTER SET utf8mb4) COLLATE utf8mb4_unicode_ci, '')), "
+            . "al.performedBy, al.entityId, NULL, 'done', 'own', CONCAT('al:', al.logId) FROM audit_logs al "
+            . "WHERE al.groupId = ? AND al.action = 'members.loanLimitsChanged'",
 
             // E1 / E2: the sign-in email was changed (by an admin, or by the member through the confirm link).
             "SELECT al.timestamp, 'member', CASE al.action WHEN 'members.emailChanged' THEN 'Email changed by an admin' "

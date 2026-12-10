@@ -50,7 +50,7 @@ import {apiGet, requireSession, listMyGroups, ApiError, redirectToLogin, downloa
 import { formatCurrency } from "./utils_financial.js";
 import { owedMonths } from "./obligation_months.js";
 import { mountAccountingDownload } from "./accounting_download.js";
-import { enhanceTable } from "./bn_table_grid.js?v=20261228";
+import { enhanceTable } from "./bn_table_grid.js?v=20261229";
 import { hideIfSingleGroup, formatDateTime, isoSortKey } from "./ui.js?v=20261217";
 import { stampsFor } from "./breakdown_data.js?v=20261228";
 

@@ -44,7 +44,7 @@ import {
 } from "./api.js";
 import { getParam, setParam, bindCardLinks, setTabCount, markTabSelected } from "./bn_list_ui.js";
 import { attachColumnHelp } from "./column_help.js";
-import { enhanceTable } from "./bn_table_grid.js?v=20261228";
+import { enhanceTable } from "./bn_table_grid.js?v=20261229";
 import { hideIfSingleGroup, formatDate, actionBarRight } from "./ui.js?v=20261217";
 // The exit panels show money, and a bare "100000.00" is not a figure anyone
 // should be asked to authorise a payout against.
@@ -655,6 +655,7 @@ function buildEditFields(member, isSenior, callerRole) {
   frag.appendChild(personal);
 
   frag.appendChild(buildKycDetails(member));
+  frag.appendChild(buildLoanLimits(member, callerRole));
 
   const section = el("div", "form-section");
   const title = el("h4", "form-section-title");
@@ -768,6 +769,68 @@ function buildKycDetails(member) {
   return details;
 }
 
+/**
+ * LIMITS_PLAN (owner 2026-12-10): this member's own loan limits, saved through members.loanLimits (admin and
+ * chair only, re-checked on the server). Blank = the group's rule. The server checks every value.
+ */
+function buildLoanLimits(member, callerRole) {
+  const section = el("div", "form-section");
+  section.id = "editMemberLoanLimits";
+  const title = el("h4", "form-section-title");
+  title.textContent = "Loan limits";
+  section.appendChild(title);
+
+  // Same rules the server enforces: admin/chair only, never your own, only the chair acts on a chair.
+  const isSelf = member.uid === currentUser?.uid;
+  const chairTarget = member.role === "senior_admin" && callerRole !== "senior_admin";
+  const canSet = (callerRole === "admin" || callerRole === "senior_admin") && !isSelf && !chairTarget;
+  const row = el("div", "form-row");
+  const amountGroup = textField("editMemberMaxLoanAmount", "Max amount per loan (MWK)", member.maxLoanAmount ?? "");
+  const amountInput = amountGroup.querySelector("input");
+  amountInput.inputMode = "decimal";
+  const countGroup = textField("editMemberMaxActiveLoans", "Max loans at once",
+    member.maxActiveLoans == null ? "" : String(member.maxActiveLoans), "number");
+  const countInput = countGroup.querySelector("input");
+  countInput.min = "1";
+  countInput.step = "1";
+  if (!canSet) {
+    amountInput.disabled = true;
+    countInput.disabled = true;
+  }
+  row.append(amountGroup, countGroup);
+  section.appendChild(row);
+
+  const hint = el("p", "form-hint");
+  hint.id = "editMemberLoanLimitsHint";
+  hint.textContent = canSet
+    ? "Leave blank to use the group rule."
+    : isSelf
+      ? "Another admin must change your own loan limits."
+      : chairTarget
+        ? "Only the chair can change a chair's loan limits."
+        : "Only an admin or the chair can change loan limits.";
+  section.appendChild(hint);
+  if (canSet) fillLoanLimitHint(hint);
+  return section;
+}
+
+/** "Leave blank to use the group rule (MWK X / N loans)", from rules.get. Display only. */
+async function fillLoanLimitHint(hint) {
+  const groupId = selectedGroupId;
+  try {
+    const rules = await apiGet("rules.get", { groupId });
+    if (!hint.isConnected || groupId !== selectedGroupId) return;
+    const raw = rules?.loanRulesMaxLoanAmount;
+    // 0.00 (or nothing) is the group's stored "no limit per loan"; never shown as MWK 0.
+    const noCap = raw == null || /^\s*0*(\.0*)?\s*$/.test(String(raw));
+    const amountText = noCap ? "no limit per loan" : formatCurrency(raw);
+    const count = rules?.loanRulesMaxActiveLoansByMember ?? 1;
+    hint.textContent = `Leave blank to use the group rule (${amountText} / ${count} ${Number(count) === 1 ? "loan" : "loans"}).`;
+  } catch {
+    // Keep the plain hint; the server still applies the group rule.
+  }
+}
+
 async function handleEditMember(e) {
   e.preventDefault();
   const uid = document.getElementById("editMemberId")?.value;
@@ -824,7 +887,21 @@ async function handleEditMember(e) {
     return;
   }
 
-  if (!roleChanged && !statusChanged && !profileChanged && !emailChanged) {
+  // Loan limits (members.loanLimits): only the ones changed from what was loaded. "" clears to the group rule.
+  const limitChanges = {};
+  const maxAmountInput = document.getElementById("editMemberMaxLoanAmount");
+  if (maxAmountInput && !maxAmountInput.disabled) {
+    const v = maxAmountInput.value.trim();
+    if (v !== String(original.maxLoanAmount ?? "")) limitChanges.maxLoanAmount = v;
+  }
+  const maxCountInput = document.getElementById("editMemberMaxActiveLoans");
+  if (maxCountInput && !maxCountInput.disabled) {
+    const v = maxCountInput.value.trim();
+    if (v !== (original.maxActiveLoans == null ? "" : String(original.maxActiveLoans))) limitChanges.maxActiveLoans = v;
+  }
+  const limitsChanged = Object.keys(limitChanges).length > 0;
+
+  if (!roleChanged && !statusChanged && !profileChanged && !emailChanged && !limitsChanged) {
     closeEditMemberModal();
     showToast("No changes to save.", "info");
     return;
@@ -839,6 +916,9 @@ async function handleEditMember(e) {
     }
     if (emailChanged) {
       await apiPost("members.changeEmail", {groupId: selectedGroupId, uid, email: newEmail});
+    }
+    if (limitsChanged) {
+      await apiPost("members.loanLimits", {groupId: selectedGroupId, uid, ...limitChanges});
     }
     if (statusChanged) {
       await apiPost("members.status", {groupId: selectedGroupId, uid, status: newStatus});

@@ -634,7 +634,7 @@ async function moneyPagesFlow(ctx) {
       && r.periods.join() === 'month,year,cycle' && !r.banner && !r.cats && !r.oldBtn && r.remind === 0 && r.remindAll <= 1 && r.cards === 0;
     return { ok, detail: JSON.stringify(r) };
   });
-  await step('money pages', 'C15 Payments: Money by type shows payments.byType exactly (DOM = server), All row last + bold = sum of the 4 types (month and cycle), a ? per figure column; Seed money opens the Seed tab', async () => {
+  await step('money pages', 'C15 Payments: Money by type shows payments.byType exactly (DOM = server), All row last + bold = sum of the 4 types (month and cycle), a ? per figure column (3: Expected, Paid, Still to pay); Seed money opens the Seed tab', async () => {
     // Still on Payments (the step above). Money parsed as text -> BigInt minor units: no float.
     const toMinor = (t) => { const m = String(t).replace(/[^0-9.]/g, ''); const [a, b = ''] = m.split('.'); return BigInt(a || '0') * 100n + BigInt((b + '00').slice(0, 2)); };
     const check = async (period) => {
@@ -645,7 +645,7 @@ async function moneyPagesFlow(ctx) {
       await main.waitFor(`JSON.stringify([...document.querySelectorAll('#moneyByTypeBody tr')].map(t=>t.dataset.type))===${JSON.stringify(want)}`, 30000, 'money by type rows');
       await ctx.sleep(1500); // the change handler's own fetch lands
       const dom = await main.js(`[...document.querySelectorAll('#moneyByTypeBody tr')].map(tr=>({type:tr.dataset.type, weight:Number(getComputedStyle(tr.cells[1]).fontWeight), cells:[...tr.cells].slice(1).map(td=>td.textContent.trim())}))`);
-      const keys = ['dueSoFar', 'paid', 'stillOwed', 'overdue', 'receivedInPeriod'];
+      const keys = ['dueSoFar', 'paid', 'stillOwed']; // Expected, Paid, Still to pay (a zero shows as a dash: toMinor('—') is 0n)
       const bad = [];
       rows.forEach((r, i) => keys.forEach((k, c) => { if (!dom[i] || toMinor(dom[i].cells[c]) !== toMinor(r[k])) bad.push(`${period} ${r.type}.${k} dom=${dom[i] && dom[i].cells[c]} server=${r[k]}`); }));
       keys.forEach((k, c) => {
@@ -663,7 +663,7 @@ async function moneyPagesFlow(ctx) {
     await main.waitFor(`(document.querySelector('.payment-tab.active')||{dataset:{}}).dataset.tab==='seed'`, 10000, 'seed tab active');
     const opened = await main.js(`({tab:document.querySelector('.payment-tab.active').dataset.tab, url:new URLSearchParams(location.search).get('tab'), title:(document.getElementById('paymentsListTitle')||{}).textContent})`);
     const ok = month.bad.length === 0 && cycle.bad.length === 0 && month.n === 5 && cycle.n === 5 && month.lastType === 'all' && month.lastBold
-      && month.firstWeight < 700 && helps === 5 && opened.tab === 'seed' && opened.url === 'seed';
+      && month.firstWeight < 700 && helps === 3 && opened.tab === 'seed' && opened.url === 'seed';
     return { ok, detail: JSON.stringify({ month, cycle, helps, opened }) };
   });
   await step('money pages', 'Loans: action bar (New loan + More with Record repayment), no Accounting summary block, interest charged line kept', async () => {

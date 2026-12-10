@@ -3944,6 +3944,7 @@ html body { background: var(--bn-paper); }
 @media (min-width: 769px) {
   .bntg-scroll.bntg-scroll table.bntg.bntg { table-layout: auto; width: 100%; }
   .bntg-scroll.bntg-scroll table.bntg.bntg :is(thead th, tbody td):is(.bntg-fit) { width: 1%; white-space: nowrap; }
+  .bntg-scroll.bntg-scroll table.bntg.bntg thead th.bntg-fit.bntg-hwrap { white-space: normal; } /* only a long heading (over 14 letters) may take 2 short lines */
   .bntg-scroll.bntg-scroll table.bntg.bntg tbody td.bntg-fit { min-width: 0; max-width: none; overflow: visible; text-overflow: clip; }
   .bntg-scroll.bntg-scroll table.bntg.bntg :is(thead th, tbody td).bntg-num { text-align: right; font-variant-numeric: tabular-nums; }
   .bntg-scroll.bntg-scroll table.bntg.bntg tbody td.bntg-text {
@@ -3952,6 +3953,33 @@ html body { background: var(--bn-paper); }
   .bntg-layer .bntg-scroll.bntg-scroll table.bntg.bntg tbody td.bntg-text { max-width: none; }
   /* a name with stamps keeps one line: the cell is as wide as the name and its stamps (after the rules above, so it wins) */
   .bntg-scroll.bntg-scroll table.bntg.bntg tbody td:is(.bntg-text, .bntg-fit):has(> [data-stamp]) {
-    min-width: 0; max-width: none; white-space: nowrap; overflow: visible; text-overflow: clip;
+    min-width: 0; max-width: none; white-space: normal; overflow: visible; text-overflow: clip;
   }
+}
+
+/* ============================================================================
+   T3 COMPACT TABLES (owner 2026-12-10, Manage loans screenshot "Why is the table column here too vertical?").
+   One-line header (the filter boxes take no room until "Filter" is pressed), stamps inline after the name,
+   tighter cells so a wide money table fits a 1280px screen, Progress a small fixed column. Wide screens only.
+   ============================================================================ */
+@media (min-width: 769px) {
+  /* header: one line; a long heading may wrap to at most 2 short lines (never letter by letter) */
+  .bntg-scroll.bntg-scroll table.bntg.bntg thead th {
+    height: auto; box-sizing: border-box; padding: 8px var(--bn-cell-x); line-height: 1.25;
+    white-space: normal; overflow-wrap: normal; word-break: normal; vertical-align: middle;
+  }
+  .bntg-scroll.bntg-scroll table.bntg.bntg thead th:has(.bn-info-toggle) { white-space: normal; }
+  .bntg-scroll.bntg-scroll table.bntg.bntg thead th .bn-info-toggle { margin-left: 4px; }
+  /* a name with stamps: the name block sits inline so the stamps follow it on the same line (they wrap only when out of room) */
+  .bntg-scroll.bntg-scroll table.bntg.bntg tbody td:has(> [data-stamp]) > :not([data-stamp]) { display: inline-flex; vertical-align: middle; max-width: 100%; }
+  .bntg-scroll.bntg-scroll table.bntg.bntg tbody td > [data-stamp] { margin-top: 2px; margin-bottom: 2px; }
+  /* tighter cells: 8px each side, figures 13px, headings a touch smaller, so a wide money table fits at 1280px */
+  .bntg-scroll { --bn-cell-x: 8px; }
+  .bntg-scroll.bntg-scroll table.bntg.bntg tbody td:is(.cell-right, .num, .bntg-num) { font-size: 0.8125rem; }
+  .bntg-scroll.bntg-scroll table.bntg.bntg thead th { font-size: 0.6875rem; letter-spacing: 0.04em; }
+  /* a column of sentences keeps a readable floor; a short table scrolls rather than crushing it */
+  .bntg-scroll.bntg-scroll table.bntg.bntg :is(thead th, tbody td).bntg-long { min-width: 11rem; }
+  /* Progress / Repaid (amount + bar): a fixed small column */
+  .bntg-scroll.bntg-scroll table.bntg.bntg :is(thead th, tbody td).bntg-prog { width: 128px; min-width: 128px; max-width: 128px; white-space: normal; }
+  .bntg-scroll.bntg-scroll table.bntg.bntg tbody td.bntg-prog .loan-progress { min-width: 0; max-width: 100%; margin: 0; }
 }

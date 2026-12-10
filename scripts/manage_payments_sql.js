@@ -81,8 +81,8 @@ import { attachColumnHelp } from "./column_help.js";
 import { setTabCount, markTabSelected, setParam } from "./bn_list_ui.js";
 import { emptyState, skeletonRows, renderQuickAmounts, actionBarRight, hideIfSingleGroup, formatDateTime, isoSortKey } from "./ui.js?v=20261217";
 import { attachAmountInput, plainAmountText } from "./amount_input.js?v=20261213";
-import { enhanceTable, revealRow } from "./bn_table_grid.js?v=20261228";
-import { setBreakdown } from "./breakdown_data.js?v=20261228";
+import { enhanceTable, revealRow } from "./bn_table_grid.js?v=20261229";
+import { setBreakdown, stampsFor } from "./breakdown_data.js?v=20261228";
 
 // ── Global state ────────────────────────────────────────────────────────────
 let currentUser = null;
@@ -144,6 +144,11 @@ export async function init() {
   if (byTypeTable) {
     attachColumnHelp(byTypeTable, BY_TYPE_HELP);
     enhanceTable(byTypeTable, { label: "Money by type", key: "money-by-type", pager: false });
+  }
+  const followupsTable = document.getElementById("followupsTable");
+  if (followupsTable) {
+    attachColumnHelp(followupsTable, FOLLOWUP_HELP);
+    enhanceTable(followupsTable, { label: "Who to follow up on", key: "follow-up" });
   }
   try {
     currentUser = await requireSession(); // redirects to login on 401
@@ -307,6 +312,7 @@ function setupEventListeners() {
   document.getElementById("filterByPaymentType")?.addEventListener("change", renderCurrentTab);
   document.getElementById("filterByMonth")?.addEventListener("change", renderCurrentTab);
   document.getElementById("acctPeriodFilter")?.addEventListener("change", loadByType);
+  document.getElementById("acctRemindAll")?.addEventListener("click", () => openSendRemindersModal());
   document.getElementById("clearFiltersBtn")?.addEventListener("click", () => {
     const memberFilter = document.getElementById("filterByMember");
     const typeFilter = document.getElementById("filterByPaymentType");
@@ -613,20 +619,28 @@ const BY_TYPE_TAB = {
 
 /** The "?" on each column: what it counts, from where, for which period. */
 const BY_TYPE_HELP = {
-  "Due so far": "What the group's rules have asked active members for so far. This month: this month's "
+  "Expected": "What the group's rules have asked active members for so far. This month: this month's "
     + "contribution plus any seed money or service fee due this month. This year and Whole cycle: everything "
     + "the cycle has asked for up to today (the cycle is counted within this calendar year, so the two match). "
     + "Months closed at a share-out are not counted. Late fees: the fees charged, paid plus still owed.",
-  "Paid": "Approved payments toward what is due in this row, from the payment records. Payments waiting for "
-    + "approval are not counted. Late fees: contribution late fees paid.",
-  "Still owed": "What members still owe of it today, late or not yet due, for the period picked. Late fees: "
-    + "what is still unpaid today.",
-  "Overdue": "The part of Still owed whose due date has passed today. For the whole cycle the All row is the "
-    + "dashboard's Overdue plus Late fees.",
-  "Received in period": "Money received in the period picked, by the date it was paid, whatever month it was "
-    + "owed for. This month, this year, or Whole cycle (since the last share-out; all time if there was none). "
-    + "Approved payments only. Loan repayments and loan late fees are not included.",
+  "Paid": "Approved payments toward what is expected in this row, from the payment records. Payments waiting "
+    + "for approval are not counted. Late fees: contribution late fees paid.",
+  "Still to pay": "What members still owe of it today, late or not yet due, for the period picked. Hover or "
+    + "tap the figure to see how much of it is already past its due date. Late fees: what is still unpaid today.",
 };
+
+/** The "?" on each follow-up column: what it counts, from where, for which period. */
+const FOLLOWUP_HELP = {
+  "Member": "Members who still owe money to the group today. BEHIND means some of it is past its due date.",
+  "What's missing": "What each member has not paid yet, with its month, from the group's rules and the approved payments. Seed money first. Detail splits it into overdue and not yet due.",
+  "Owed": "Everything this member still owes today for the cycle so far, late or not yet due. Hover or tap the figure for the overdue and not-yet-due parts.",
+  "Overdue since": "The oldest due date this member has missed and not paid, from the group's rules. A dash means nothing is past its due date yet.",
+  "Days late": "Days since that oldest missed due date, counted by the server today. A dash means nothing is late yet.",
+};
+
+/** A server money string that is exactly zero ("0", "0.00"): shown as a dash. Display only, nothing is computed. */
+const isZeroMoney = (v) => v == null || v === "" || /^-?0+(\.0+)?$/.test(String(v).trim());
+const moneyOrDash = (v) => (isZeroMoney(v) ? "—" : formatCurrency(v));
 
 /** Latest payments.byType response for the selected group and period, or null. */
 let byTypeData = null;
@@ -664,12 +678,20 @@ function openTypeTab(type) {
 }
 
 /**
- * DATES_PLAN D2: the line under "Money by type" saying which period each figure covers and when it is true, read
- * from the server reply (period, year, month, cycleSince, asOf). Owed figures (Due so far .. Overdue) cover this
- * month, or this year so far; "Received in period" covers this month, this year, or since the last share-out.
+ * The heading and the one line under the "at a glance" table (owner 2026-12-10), read from the server reply (period,
+ * year, month, cycleSince, asOf, and the All row's receivedInPeriod). The heading names the period; the line says
+ * what was received in it, for any month, as the server's own figure (nothing added or taken away here).
  * @param {HTMLElement} body the table body (the line goes right after the table box)
  */
 function renderByTypeWhen(body) {
+  const d = byTypeData;
+  const title = document.getElementById("acctByTypeTitle");
+  if (title) {
+    title.textContent = !d ? "At a glance"
+      : d.period === "month" ? `${d.month} ${d.year} at a glance`
+        : d.period === "year" ? `${d.year} so far at a glance`
+          : "Whole cycle at a glance";
+  }
   const box = body.closest(".money-by-type") || body.closest("table");
   if (!box || !box.parentElement) return;
   let line = box.parentElement.querySelector(":scope > .bn-stat-sub[data-as-of]");
@@ -679,25 +701,20 @@ function renderByTypeWhen(body) {
     line.dataset.asOf = "";
     box.after(line);
   }
-  const d = byTypeData;
-  if (!d || !d.asOf) {
+  const all = Array.isArray(d?.rows) ? d.rows.find((r) => r.type === "all") : null;
+  if (!d || !d.asOf || !all) {
     line.textContent = "";
     return;
   }
   const today = formatDateTime(String(d.asOf).slice(0, 10));
-  let text;
-  if (d.period === "month") {
-    text = `For ${d.month} ${d.year}`;
-  } else {
-    const received = d.period === "year"
-      ? `1 Jan ${d.year} – ${today}`
-      : (d.cycleSince ? `${formatDateTime(d.cycleSince)} (last share-out) – ${today}` : `all time to ${today}`);
-    text = `Owed: ${d.year} so far. Received: ${received}`;
-  }
-  line.textContent = `${text}. As of ${formatDateTime(d.asOf)}`;
+  const when = d.period === "month" ? `${d.month} ${d.year}`
+    : d.period === "year" ? `${d.year} so far (1 Jan – ${today})`
+      : (d.cycleSince ? `this cycle (${formatDateTime(d.cycleSince)}, the last share-out – ${today})` : `all time to ${today}`);
+  const scope = d.period === "month" ? "" : ` Expected and Still to pay count ${d.year} so far.`;
+  line.textContent = `Money received in ${when}, for any month: ${formatCurrency(all.receivedInPeriod ?? "0.00")}.${scope} As of ${formatDateTime(d.asOf)}.`;
 }
 
-/** Render the "Money by type" rows; the bold All row stays last (the grid never sorts it). */
+/** Render the "at a glance" rows; the bold All row stays last (the grid never sorts it). */
 function renderByType() {
   const body = document.getElementById("moneyByTypeBody");
   if (!body) return;
@@ -707,19 +724,18 @@ function renderByType() {
   if (!rows.length) {
     const tr = document.createElement("tr");
     const td = document.createElement("td");
-    td.colSpan = 6;
+    td.colSpan = 4;
     td.style.cssText = "text-align: center; color: var(--bn-gray);";
     td.textContent = "The money figures could not be loaded. Reload the page to try again.";
     tr.appendChild(td);
     body.appendChild(tr);
     return;
   }
+  // Same server fields as before: Due so far -> Expected, Paid, Still owed -> Still to pay. A zero shows as a dash.
   const cols = [
-    ["Due so far", "dueSoFar"],
+    ["Expected", "dueSoFar"],
     ["Paid", "paid"],
-    ["Still owed", "stillOwed"],
-    ["Overdue", "overdue"],
-    ["Received in period", "receivedInPeriod"],
+    ["Still to pay", "stillOwed"],
   ];
   for (const r of rows) {
     const tr = document.createElement("tr");
@@ -748,11 +764,16 @@ function renderByType() {
       const td = document.createElement("td");
       td.className = "cell-right";
       td.setAttribute("data-label", label);
-      td.textContent = formatCurrency(r[key] ?? "0.00");
+      td.textContent = moneyOrDash(r[key]);
       // STORY_PLAN S1: an All types total shows the type figures behind it (each the server's own row).
       if (r.type === "all") {
         setBreakdown(td, rows.filter((x) => x.type !== "all")
-          .map((x) => ({ label: x.label, value: formatCurrency(x[key] ?? "0.00") })));
+          .map((x) => ({ label: x.label, value: moneyOrDash(x[key]) }))
+          .concat(key === "stillOwed" && !isZeroMoney(r.overdue)
+            ? [{ label: "Past its due date (overdue)", value: formatCurrency(r.overdue) }] : []));
+      } else if (key === "stillOwed" && !isZeroMoney(r.overdue)) {
+        // The overdue part lives here, in the hover slip, not in a column of its own (the server's own figure).
+        setBreakdown(td, [{ label: "Past its due date (overdue)", value: formatCurrency(r.overdue) }]);
       }
       tr.appendChild(td);
     }
@@ -854,217 +875,146 @@ function renderAccountantSummary() {
       isOverdue: !!b.isOverdue,
       missing: Array.isArray(b.missing) ? b.missing : [],
       overdueMissing: Array.isArray(b.overdueMissing) ? b.overdueMissing : [],
+      // The server's own oldest past-due item (items[] come oldest first): its due date and days late.
+      overdueSince: (Array.isArray(b.items) ? b.items.find((i) => i && i.isOverdue) : null)?.dueDate ?? null,
+      daysLate: (Array.isArray(b.items) ? b.items.find((i) => i && i.isOverdue) : null)?.daysLate ?? null,
     }))
-    .sort((a, b) => b.amt - a.amt);
+    // Most overdue first (days late, as the server counted them), then who owes most; display order only.
+    .sort((a, b) => (Number(b.daysLate ?? -1) - Number(a.daysLate ?? -1)) || (b.amt - a.amt));
   const penaltyStr = groupArrearsData ? String(groupArrearsData.penaltyAccrued) : null;
 
   revealServiceFeeTab();
 
-  // Follow-up list.
+  // Follow-up list: a table (10 per page, sortable) through the shared grid, filled here.
   const fu = document.getElementById("acctFollowups");
-  if (fu) {
-    fu.textContent = "";
-    if (followups.length > 0) {
-      const head = document.createElement("div");
-      head.className = "acct-followups-head";
-      const h = document.createElement("span");
-      h.textContent = "Who to follow up on";
-      const remindAll = document.createElement("button");
-      remindAll.type = "button";
-      remindAll.className = "btn btn-accent btn-sm";
-      remindAll.textContent = "Remind all";
-      remindAll.addEventListener("click", () => openSendRemindersModal());
-      head.append(h, remindAll);
-      fu.appendChild(head);
-
+  const fuBody = document.getElementById("followupsBody");
+  if (fu && fuBody) {
+    fuBody.textContent = "";
+    const head = fu.querySelector(".acct-followups-head");
+    const box = document.getElementById("followupsBox");
+    const line = document.getElementById("acctFollowLine");
+    const has = followups.length > 0;
+    fu.hidden = !(has || complianceData);
+    if (head) head.hidden = !has;
+    if (box) box.hidden = !has;
+    if (line) {
       // ONE line: how many owe and the late fees on top. The amounts are on the "Still owed" card and in the rows.
       const lateN = followups.filter((f) => f.isOverdue).length;
-      const line = document.createElement("p");
-      line.className = "acct-line";
-      line.textContent =
-        `${followups.length} member${followups.length === 1 ? "" : "s"} owe money` +
-        (lateN ? ` (${lateN} overdue)` : "") +
-        (penaltyStr != null && numberOf(penaltyStr) > 0 ? `. Late fees on top: ${formatCurrency(penaltyStr)}.` : ".");
-      fu.appendChild(line);
-
-      const list = document.createElement("div");
-      list.className = "acct-followups-list";
-      followups.slice(0, 8).forEach((f) => {
-        const row = buildFollowupRow(f);
-        list.appendChild(row);
-      });
-      fu.appendChild(list);
-
-      if (followups.length > 8) {
-        const more = document.createElement("div");
-        more.className = "acct-followup-more";
-        // "with arrears" was wrong for anyone owing money that is not late yet.
-        more.textContent = `+${followups.length - 8} more member${followups.length - 8 === 1 ? "" : "s"} owing money (not shown)`;
-        fu.appendChild(more);
-      }
+      line.textContent = !has
+        ? "Nobody owes money right now."
+        : `${followups.length} member${followups.length === 1 ? "" : "s"} owe money` +
+          (lateN ? ` (${lateN} overdue)` : "") +
+          (penaltyStr != null && numberOf(penaltyStr) > 0 ? `. Late fees on top: ${formatCurrency(penaltyStr)}.` : ".");
     }
+    for (const f of followups) fuBody.appendChild(buildFollowupRow(f));
   }
 }
 
 /**
- * One follow-up row, built ENTIRELY from the server's `compliance.behind[]`
- * entry for that member.
+ * One follow-up table row, built ENTIRELY from the server's `compliance.behind[]` entry for that member (never from
+ * the payments list: that column carries rows the group is not yet owed). Seed money is the entry obligation and is
+ * listed first. Overdue since and Days late are the server's own (the oldest past-due item); Late fees and Last paid
+ * are not in this response, so they are not shown.
  *
- * It used to gather the member's obligations by scanning `allPayments` for a
- * non-zero `arrears` column. That column carries rows the group is not yet owed
- * — it produced a duplicate "Seed" line and a December obligation for a cycle
- * that has only reached August — so a row could neither be trusted nor add up
- * to the total above it.
- *
- * SEED MONEY IS THE ENTRY OBLIGATION and is listed first: it is due before
- * monthly contributions run and bars borrowing until it is paid, so it must
- * never read as just another month.
- *
- * @param {{uid:string, name:string, amt:number, overdue:number, notYetDue:number,
- *          isOverdue:boolean, missing:string[], overdueMissing:string[]}} f
- * @return {HTMLElement}
+ * @param {{uid:string, name:string, amt:number, overdue:number, notYetDue:number, isOverdue:boolean,
+ *          missing:string[], overdueMissing:string[], overdueSince:?string, daysLate:?number}} f
+ * @return {HTMLTableRowElement}
  */
 function buildFollowupRow(f) {
-  const row = document.createElement("div");
-  row.className = "acct-followup-row";
+  const tr = document.createElement("tr");
+  const cell = (label, cls) => {
+    const td = document.createElement("td");
+    td.setAttribute("data-label", label);
+    if (cls) td.className = cls;
+    tr.appendChild(td);
+    return td;
+  };
 
   const overdueSet = new Set(f.overdueMissing);
-  // Seed money first, then everything else in the server's own order.
-  const missing = [...f.missing].sort((a, b) => {
-    const seedA = /seed/i.test(a) ? 0 : 1;
-    const seedB = /seed/i.test(b) ? 0 : 1;
-    return seedA - seedB;
-  });
+  const missing = [...f.missing].sort((a, b) => (/seed/i.test(a) ? 0 : 1) - (/seed/i.test(b) ? 0 : 1));
 
-  // ── Left: name + what is missing, by name ────────────────────────────────
-  const left = document.createElement("div");
-  left.style.cssText = "flex: 1; min-width: 0;";
-
-  const name = document.createElement("div");
-  name.style.cssText = "font-weight: 600; color: var(--bn-dark); margin-bottom: 2px;";
+  // Member (+ BEHIND stamp: the server says this member has money past its due date)
+  const nameTd = cell("Member");
+  const name = document.createElement("span");
+  name.className = "followup-name";
   name.textContent = f.name;
+  nameTd.appendChild(name);
+  for (const s of stampsFor({ behind: f.isOverdue }, { behind: "Has money past its due date." })) nameTd.appendChild(s);
 
-  const summary = document.createElement("div");
-  summary.style.cssText =
-    "font-size: var(--bn-text-xs); color: var(--bn-gray); line-height: 1.5;";
-  summary.textContent = missing.length
-    ? `Missing: ${missing.join(" · ")}`
-    : "Nothing missing";
-  left.append(name, summary);
+  // What's missing: the items with their months, as the cards listed them; Detail opens the split under it.
+  const missTd = cell("What's missing");
+  const summary = document.createElement("span");
+  summary.textContent = missing.length ? missing.join(" · ") : "Nothing missing";
+  missTd.appendChild(summary);
 
-  // ── Right: the three amounts, each labelled ──────────────────────────────
-  const right = document.createElement("div");
-  // `flex-shrink: 0` here made this group — a nowrap amount, a state pill and
-  // two buttons — refuse to shrink below its natural 410px inside a 366px row,
-  // and since the section does not clip, that pushed the whole PAGE 68px wider
-  // than the viewport at 400px. It wraps and shrinks instead; the amount keeps
-  // its own nowrap so a figure is never broken across lines.
-  right.style.cssText =
-    "display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; " +
-    "gap: var(--bn-space-2); min-width: 0;";
+  // Owed (hover: the overdue / not yet due split, the server's own figures)
+  const owedTd = cell("Owed", "cell-right");
+  owedTd.textContent = formatCurrency(f.amt);
+  setBreakdown(owedTd, [
+    f.overdue > 0 ? { label: "Overdue", value: formatCurrency(f.overdue) } : null,
+    f.notYetDue > 0 ? { label: "Not yet due", value: formatCurrency(f.notYetDue) } : null,
+  ]);
 
-  // Every amount says what it is. The bare figure used to sit next to a badge
-  // repeating the SAME number with the word "overdue" after it, even when part
-  // of it was not overdue at all.
-  const amounts = document.createElement("div");
-  amounts.style.cssText = "text-align: right; white-space: nowrap;";
+  // Overdue since + Days late (blank when nothing is past its due date yet)
+  const sinceTd = cell("Overdue since");
+  sinceTd.textContent = f.overdueSince ? formatDateTime(f.overdueSince) : "—";
+  if (f.overdueSince) sinceTd.dataset.sort = isoSortKey(f.overdueSince);
+  const lateTd = cell("Days late", "cell-right");
+  lateTd.textContent = f.daysLate != null && f.isOverdue ? String(f.daysLate) : "—";
 
-  const owedLine = document.createElement("div");
-  owedLine.className = "acct-followup-amt";
-  owedLine.textContent = `${formatCurrency(f.amt)} owed`;
-  amounts.appendChild(owedLine);
-
-  const splitLine = document.createElement("div");
-  splitLine.style.cssText =
-    "font-size: var(--bn-text-xs); color: var(--bn-gray); margin-top: 2px;";
-  const bits = [];
-  if (f.overdue > 0) bits.push(`${formatCurrency(f.overdue)} overdue`);
-  if (f.notYetDue > 0) bits.push(`${formatCurrency(f.notYetDue)} not yet due`);
-  splitLine.textContent = bits.join(" · ");
-  if (bits.length) amounts.appendChild(splitLine);
-
-  const state = document.createElement("span");
-  state.className =
-    "acct-followup-state" + (f.isOverdue ? " is-overdue" : " is-pending");
-  state.textContent = f.isOverdue ? "Overdue" : "Not due yet";
-
+  // Actions: Detail, Remind (as before)
+  const actTd = cell("Actions");
   const toggleBtn = document.createElement("button");
   toggleBtn.type = "button";
   toggleBtn.className = "btn btn-ghost btn-sm";
   toggleBtn.textContent = "Detail";
-  toggleBtn.style.cssText = "font-size: var(--bn-text-xs);";
-
   const payBtn = document.createElement("button");
   payBtn.type = "button";
   payBtn.className = "btn btn-ghost btn-sm";
   payBtn.textContent = "Remind";
   payBtn.addEventListener("click", () => openSendRemindersModal());
+  actTd.append(payBtn, toggleBtn);
 
-  right.append(amounts, state, toggleBtn, payBtn);
-  row.append(left, right);
-
-  // ── Detail: each missing obligation, split by whether it is actually late ─
+  // Detail: each missing obligation, split by whether it is actually late (inside the What's missing cell, so the
+  // grid still pages and sorts the rows).
   const detail = document.createElement("div");
   detail.className = "acct-followup-detail";
   detail.hidden = true;
-  detail.style.cssText =
-    "padding: var(--bn-space-3) 0 0 var(--bn-space-6); margin-top: var(--bn-space-3); " +
-    "border-top: 1px solid var(--bn-gray-100); display: none;";
-
   toggleBtn.addEventListener("click", () => {
-    const open = !detail.hidden;
-    detail.hidden = open;
-    detail.style.display = open ? "none" : "block";
-    toggleBtn.textContent = open ? "Detail" : "Hide detail";
+    detail.hidden = !detail.hidden;
+    toggleBtn.textContent = detail.hidden ? "Detail" : "Hide detail";
   });
-
   const addGroup = (heading, items, isLate) => {
     if (!items.length) return;
     const h = document.createElement("div");
-    h.style.cssText =
-      "font-size: var(--bn-text-xs); font-weight: 700; " +
-      "margin: var(--bn-space-2) 0 var(--bn-space-1); color: " +
-      (isLate ? "var(--bn-danger-dark)" : "var(--bn-gray)") + ";";
+    h.className = "followup-detail-head" + (isLate ? " is-late" : "");
     h.textContent = heading;
     detail.appendChild(h);
     for (const label of items) {
       const item = document.createElement("div");
-      item.style.cssText =
-        "display: flex; justify-content: space-between; gap: var(--bn-space-3); " +
-        "padding: var(--bn-space-1) 0; font-size: var(--bn-text-xs);";
-      const l = document.createElement("span");
+      item.className = "followup-detail-item";
       const isSeed = /seed/i.test(label);
-      l.style.cssText = isSeed
-        ? "color: var(--bn-warning-dark); font-weight: 600;"
-        : "color: var(--bn-gray-700); font-weight: 500;";
+      const l = document.createElement("span");
       l.textContent = isSeed ? `${label} (entry obligation)` : label;
       const r = document.createElement("span");
-      r.style.cssText = "color: var(--bn-gray); white-space: nowrap;";
+      r.className = "followup-detail-note";
       r.textContent = isLate ? "past its due date" : "due later this cycle";
       item.append(l, r);
       detail.appendChild(item);
     }
   };
-
   addGroup("Overdue", missing.filter((m) => overdueSet.has(m)), true);
   addGroup("Not yet due", missing.filter((m) => !overdueSet.has(m)), false);
-
-  // Close the loop: the member's own figures, so the detail reconciles with the
-  // row's headline and with the section total above it.
   const foot = document.createElement("div");
-  foot.style.cssText =
-    "display: flex; justify-content: space-between; gap: var(--bn-space-3); " +
-    "margin-top: var(--bn-space-2); padding-top: var(--bn-space-2); " +
-    "border-top: 1px dashed var(--bn-gray-200); font-size: var(--bn-text-xs); font-weight: 700;";
+  foot.className = "followup-detail-item followup-detail-total";
   const fl = document.createElement("span");
   fl.textContent = "Still owed by this member";
   const fr = document.createElement("span");
   fr.textContent = formatCurrency(f.amt);
   foot.append(fl, fr);
   detail.appendChild(foot);
-
-  row.appendChild(detail);
-  return row;
+  missTd.appendChild(detail);
+  return tr;
 }
 
 // ── Tab rendering ────────────────────────────────────────────────────────────

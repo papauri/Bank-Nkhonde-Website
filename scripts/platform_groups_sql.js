@@ -21,7 +21,7 @@
  */
 
 import {apiGet, apiPost, requireSession, ApiError} from "./api.js";
-import {enhanceTable} from "./bn_table_grid.js?v=20261228";
+import {enhanceTable} from "./bn_table_grid.js?v=20261229";
 
 // Column headings and what each "?" says (what it counts, from where, for
 // which period).

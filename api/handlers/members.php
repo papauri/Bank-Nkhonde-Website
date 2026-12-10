@@ -13,6 +13,7 @@ require_once __DIR__ . '/../lib/mailer.php';
 require_once __DIR__ . '/../../config/database.php';
 require_once __DIR__ . '/payments.php';        // payment_write_audit
 require_once __DIR__ . '/password_reset.php';  // password_reset_issue, password_reset_mask_email
+require_once __DIR__ . '/loans.php';           // loan_format_mwk (members.loanLimits audit text)
 
 if (!function_exists('list_members')) {
     function list_members(): void
@@ -36,6 +37,7 @@ if (!function_exists('list_members')) {
                     . 'members.monthlyContributionsCurrent, members.eligibleForLoan, members.createdAt, '
                     . 'members.updatedAt, members.exitReason, members.exitDate, members.exitSettledAt, '
                     . 'members.exitSettledAmount, members.exitLoanWrittenOff, members.exitPaidTo, '
+                    . 'members.maxLoanAmount, members.maxActiveLoans, '
                     . 'users.address, users.nationality, users.occupation, users.dateOfBirth, '
                     . 'users.guarantorName, users.guarantorPhone, '
                     . 'users.guarantorRelationship, users.guarantorAddress, users.collateralDescription, '
@@ -56,6 +58,7 @@ if (!function_exists('list_members')) {
                         . 'members.monthlyContributionsCurrent, members.eligibleForLoan, members.createdAt, '
                         . 'members.updatedAt, members.exitReason, members.exitDate, members.exitSettledAt, '
                         . 'members.exitSettledAmount, members.exitLoanWrittenOff, members.exitPaidTo, '
+                    . 'members.maxLoanAmount, members.maxActiveLoans, '
                         . 'users.address, users.nationality, users.occupation, users.dateOfBirth '
                         . 'FROM members JOIN users ON members.uid = users.uid '
                         . 'WHERE members.groupId = :groupId ORDER BY members.joinedAt ASC'
@@ -595,6 +598,156 @@ if (!function_exists('update_member')) {
         member_details_changed_notice($pdo, $groupId, $uid, $labels);
 
         json_response(member_select_row($pdo, $groupId, $uid));
+    }
+}
+
+if (!function_exists('set_member_loan_limits')) {
+    /**
+     * POST members.loanLimits {groupId, uid, maxLoanAmount?, maxActiveLoans?}
+     * (LIMITS_PLAN, owner 2026-12-10). An admin or the chair sets ONE member's
+     * own loan limits, higher or lower than the group's rule. A key left out is
+     * not changed; null or "" clears it back to the group's rule. 0 is refused
+     * (S6), so a member value never means "no cap".
+     *
+     * Admin / senior_admin only (S7: never a treasurer, never a member). Writes
+     * only this group's members row, plus one audit row with the old and new
+     * values (S8), shown in Activity to the admins and that member.
+     */
+    function set_member_loan_limits(): void
+    {
+        $body = read_json_body();
+        $groupId = (string) ($body['groupId'] ?? '');
+        $uid = (string) ($body['uid'] ?? '');
+
+        if ($groupId === '') {
+            json_error('groupId is required.', 422);
+        }
+        if ($uid === '') {
+            json_error('uid is required.', 422);
+        }
+
+        $caller = require_role($groupId, ['admin', 'senior_admin']);
+
+        // Governance (main session 2026-12-10): nobody sets their own limits.
+        if ($uid === (string) $caller['uid']) {
+            json_error('Another admin must change your own loan limits.', 403);
+        }
+
+        $hasAmount = array_key_exists('maxLoanAmount', $body);
+        $hasCount = array_key_exists('maxActiveLoans', $body);
+        if (!$hasAmount && !$hasCount) {
+            json_error('No loan limit given.', 422);
+        }
+
+        // Amount: a positive amount with at most 2 decimals, kept in minor units.
+        $newAmountMinor = null;
+        if ($hasAmount) {
+            $raw = $body['maxLoanAmount'];
+            if ($raw !== null && !(is_string($raw) && trim($raw) === '')) {
+                if (!is_int($raw) && !is_string($raw)) {
+                    json_error('The limit per loan must be an amount, for example 50000.', 422);
+                }
+                try {
+                    $newAmountMinor = money_to_minor(trim((string) $raw));
+                } catch (InvalidArgumentException $e) {
+                    json_error('The limit per loan must be a positive amount with at most 2 decimals.', 422);
+                }
+                if ($newAmountMinor <= 0) {
+                    json_error('The limit per loan must be more than 0. Leave it blank to use the group rule.', 422);
+                }
+                // DECIMAL(15,2) holds at most 9,999,999,999,999.99.
+                if ($newAmountMinor > 999999999999999) {
+                    json_error('The limit per loan is too large.', 422);
+                }
+            }
+        }
+
+        // Count: a whole number of at least 1.
+        $newCount = null;
+        if ($hasCount) {
+            $raw = $body['maxActiveLoans'];
+            if ($raw !== null && !(is_string($raw) && trim($raw) === '')) {
+                $parsed = is_int($raw) || is_string($raw)
+                    ? filter_var(trim((string) $raw), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 1000]])
+                    : false;
+                if ($parsed === false) {
+                    json_error('Loans at once must be a whole number of at least 1. Leave it blank to use the group rule.', 422);
+                }
+                $newCount = (int) $parsed;
+            }
+        }
+
+        $pdo = getDbConnection();
+        $pdo->beginTransaction();
+        try {
+            $stmt = $pdo->prepare(
+                'SELECT role, maxLoanAmount, maxActiveLoans FROM members WHERE groupId = :groupId AND uid = :uid FOR UPDATE'
+            );
+            $stmt->execute([':groupId' => $groupId, ':uid' => $uid]);
+            $old = $stmt->fetch();
+            if ($old === false) {
+                $pdo->rollBack();
+                json_error('Member not found.', 404);
+            }
+            // Same rule as members.role / members.update: only a senior admin acts on a senior admin.
+            if ($old['role'] === 'senior_admin' && $caller['role'] !== 'senior_admin') {
+                $pdo->rollBack();
+                json_error("Only the chair can change a chair's loan limits.", 403);
+            }
+
+            $oldAmountMinor = $old['maxLoanAmount'] === null ? null : money_to_minor(trim((string) $old['maxLoanAmount']));
+            $oldCount = $old['maxActiveLoans'] === null ? null : (int) $old['maxActiveLoans'];
+            $finalAmountMinor = $hasAmount ? $newAmountMinor : $oldAmountMinor;
+            $finalCount = $hasCount ? $newCount : $oldCount;
+
+            $parts = [];
+            if ($finalAmountMinor !== $oldAmountMinor) {
+                $parts[] = 'Per loan: ' . ($oldAmountMinor === null ? 'group rule' : loan_format_mwk($oldAmountMinor))
+                    . ' -> ' . ($finalAmountMinor === null ? 'group rule' : loan_format_mwk($finalAmountMinor));
+            }
+            if ($finalCount !== $oldCount) {
+                $parts[] = 'Loans at once: ' . ($oldCount === null ? 'group rule' : (string) $oldCount)
+                    . ' -> ' . ($finalCount === null ? 'group rule' : (string) $finalCount);
+            }
+
+            if ($parts !== []) {
+                $pdo->prepare(
+                    'UPDATE members SET maxLoanAmount = :amount, maxActiveLoans = :count, updatedAt = NOW() '
+                    . 'WHERE groupId = :groupId AND uid = :uid'
+                )->execute([
+                    ':amount' => $finalAmountMinor === null ? null : money_from_minor($finalAmountMinor),
+                    ':count' => $finalCount,
+                    ':groupId' => $groupId,
+                    ':uid' => $uid,
+                ]);
+
+                payment_write_audit($pdo, $caller, $groupId, 'mem-limits:' . bin2hex(random_bytes(16)),
+                    'members.loanLimitsChanged', 'user', $uid,
+                    [
+                        'maxLoanAmount' => $oldAmountMinor === null ? null : money_from_minor($oldAmountMinor),
+                        'maxActiveLoans' => $oldCount,
+                    ],
+                    [
+                        'maxLoanAmount' => $finalAmountMinor === null ? null : money_from_minor($finalAmountMinor),
+                        'maxActiveLoans' => $finalCount,
+                        'limitsText' => implode('; ', $parts),
+                    ]);
+            }
+
+            $pdo->commit();
+        } catch (Throwable $e) {
+            if ($pdo->inTransaction()) {
+                $pdo->rollBack();
+            }
+            throw $e;
+        }
+
+        json_response([
+            'uid' => $uid,
+            'maxLoanAmount' => $finalAmountMinor === null ? null : money_from_minor($finalAmountMinor),
+            'maxActiveLoans' => $finalCount,
+            'changed' => $parts !== [],
+        ]);
     }
 }
 

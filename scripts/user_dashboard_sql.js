@@ -31,7 +31,7 @@ import { attachCardInfo, infoContent } from "./card_info.js";
 import { renderQuickAmounts, formatDateTime, isoSortKey } from "./ui.js?v=20261217";
 import { formatCurrency } from "./utils_financial.js";
 import { owedMonths, cycleMonths, isCycleMonth, isOutOfCycleMonth } from "./obligation_months.js";
-import { enhanceTable } from "./bn_table_grid.js?v=20261228";
+import { enhanceTable } from "./bn_table_grid.js?v=20261229";
 import { setBreakdown, stampsFor } from "./breakdown_data.js?v=20261228";
 
 // Admin-equivalent roles: decide the admin toggle and the admin-switch button.
@@ -1436,7 +1436,10 @@ function renderAskTile(data) {
   if (data.eligible === false) {
     note = reasons.length ? reasons[0] : "You cannot ask for a loan right now";
   } else if (data.maxLoanAmount != null) {
-    note = `Group limit per loan: ${formatCurrency(data.maxLoanAmount)}`;
+    // LIMITS_PLAN S3: an admin may have set this member's own limit.
+    note = data.maxLoanAmountSource === "member"
+      ? `Your limit per loan: ${formatCurrency(data.maxLoanAmount)}`
+      : `Group limit per loan: ${formatCurrency(data.maxLoanAmount)}`;
   } else {
     note = "No limit per loan set";
   }
@@ -1444,7 +1447,7 @@ function renderAskTile(data) {
     label: "You can ask for up to",
     value: formatCurrency(data.canAskUpTo),
     note,
-    help: "The most you can ask for right now: the smaller of the group's limit per loan and the money the "
+    help: `The most you can ask for right now: the smaller of ${data.maxLoanAmountSource === "member" ? "your limit" : "the group's limit"} per loan and the money the `
       + "group can lend today. The admins decide the amount when they approve the loan.",
   });
   tile.dataset.tile = "ask";
@@ -4045,10 +4048,12 @@ async function loadLoanStanding() {
   checking.style.color = "var(--bn-gray)";
   checking.textContent = "Checking your standing…";
   panel.appendChild(checking);
+  renderLoanLimitLine(null); // hidden until this open's answer arrives
 
   try {
     const elig = await apiGet("loans.eligibility", { groupId });
     renderLoanStanding(elig);
+    renderLoanLimitLine(elig);
     if (elig && Array.isArray(elig.bookingMonths)) fillBookingMonths(elig.bookingMonths);
   } catch (error) {
     if (error instanceof ApiError && error.status === 401) {
@@ -4056,12 +4061,31 @@ async function loadLoanStanding() {
       return;
     }
     panel.replaceChildren();
+    renderLoanLimitLine(null); // never a stale limit from an earlier open
     const note = document.createElement("p");
     note.style.fontSize = "12px";
     note.style.color = "var(--bn-gray)";
     note.textContent = "Couldn't load standing.";
     panel.appendChild(note);
   }
+}
+
+/**
+ * LIMITS_PLAN: "Your limit: MWK X per loan, N loans at once" above the amount, from loans.eligibility
+ * (maxLoanAmount null = no limit per loan). The server applies the same limits on submit.
+ * @param {Object} elig loans.eligibility response
+ */
+function renderLoanLimitLine(elig) {
+  const line = document.getElementById("loanLimitLine");
+  if (!line) return;
+  if (!elig || elig.maxActiveLoans == null) {
+    line.hidden = true;
+    return;
+  }
+  const perLoan = elig.maxLoanAmount != null ? `${formatCurrency(elig.maxLoanAmount)} per loan` : "no limit per loan";
+  const count = Number(elig.maxActiveLoans);
+  line.textContent = `Your limit: ${perLoan}, ${count} ${count === 1 ? "loan" : "loans"} at once`;
+  line.hidden = false;
 }
 
 /**

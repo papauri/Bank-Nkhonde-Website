@@ -1,4 +1,4 @@
--- Bank Nkhonde schema, generated 2026-12-09 from the test DB by tools/dump_schema.php.
+-- Bank Nkhonde schema, generated 2026-12-10 from the test DB by tools/dump_schema.php.
 -- Load into an EMPTY database.
 -- Owner-approved launch snapshot (2026-12-03), the exception to CLAUDE.md's no-.sql-files rule.
 -- Structure only: 32 tables, 0 views, no rows.
@@ -522,6 +522,8 @@ CREATE TABLE `members` (
   `exitPaidTo` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `exitInterestShare` decimal(15,2) DEFAULT NULL,
   `exitPenaltyShare` decimal(15,2) DEFAULT NULL,
+  `maxLoanAmount` decimal(15,2) DEFAULT NULL,
+  `maxActiveLoans` int DEFAULT NULL,
   PRIMARY KEY (`groupId`,`uid`),
   KEY `idx_members_uid` (`uid`),
   KEY `idx_members_invitedBy` (`invitedBy`),

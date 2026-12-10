@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Source+Serif+4:wght@500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../styles/design-system.css?v=20261228">
+  <link rel="stylesheet" href="../styles/design-system.css?v=20261230">
   <link rel="stylesheet" href="../styles/admin-layout.css?v=20261225">
   <link rel="stylesheet" href="../styles/pages.css?v=20261225">
   <link rel="icon" type="image/png" href="../assets/favicon.png">
@@ -90,7 +90,7 @@
     /* Wide screens only, and never the Money by type table: on a phone every cell is a full-width card row,
        and a 260px cap pulled the "Received in period" figure off the right edge. */
     @media (min-width: 769px) {
-      .table-container:not(.money-by-type) .table td:nth-child(6) {
+      .table-container:not(.money-by-type):not(#followupsBox) .table td:nth-child(6) {
         max-width: 260px;
         white-space: normal;
         word-break: break-word;
@@ -179,6 +179,15 @@
       color: var(--bn-danger-dark, var(--bn-danger));
       white-space: nowrap;
     }
+    /* Who to follow up on (table): the name, and the Detail split that opens inside the "What's missing" cell */
+    .followup-name { font-weight: 600; color: var(--bn-dark); }
+    .acct-followup-detail { margin-top: var(--bn-space-2); padding-top: var(--bn-space-2); border-top: 1px solid var(--bn-rule); font-size: var(--bn-text-xs); line-height: 1.4; white-space: normal; text-align: left; }
+    .acct-followup-detail[hidden] { display: none; }
+    .followup-detail-head { margin: var(--bn-space-1) 0; font-weight: 700; color: var(--bn-gray); }
+    .followup-detail-head.is-late { color: var(--bn-danger-dark); }
+    .followup-detail-item { display: flex; justify-content: space-between; gap: var(--bn-space-3); padding: 2px 0; }
+    .followup-detail-note { color: var(--bn-gray); white-space: nowrap; }
+    .followup-detail-total { margin-top: var(--bn-space-1); padding-top: var(--bn-space-1); border-top: 1px dashed var(--bn-rule); font-weight: 700; }
     .acct-followup-more {
       font-size: var(--bn-text-sm);
       color: var(--bn-gray);
@@ -315,7 +324,7 @@
       <!-- Money by type (C15): one table from payments.byType, then who to follow up on. -->
       <section class="content-section acct-summary" id="accountantSummary" style="display: none;">
         <div class="acct-summary-head">
-          <h2 class="bn-section-title">Money by type</h2>
+          <h2 class="bn-section-title" id="acctByTypeTitle">At a glance</h2>
           <select class="form-select" id="acctPeriodFilter" aria-label="Period" style="width: auto; min-width: 150px;">
             <option value="month" selected>This month</option>
             <option value="year">This year</option>
@@ -327,17 +336,37 @@
             <thead>
               <tr>
                 <th>Type</th>
-                <th class="cell-right">Due so far</th>
+                <th class="cell-right">Expected</th>
                 <th class="cell-right">Paid</th>
-                <th class="cell-right">Still owed</th>
-                <th class="cell-right">Overdue</th>
-                <th class="cell-right">Received in period</th>
+                <th class="cell-right">Still to pay</th>
               </tr>
             </thead>
             <tbody id="moneyByTypeBody"></tbody>
           </table>
         </div>
-        <div id="acctFollowups"></div>
+        <!-- Who to follow up on: a table (10 per page, sortable), filled by manage_payments_sql.js -->
+        <div id="acctFollowups" hidden>
+          <div class="acct-followups-head">
+            <span>Who to follow up on</span>
+            <button type="button" class="btn btn-accent btn-sm" id="acctRemindAll">Remind all</button>
+          </div>
+          <p class="acct-line" id="acctFollowLine"></p>
+          <div class="table-container" id="followupsBox">
+            <table class="table table-responsive" id="followupsTable">
+              <thead>
+                <tr>
+                  <th>Member</th>
+                  <th>What's missing</th>
+                  <th class="cell-right">Owed</th>
+                  <th>Overdue since</th>
+                  <th class="cell-right">Days late</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="followupsBody"></tbody>
+            </table>
+          </div>
+        </div>
       </section>
 
     <!-- Payment Tabs -->
@@ -718,6 +747,6 @@ Thank you for your cooperation.</textarea>
 
   <script src="../scripts/modal-utils.js"></script>
   <script type="module" src="../scripts/page-bootstrap.js?v=20261223"></script>
-  <script type="module" src="../scripts/manage_payments_sql.js?v=20261228"></script>
+  <script type="module" src="../scripts/manage_payments_sql.js?v=20261229"></script>
 </body>
 </html>

@@ -84,6 +84,7 @@ const ROUTES = [
     'members.create' => ['POST', 'create_member'],
     'members.sendPasswordReset' => ['POST', 'send_member_password_reset'],
     'members.changeEmail' => ['POST', 'change_member_email'],
+    'members.loanLimits' => ['POST', 'set_member_loan_limits'],   // LIMITS_PLAN: admin/chair only, write-gated
 
     'loans.list'    => ['GET', 'list_loans'],
     'loans.get'     => ['GET', 'get_loan'],

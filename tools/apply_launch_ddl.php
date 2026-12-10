@@ -36,6 +36,10 @@
  *   - CREATE TABLE group_bank_details, bank_detail_changes, bank_detail_pw_failures
  *     (each guarded by INFORMATION_SCHEMA.TABLES).
  *     Reverse: none (DROP TABLE is forbidden; empty tables change nothing).
+ *
+ * LIMITS_PLAN S9 (2026-12-10), loan limits per member:
+ *   - members.maxLoanAmount DECIMAL(15,2) NULL, members.maxActiveLoans INT NULL.
+ *     NULL = the group's rule. Reverse: none (DROP COLUMN forbidden; NULL changes nothing).
  */
 
 if (PHP_SAPI !== 'cli') {
@@ -165,6 +169,10 @@ $columns = [
     'members' => [
         'exitInterestShare' => 'DECIMAL(15,2) NULL DEFAULT NULL',
         'exitPenaltyShare'  => 'DECIMAL(15,2) NULL DEFAULT NULL',
+        // LIMITS_PLAN S9 (2026-12-10): this member's own loan limits, set by an
+        // admin. NULL = use the group's rule (every member before this).
+        'maxLoanAmount'     => 'DECIMAL(15,2) NULL DEFAULT NULL',
+        'maxActiveLoans'    => 'INT NULL DEFAULT NULL',
     ],
     // P3-12 (2026-12-03): the part of interestPortion that paid rollover
     // interest (charged past the term). NULL = none (every row before P3-12).

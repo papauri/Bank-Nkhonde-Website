@@ -8,8 +8,9 @@
  *     opts.label     accessible name of the table box (default: the table's id or "Table")
  *     opts.key       storage key suffix for the saved view/page size (default: table id, tbody id or "table")
  *     opts.pager     false = the page paginates by itself, so the grid only sorts/filters the rows it is given
- *                    (approve_registrations, platform_groups). Default true: 10 / 25 / 50 / All, 25 in grid view.
- *     opts.pageSize  starting page size (default 25)
+ *                    (approve_registrations, platform_groups). Default true: 10 / 25 / 50 / All, 10 to start.
+ *     opts.pageSize  starting page size (default 10; a size the user picked is saved and wins)
+ *     opts.actionsMenu  "all": a row with 2 or more buttons keeps none in the row, all go into the "More" menu (default: the first stays)
  *     opts.defaultSort  { label: "Date", dir: -1 }: the column (by its heading text) the table starts sorted on, once,
  *                    when it has rows (history tables: newest first). The user's own clicks win afterwards.
  *   revealRow(tr)    makes sure a row is on the shown page (clears filters if they hide it); for deep links.
@@ -137,18 +138,25 @@ function isoToMs(v) {
 
 // A column of plain amounts / counts / percentages: "MWK 1,234.00", "(500)", "12%", "3".
 const PLAIN_NUM_RE = /^\(?[-+]?\s*(?:MWK|MK|\$)?\s*[-+]?\d[\d,]*(?:\.\d+)?\)?\s*(?:%|MWK|MK)?$/i;
-const COL_CLASSES = ["bntg-fit", "bntg-num", "bntg-text"];
+const COL_CLASSES = ["bntg-fit", "bntg-num", "bntg-text", "bntg-prog", "bntg-long", "bntg-hwrap"];
 
 /** Mark a column's heading and cells by what it holds (see the header comment). Pure DOM class work, no text read or written. */
 function markColumn(col, c, rows) {
   const filled = rows.map((r) => r.texts[c]).filter((v) => !isBlank(v));
   const num = col.kind === "number" && filled.length > 0 && filled.every((v) => PLAIN_NUM_RE.test(v));
   const fit = col.kind === "number" || col.kind === "date" || col.kind === "none";
+  // A repayment progress bar: a small fixed column (the bar and its percentage), whatever the heading says.
+  const prog = rows.some((r) => r.tr.cells[c] && r.tr.cells[c].querySelector(".loan-progress"));
+  // A column of sentences: never squeezed to its longest word when the table is short of room (it scrolls instead).
+  const long = !fit && filled.some((v) => v.length > 24);
   const set = (n) => {
     if (!n) return;
     n.classList.remove(...COL_CLASSES);
     n.classList.add(fit ? "bntg-fit" : "bntg-text");
     if (num) n.classList.add("bntg-num");
+    if (prog) n.classList.add("bntg-prog");
+    if (long) n.classList.add("bntg-long");
+    if (n === col.th && cellText(n).length > 14) n.classList.add("bntg-hwrap");
   };
   set(col.th);
   for (const r of rows) set(r.tr.cells[c]);
@@ -210,7 +218,7 @@ function createInstance(table, opts) {
   const st = {
     mode: "off", // off | grid | cards
     view: readStore(store("view")) === "cards" && responsive ? "cards" : "table",
-    size: normSize(readStore(store("size"))) ?? normSize(opts.pageSize) ?? 25,
+    size: normSize(readStore(store("size"))) ?? normSize(opts.pageSize) ?? 10,
     page: 0,
     sort: null, // { col, dir }
     filters: new Map(), // col -> text
@@ -241,7 +249,7 @@ function createInstance(table, opts) {
 
   let box = null, bar = null, pager = null, emptyMsg = null, filterRow = null, ro = null;
   let hintEl, expandBtn, layer = null, home = null, prevScroll = null;
-  let filterBtn, filtersOpen = false; // 10 or fewer rows: the filter boxes stay hidden until "Filter" is pressed
+  let filterBtn, filtersOpen = false; // the filter boxes stay hidden (and take no header room) until "Filter" is pressed
   let countEl, clearBtn, copyBtn, noteEl, switchEl, sizeSel, pageInfo, prevBtn, nextBtn;
   let wrapped = null; // our wrapper div, when the table had no .table-container
   let obs = null, timer = null, noteTimer = null;
@@ -351,7 +359,7 @@ function createInstance(table, opts) {
       }
       sizeSel.value = String(st.size);
       sizeSel.addEventListener("change", () => {
-        st.size = normSize(sizeSel.value) ?? 25;
+        st.size = normSize(sizeSel.value) ?? 10;
         writeStore(store("size"), st.size);
         st.page = 0;
         apply();
@@ -676,7 +684,9 @@ function createInstance(table, opts) {
       td.classList.add("bntg-acts");
       const host = acts[0].parentElement;
       if (host !== td) host.classList.add("bntg-actbox");
-      if (acts.length <= 2 || td.querySelector(".bntg-more") || acts.some((b) => b.parentElement !== host)) continue;
+      // opts.actionsMenu "all": every action of a row with 2 or more goes into the "More" menu (the loans table needs the room).
+      const inRow = opts.actionsMenu === "all" ? 0 : 1;
+      if (acts.length <= (inRow ? 2 : 1) || td.querySelector(".bntg-more") || acts.some((b) => b.parentElement !== host)) continue;
       const wrap = el("span", "bntg-more");
       const toggle = button("More", "btn btn-secondary bntg-more-btn", () => (openMenu && openMenu.toggle === toggle ? closeMenu(true) : showMenu(wrap, toggle, menu, td)));
       toggle.setAttribute("aria-haspopup", "true");
@@ -686,7 +696,7 @@ function createInstance(table, opts) {
       menu.setAttribute("role", "group");
       menu.setAttribute("aria-label", "More actions");
       menu.hidden = true;
-      for (const b of acts.slice(1)) menu.appendChild(b); // same nodes: listeners stay
+      for (const b of acts.slice(inRow)) menu.appendChild(b); // same nodes: listeners stay
       menu.addEventListener("click", (e) => { if (e.target.closest("button, a")) closeMenu(); }); // after the button's own handler
       wrap.addEventListener("keydown", (e) => onMenuKey(e, toggle, menu));
       wrap.append(toggle, menu);
@@ -1097,8 +1107,8 @@ function createInstance(table, opts) {
       // Small tables (10 rows or fewer) hide the per-column filter row until "Filter" is pressed; a filter that is
       // already typed keeps the row open so it can be seen and cleared.
       const canFilter = live && st.cols.some((c) => c.filterable);
-      const small = total <= 10;
-      filterBtn.hidden = !(canFilter && small);
+      const small = true; // every table: filter boxes hidden (no header room) until "Filter" is pressed
+      filterBtn.hidden = !canFilter;
       filterBtn.setAttribute("aria-expanded", String(filtersOpen || nFilters > 0));
       if (filterRow && canFilter) filterRow.hidden = small && !filtersOpen && nFilters === 0;
       copyBtn.hidden = st.mode === "cards";

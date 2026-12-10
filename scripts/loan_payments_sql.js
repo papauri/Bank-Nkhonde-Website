@@ -21,7 +21,7 @@ import {apiGet, apiPost, requireSession, listMyGroups, ApiError, redirectToLogin
 import { emptyState as uiEmptyState, hideIfSingleGroup, skeletonRows, renderQuickAmounts, renderUpcomingInstalments, formatDateTime, isoSortKey } from "./ui.js?v=20261217";
 import { formatCurrency } from "./utils_financial.js";
 import { getParam, setParam, setTabCount, markTabSelected } from "./bn_list_ui.js";
-import { enhanceTable } from "./bn_table_grid.js?v=20261228";
+import { enhanceTable } from "./bn_table_grid.js?v=20261229";
 
 let currentUser = null;
 let currentGroupId = null;
