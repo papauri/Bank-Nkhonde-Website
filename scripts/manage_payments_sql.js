@@ -636,6 +636,8 @@ const FOLLOWUP_HELP = {
   "Owed": "Everything this member still owes today for the cycle so far, late or not yet due. Hover or tap the figure for the overdue and not-yet-due parts.",
   "Overdue since": "The oldest due date this member has missed and not paid, from the group's rules. A dash means nothing is past its due date yet.",
   "Days late": "Days since that oldest missed due date, counted by the server today. A dash means nothing is late yet.",
+  "Late fees": "Late fees this member has not paid yet, this year, from the group's late-fee rule. The same figure the member sees on their own payments page. A dash means none.",
+  "Last paid": "The date of this member's most recent approved payment in this group (seed money, contribution or service fee). Loan repayments, late-fee payments and payments waiting for approval are not counted. A dash means none yet.",
 };
 
 /** A server money string that is exactly zero ("0", "0.00"): shown as a dash. Display only, nothing is computed. */
@@ -878,6 +880,10 @@ function renderAccountantSummary() {
       // The server's own oldest past-due item (items[] come oldest first): its due date and days late.
       overdueSince: (Array.isArray(b.items) ? b.items.find((i) => i && i.isOverdue) : null)?.dueDate ?? null,
       daysLate: (Array.isArray(b.items) ? b.items.find((i) => i && i.isOverdue) : null)?.daysLate ?? null,
+      // The server's own per-member figures: unpaid late fees (money string) and last approved payment date.
+      lateFees: b.lateFees ?? null,
+      lateFeesError: b.lateFeesError ?? null,
+      lastPaidAt: b.lastPaidAt ?? null,
     }))
     // Most overdue first (days late, as the server counted them), then who owes most; display order only.
     .sort((a, b) => (Number(b.daysLate ?? -1) - Number(a.daysLate ?? -1)) || (b.amt - a.amt));
@@ -914,10 +920,11 @@ function renderAccountantSummary() {
  * One follow-up table row, built ENTIRELY from the server's `compliance.behind[]` entry for that member (never from
  * the payments list: that column carries rows the group is not yet owed). Seed money is the entry obligation and is
  * listed first. Overdue since and Days late are the server's own (the oldest past-due item); Late fees and Last paid
- * are not in this response, so they are not shown.
+ * are the server's own per-member `lateFees` / `lastPaidAt` (shown, never computed here).
  *
  * @param {{uid:string, name:string, amt:number, overdue:number, notYetDue:number, isOverdue:boolean,
- *          missing:string[], overdueMissing:string[], overdueSince:?string, daysLate:?number}} f
+ *          missing:string[], overdueMissing:string[], overdueSince:?string, daysLate:?number,
+ *          lateFees:?string, lateFeesError:?string, lastPaidAt:?string}} f
  * @return {HTMLTableRowElement}
  */
 function buildFollowupRow(f) {
@@ -961,6 +968,15 @@ function buildFollowupRow(f) {
   if (f.overdueSince) sinceTd.dataset.sort = isoSortKey(f.overdueSince);
   const lateTd = cell("Days late", "cell-right");
   lateTd.textContent = f.daysLate != null && f.isOverdue ? String(f.daysLate) : "—";
+
+  // Late fees (unpaid, the server's figure) + Last paid (latest approved payment); a dash when none
+  const feesTd = cell("Late fees", "cell-right");
+  feesTd.textContent = moneyOrDash(f.lateFees);
+  // The server could not work the late fees out (the group's late-fee rule is incomplete): dash, reason on hover.
+  if (f.lateFeesError) feesTd.title = f.lateFeesError;
+  const paidTd = cell("Last paid");
+  paidTd.textContent = f.lastPaidAt ? formatDateTime(f.lastPaidAt) : "—";
+  if (f.lastPaidAt) paidTd.dataset.sort = isoSortKey(f.lastPaidAt);
 
   // Actions: Detail, Remind (as before)
   const actTd = cell("Actions");

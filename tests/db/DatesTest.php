@@ -123,6 +123,11 @@ bn_test('d2_compliance_as_of_and_payload_identical_to_before', function () use (
     bn_assert_true(bn_d2_is_stamp($comp['asOf'] ?? null), 'compliance: asOf stamp');
     $after = $comp;
     unset($after['asOf']);
+    // Follow-up table (2026-12-10): lateFees + lastPaidAt are added per behind[] row by the wrapper too.
+    foreach ($after['behind'] as &$row) {
+        unset($row['lateFees'], $row['lastPaidAt']);
+    }
+    unset($row);
     bn_assert_same(json_encode($before), json_encode($after), 'compliance: every other key and value unchanged');
     bn_assert_true(!array_key_exists('asOf', $before), 'byType input (payment_compliance_data) has no asOf');
 });

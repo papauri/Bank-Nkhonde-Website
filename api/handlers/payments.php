@@ -1616,10 +1616,15 @@ if (!function_exists('member_arrears_penalties_minor')) {
      * Used by loans.php's loan eligibility gate/preview — a member's loan
      * standing depends on whether they are current on contributions.
      *
+     * $refuse = true (payments.compliance follow-up table): the penalty engine's
+     * refusal is thrown as BnRefusal instead of ending the request with a 501.
+     * Default false keeps loans.php's behaviour exactly.
+     *
      * @return array{arrearsMinor: int, penaltiesMinor: int}
      */
-    function member_arrears_penalties_minor(string $groupId, string $uid): array
+    function member_arrears_penalties_minor(string $groupId, string $uid, bool $refuse = false): array
     {
+        $penaltyFn = $refuse ? 'payment_penalty_or_refuse' : 'payment_penalty_or_501';
         $pdo = getDbConnection();
         // C2c: closed only for a share-out window this member was in.
         $rules = payment_member_rules($pdo, payment_fetch_rules($pdo, $groupId), $groupId, $uid);
@@ -1641,7 +1646,7 @@ if (!function_exists('member_arrears_penalties_minor')) {
             // BL-6(b): the percentage basis is the payment type's rule cost —
             // the same $seedDueMinor that produced $seedArrearsMinor above, so
             // arrears and obligation basis are always the same snapshot.
-            'penalty' => payment_penalty_or_501(
+            'penalty' => $penaltyFn(
                 $rules,
                 $seedDueDate,
                 $seedArrearsMinor,
@@ -1676,7 +1681,7 @@ if (!function_exists('member_arrears_penalties_minor')) {
                 // the same gate record_payment()/approve_payment() apply. Showing
                 // a penalty the server would then refuse to collect is how the
                 // admin modal ends up quoting a figure that cannot be paid.
-                'penalty' => payment_penalty_or_501(
+                'penalty' => $penaltyFn(
                     $rules,
                     payment_penalty_due_date($rules, 'monthly_contribution', $month, $year),
                     $arrearsMinor,
@@ -1702,7 +1707,7 @@ if (!function_exists('member_arrears_penalties_minor')) {
                 'arrears' => money_from_minor($feeArrearsMinor),
                 // BL-6(b): full obligation basis = $feeDueMinor, same source as
                 // $feeArrearsMinor above.
-                'penalty' => payment_penalty_or_501(
+                'penalty' => $penaltyFn(
                     $rules,
                     $feeDueDate,
                     $feeArrearsMinor,
@@ -2611,6 +2616,34 @@ if (!function_exists('group_compliance_summary')) {
         // D2: server time the figures were worked out (read-only). Added here, not in
         // payment_compliance_data(), so payments.byType's input is unchanged.
         $payload['asOf'] = (new DateTimeImmutable('now'))->format('Y-m-d H:i:s');
+
+        // Follow-up table (owner 2026-12-10): per behind[] member, read-only.
+        // Added here, not in payment_compliance_data(), so payments.byType's input
+        // is unchanged. lateFees = the member's unpaid late fees, the SAME figure
+        // as their payments.obligations penaltyAccrued (current year), via
+        // member_arrears_penalties_minor(). lastPaidAt = their most recent
+        // approved payments row in this group (same status set and date as
+        // payment_received_by_period_minor()), or null.
+        $lastStmt = $pdo->prepare(
+            'SELECT uid, MAX(COALESCE(paidAt, createdAt)) AS lastPaidAt FROM payments '
+            . "WHERE groupId = :groupId AND approvalStatus IN ('approved', 'completed') GROUP BY uid"
+        );
+        $lastStmt->execute([':groupId' => $groupId]);
+        $lastPaid = array_column($lastStmt->fetchAll(), 'lastPaidAt', 'uid');
+        // A penalty set-up the engine refuses must not fail the whole response:
+        // that member's lateFees is null with the engine's plain reason.
+        foreach ($payload['behind'] as &$row) {
+            $uid = (string) $row['uid'];
+            try {
+                $row['lateFees'] = money_from_minor(member_arrears_penalties_minor($groupId, $uid, true)['penaltiesMinor']);
+            } catch (BnRefusal $e) {
+                $row['lateFees'] = null;
+                $row['lateFeesError'] = $e->publicMessage;
+            }
+            $row['lastPaidAt'] = isset($lastPaid[$uid]) ? (string) $lastPaid[$uid] : null;
+        }
+        unset($row);
+
         json_response($payload);
     }
 }
