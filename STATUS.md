@@ -396,6 +396,10 @@ Plan detail and progress live in `.claude/LAUNCH_PLAN.md` (created by the planne
     review it from the plan row.
 - How to test:
   - `php tests/run.php`: all suites; the test DB only (guarded); one DB run at a time (file lock)
+  - `node tests/browser/quick_pass.mjs [--only=chair,member,visitor] [--pages=a,b]`: QUICK pass (~2.5 min, 32 checks:
+    fixture group built straight in the test DB, 13 pages x 1280/360, no console/5xx errors, no sideways scroll, no
+    cut-off, screenshots in %TEMP%\bn-quick-pass, plus a TARGETED list at the top of the file); self-cleans. Use it
+    for every UI change; keep full_pass.mjs for sign-up/invite/reset/upload flows and before a release.
   - `node tests/browser/full_pass.mjs`: 34 headless steps on the mail sink; self-cleans
   - `php tests/render_emails.php && node tests/browser/email_shots.mjs`: email screenshots
   - `php tests/send_sample_emails.php <address> --yes-send-real-mail`: real samples to the owner only
