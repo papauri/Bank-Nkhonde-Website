@@ -44,6 +44,7 @@ import { cycleMonths } from "./obligation_months.js";
 import { emptyState, formatDate, formatDateTime } from "./ui.js?v=20261217";
 import { attachAmountInput, setAmountValue, plainAmountText } from "./amount_input.js?v=20261213";
 import { attachCardInfo, infoContent, closeInfoPanel } from "./card_info.js";
+import { setBreakdown, stampsFor } from "./breakdown_data.js?v=20261228";
 
 // Admin-equivalent roles: who may see the admin dashboard for a group.
 const ADMIN_ROLES = ["admin", "senior_admin", "treasurer"];
@@ -697,6 +698,8 @@ async function loadDuePayments() {
       overdueStr: m.overdue != null ? String(m.overdue) : String(m.amount),
       lateFeesStr: m.lateFees != null ? String(m.lateFees) : "0.00",
       breakdown: Array.isArray(m.breakdown) ? m.breakdown : [],
+      // STORY_PLAN S1: server flags (overdue > 0; top 3 this cycle over the whole group).
+      flags: { behind: m.behind === true, topBorrower: m.topBorrower === true, topInterest: m.topInterest === true },
     }));
 
   // DATES_PLAN D2: when the list is true (server time of payments.memberBreakdown).
@@ -753,6 +756,10 @@ function buildDuePaymentCard(payment, groupId) {
   const name = document.createElement("div");
   name.className = "due-payment-name";
   name.textContent = payment.memberName;
+  for (const s of stampsFor(payment.flags)) {
+    s.style.marginLeft = "6px";
+    name.appendChild(s);
+  }
 
   topRow.appendChild(avatar);
   topRow.appendChild(name);
@@ -761,6 +768,9 @@ function buildDuePaymentCard(payment, groupId) {
   const amount = document.createElement("div");
   amount.className = "due-payment-amount";
   amount.textContent = `${formatCurrency(payment.overdueStr != null ? payment.overdueStr : "0.00")} overdue`;
+  // STORY_PLAN S1: the months/items behind and their penalties, each the server's own line.
+  setBreakdown(amount, (Array.isArray(payment.breakdown) ? payment.breakdown : [])
+    .map((b) => ({ label: b.penalty ? `${b.label} (on top)` : b.label, value: formatCurrency(b.amount) })));
 
   // Row 3: one compact summary line — "3 payments due · late fees MWK 25,000".
   const meta = document.createElement("div");

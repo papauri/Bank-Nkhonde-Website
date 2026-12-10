@@ -31,7 +31,8 @@ import { attachCardInfo, infoContent } from "./card_info.js";
 import { renderQuickAmounts, formatDateTime, isoSortKey } from "./ui.js?v=20261217";
 import { formatCurrency } from "./utils_financial.js";
 import { owedMonths, cycleMonths, isCycleMonth, isOutOfCycleMonth } from "./obligation_months.js";
-import { enhanceTable } from "./bn_table_grid.js?v=20261225";
+import { enhanceTable } from "./bn_table_grid.js?v=20261228";
+import { setBreakdown, stampsFor } from "./breakdown_data.js?v=20261228";
 
 // Admin-equivalent roles: decide the admin toggle and the admin-switch button.
 const ADMIN_ROLES = ["admin", "senior_admin", "treasurer"];
@@ -412,7 +413,7 @@ async function loadDashboard(groupId) {
   // Reset per-load so switching groups can surface a fresh warning too.
   fetchFailureWarned = false;
 
-  const [obligations, payments, loans, members, transparency, groupMoney] = await Promise.all([
+  const [obligations, payments, loans, members, transparency, groupMoney, pool, statement] = await Promise.all([
     safeGet("payments.obligations", { groupId }),
     safeGet("payments.list", { groupId }),
     safeGet("loans.list", { groupId }),
@@ -421,6 +422,10 @@ async function loadDashboard(groupId) {
     safeGet("loans.transparency", { groupId }),
     // SIMPLIFY_PLAN C12: money in the group now (same server figure as the admin Cash left).
     safeGet("payments.groupMoney", { groupId }),
+    // STORY_PLAN S1: the group pool and my estimated share. Quiet: a 403 here is the admin's "hide the pool"
+    // switch (or a share-out that cannot be worked out), not a load failure, so the card just stays hidden.
+    quietGet("cycle.pool", { groupId }),
+    quietGet("statement.get", { groupId }),
   ]);
 
   const obligationRows = obligations || emptyObligations();
@@ -451,6 +456,8 @@ async function loadDashboard(groupId) {
   renderFinancialOverview(obligationRows, paymentRows, loanRows, paymentsSummary);
   renderGroupMembers(memberRows);
   renderActiveLoans(loanRows, loansSummary);
+  renderMyLoansBreakdown(statement);
+  renderPoolCard(pool, statement);
   renderBorrowingPower(groupId);
   renderWhatIOwe(obligationRows, obligationsSummary);
 
@@ -498,6 +505,22 @@ async function safeGet(action, params) {
     handleSessionError(error);
     console.error(`Failed to load ${action}:`, error);
     warnFetchFailure();
+    return null;
+  }
+}
+
+/**
+ * GET that returns null on ANY error without the "could not load" warning (still bounces on a 401). For optional
+ * cards whose server refusal is a normal answer (STORY_PLAN S1 pool card).
+ * @param {string} action
+ * @param {Object} params
+ * @return {Promise<*>}
+ */
+async function quietGet(action, params) {
+  try {
+    return await apiGet(action, params);
+  } catch (error) {
+    handleSessionError(error);
     return null;
   }
 }
@@ -682,6 +705,7 @@ function renderFinancialOverview(ob, payments, loans, paymentsSummary) {
   // due date has passed; money not yet due is NOT in it). It used to show
   // totalOwed, so seed money due next month read "Overdue" in red.
   setText("totalArrears", formatCurrency(summary.overdue || "0.00"));
+  setBreakdown(document.getElementById("totalArrears"), overdueBreakdownParts(ob, summary));
   // Red figure only when something is past due (CSS: #totalArrearsStat.is-owed).
   document.getElementById("totalArrearsStat")?.classList.toggle("is-owed", toMinor(summary.overdue) > 0);
   // Opens the What I owe list whenever it has rows (it lists not-yet-due items too).
@@ -907,6 +931,34 @@ function overdueSubLine(summary) {
   return "All of it is past its due date";
 }
 
+/**
+ * STORY_PLAN S1: the parts of the Overdue figure. Overdue (summary.overdue) is the server's sum of the arrears of
+ * every obligation it flags overdue (seed money, cycle months, service fee); each part is that row's own server
+ * string. Late penalties are NOT in the figure: shown as a separate last line so nobody adds them in.
+ * @param {Object} ob payments.obligations response
+ * @param {Object} summary ob.summary
+ * @return {Array<{label: string, value: string}>}
+ */
+function overdueBreakdownParts(ob, summary) {
+  const parts = [];
+  if (!ob) return parts;
+  if (ob.seedMoney && ob.seedMoney.configured && ob.seedMoney.overdue === true && toMinor(ob.seedMoney.arrears) > 0) {
+    parts.push({ label: "Seed money", value: formatCurrency(ob.seedMoney.arrears) });
+  }
+  for (const m of owedMonths(ob)) {
+    if (m.overdue === true && toMinor(m.arrears) > 0) {
+      parts.push({ label: `Monthly contribution, ${m.month}`, value: formatCurrency(m.arrears) });
+    }
+  }
+  if (ob.serviceFee && ob.serviceFee.configured && ob.serviceFee.overdue === true && toMinor(ob.serviceFee.arrears) > 0) {
+    parts.push({ label: "Service fee", value: formatCurrency(ob.serviceFee.arrears) });
+  }
+  if (parts.length && summary && toMinor(summary.penaltyAccrued) > 0) {
+    parts.push({ label: "Late penalties (on top, not in this figure)", value: formatCurrency(summary.penaltyAccrued) });
+  }
+  return parts;
+}
+
 function renderArrearsPopover(summary) {
   const popover = document.getElementById("totalArrearsPopover");
   if (!popover) return;
@@ -1095,6 +1147,12 @@ function renderWhatIOwe(ob, summary) {
     const amount = document.createElement("div");
     amount.className = "payment-amount-value";
     amount.textContent = formatCurrency(row.amountStr);
+    // STORY_PLAN S1: the amount and the late penalty on top of it (both server strings).
+    setBreakdown(amount, [
+      { label: row.label, value: formatCurrency(row.amountStr) },
+      row.penalty && toMinor(row.penalty.amountOutstanding) > 0
+        ? { label: "Late penalty", value: formatCurrency(row.penalty.amountOutstanding) } : null,
+    ]);
     amountWrap.appendChild(amount);
 
     const payBtn = document.createElement("button");
@@ -1132,8 +1190,31 @@ function renderWhatIOwe(ob, summary) {
  *     money-in-the-group figure, from the same server helper as the admin Cash left
  */
 function renderGroupLending(data, groupMoney) {
+  renderGroupLendingCard(data, groupMoney);
+  syncGroupStory();
+}
+
+/**
+ * STORY_PLAN S2: "The group" section (money in the group + the pool side by side) shows only while one of the two
+ * has something to show. Hiding and showing only, no figure.
+ */
+function syncGroupStory() {
+  const section = document.getElementById("storyGroup");
+  if (!section) return;
+  const money = document.getElementById("groupMoneyCard");
+  const pool = document.getElementById("poolCard");
+  section.hidden = !((money && !money.hidden) || (pool && !pool.hidden));
+}
+
+function renderGroupLendingCard(data, groupMoney) {
   const card = document.getElementById("groupLendingCard");
   const body = document.getElementById("groupLendingBody");
+  // STORY_PLAN S2: the "Money in the group" tile lives in "The group" now, not in the closed Loans card.
+  const moneyCard = document.getElementById("groupMoneyCard");
+  const moneyBody = document.getElementById("groupMoneyBody");
+  if (moneyBody) moneyBody.replaceChildren();
+  if (moneyCard) moneyCard.hidden = true;
+  document.querySelector('[data-tile="ask"]')?.remove(); // re-added by renderAskTile for this load
   // The ask tile (renderAskTile) only ever lands in THIS load's grid.
   groupLendingGrid = null;
   if (!card || !body) return;
@@ -1162,8 +1243,9 @@ function renderGroupLending(data, groupMoney) {
   // loans.transparency "Available to lend" here, which left out paid late fees
   // and payouts and so disagreed with Cash left. No figure when it fails to load.
   const tiles = [];
+  let moneyTile = null;
   if (groupMoney && groupMoney.moneyInGroupNow != null) {
-    tiles.push({
+    moneyTile = {
       label: "Money in the group",
       value: formatCurrency(groupMoney.moneyInGroupNow),
       note: groupMoney.asOf
@@ -1171,7 +1253,7 @@ function renderGroupLending(data, groupMoney) {
         : `Lent out now: ${formatCurrency(groupMoney.lentOutNow)}`,
       help: "Cash the group holds now: everything paid in, minus loans given out, payouts and group costs. "
         + "Lent out = loan money members still have to pay back.",
-    });
+    };
   }
   tiles.push(
     {
@@ -1191,13 +1273,12 @@ function renderGroupLending(data, groupMoney) {
   const grid = document.createElement("div");
   grid.className = "card-grid";
   grid.style.cssText = "display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:var(--bn-space-3); margin-bottom:var(--bn-space-4);";
-  for (const t of tiles) {
-    const tile = buildLendingTile(t);
-    // The ask tile (renderAskTile) goes right after this one.
-    if (t.label === "Money in the group") tile.dataset.tile = "money";
-    grid.appendChild(tile);
-  }
+  for (const t of tiles) grid.appendChild(buildLendingTile(t));
   body.appendChild(grid);
+  if (moneyTile && moneyBody && moneyCard) {
+    moneyBody.appendChild(buildLendingTile(moneyTile));
+    moneyCard.hidden = false;
+  }
   groupLendingGrid = grid;
 
   renderLoanBookings(body, data);
@@ -1247,6 +1328,13 @@ function renderGroupLending(data, groupMoney) {
       you.style.cssText = "margin-left:6px; font-size:0.65rem;";
       you.textContent = "you";
       nameTd.appendChild(you);
+    }
+    // STORY_PLAN S1: server flags from figures every member already sees here (borrowed, next due). Never
+    // anyone's interest or contribution arrears.
+    for (const s of stampsFor({ topBorrower: m.topBorrower === true, late: m.isLate === true },
+      { topBorrower: "One of the 3 members who borrowed the most (the Borrowed column)." })) {
+      s.style.marginLeft = "6px";
+      nameTd.appendChild(s);
     }
     tr.appendChild(nameTd);
 
@@ -1339,7 +1427,7 @@ function buildLendingTile(t) {
 function renderAskTile(data) {
   const grid = groupLendingGrid;
   if (!grid || !grid.isConnected) return;
-  const old = grid.querySelector('[data-tile="ask"]');
+  const old = document.querySelector('[data-tile="ask"]');
   if (old) old.remove();
   if (!data || data.canAskUpTo == null) return;
 
@@ -1360,9 +1448,9 @@ function renderAskTile(data) {
       + "group can lend today. The admins decide the amount when they approve the loan.",
   });
   tile.dataset.tile = "ask";
-  const money = grid.querySelector('[data-tile="money"]');
-  if (money) money.after(tile);
-  else grid.prepend(tile);
+  // STORY_PLAN S2: it sits with the rest of "My money" (after Paid this month and My loans).
+  const mine = document.getElementById("statGrid");
+  (mine || grid).appendChild(tile);
 }
 
 /**
@@ -1816,6 +1904,123 @@ function renderActiveLoans(loans, summary = {}) {
     const isDue = active.some((loan) => isLoanDue(loan));
     badgeEl.style.display = isDue ? "block" : "none";
   }
+}
+
+/**
+ * STORY_PLAN S1: the parts behind "My loans" (statement.get loanTotals: this member's own loans, all time). Every
+ * value is a server string; Left is the same all-in figure as the Balance line.
+ * @param {Object|null} statement statement.get response
+ */
+function renderMyLoansBreakdown(statement) {
+  const el = document.getElementById("activeLoans");
+  const t = statement && statement.loanTotals;
+  if (!el || !t || toMinor(t.received) <= 0) {
+    setBreakdown(el, []);
+    return;
+  }
+  setBreakdown(el, [
+    { label: "Received", value: formatCurrency(t.received) },
+    { label: "Interest", value: formatCurrency(t.interest) },
+    { label: "Late penalties paid", value: formatCurrency(t.penaltiesPaid) },
+    t.penaltyOwed != null && toMinor(t.penaltyOwed) > 0
+      ? { label: "Late penalties owed now", value: formatCurrency(t.penaltyOwed) } : null,
+    { label: "Paid back", value: formatCurrency(t.paid) },
+    t.left != null ? { label: "Left to pay", value: formatCurrency(t.left) } : null,
+  ]);
+}
+
+/**
+ * STORY_PLAN S1: the group pool and my share (owner 2026-12-10). Group pool = cycle.pool; my share =
+ * statement.get ifCycleEndedToday; both from the share-out's own helper, so they match the share-out page.
+ * Before the share-out: an ESTIMATE, as of the server time. Once settled: the FINAL stored figures and the payout
+ * date. Hidden when the admin hides the pool from members (statement says hidden), or when nothing can be shown.
+ * @param {Object|null} pool cycle.pool response (null: hidden for members, or could not be worked out)
+ * @param {Object|null} statement statement.get response
+ */
+function renderPoolCard(pool, statement) {
+  renderPoolCardBody(pool, statement);
+  syncGroupStory();
+}
+
+function renderPoolCardBody(pool, statement) {
+  const card = document.getElementById("poolCard");
+  const body = document.getElementById("poolCardBody");
+  const stampEl = document.getElementById("poolCardStamp");
+  if (!card || !body) return;
+  body.replaceChildren();
+  const line = statement && statement.ifCycleEndedToday;
+  if (!line || line.hidden === true) {
+    card.hidden = true;
+    return;
+  }
+  card.hidden = false;
+  if (line.available !== true) {
+    // Not worked out: only the server's own reason, never a guessed figure.
+    if (stampEl) stampEl.hidden = true;
+    if (!line.reason) {
+      card.hidden = true;
+      return;
+    }
+    const p = document.createElement("p");
+    p.className = "bn-stat-sub";
+    p.textContent = line.reason;
+    body.appendChild(p);
+    return;
+  }
+
+  const settled = line.settled === true;
+  const tiles = [];
+  if (pool && pool.pool && pool.settled === settled) {
+    tiles.push(settled
+      ? {
+        label: "Paid out to members",
+        value: formatCurrency(pool.pool.totalNetPaid),
+        note: "The group's share-out, final",
+        help: "What the group handed to members at the share-out (savings back plus their share of interest and "
+          + "late fees, less loans cleared from it). From the stored share-out record.",
+      }
+      : {
+        label: "Group pool",
+        value: formatCurrency(pool.pool.dividendPool),
+        note: "Interest and late fees to share, if the cycle ended today",
+        help: "Loan interest paid this cycle plus the late fees the group shares, worked out the same way as the "
+          + "share-out page. It changes as loans are repaid.",
+      });
+  }
+  const shortfall = !settled && line.loanShortfall != null && toMinor(line.loanShortfall) > 0;
+  tiles.push(settled
+    ? {
+      label: "You were paid",
+      value: formatCurrency(line.takeHome),
+      note: line.paidOutOn ? `Paid out on ${formatDateTime(line.paidOutOn)}` : "Paid out",
+    }
+    : {
+      label: "Your share if the cycle ended today",
+      value: formatCurrency(line.takeHome),
+      note: shortfall
+        ? `Your loan is bigger than your share by ${formatCurrency(line.loanShortfall)}`
+        : "Your savings back plus your share, less any loan still owed",
+    });
+
+  const grid = document.createElement("div");
+  grid.className = "card-grid";
+  grid.style.cssText = "display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr)); gap:var(--bn-space-3);";
+  for (const t of tiles) grid.appendChild(buildLendingTile(t));
+  body.appendChild(grid);
+
+  if (stampEl) {
+    stampEl.hidden = false;
+    stampEl.className = settled ? "badge badge-success bn-stamp" : "badge badge-warning bn-stamp";
+    stampEl.textContent = settled ? "Final" : "Estimate";
+  }
+  const asOf = (pool && pool.asOf) || (statement && statement.generatedAt) || null;
+  const note = document.createElement("p");
+  note.className = "bn-stat-sub";
+  note.textContent = settled
+    ? "Final figures: the admin closed the cycle and approved the share-out."
+    : `Estimate${asOf ? `, as of ${formatDateTime(asOf)}` : ""}. Not final until the admin closes the cycle and `
+      + "approves the share-out.";
+  body.appendChild(note);
 }
 
 /**

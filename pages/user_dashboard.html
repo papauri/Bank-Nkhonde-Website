@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Source+Serif+4:wght@500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="../styles/design-system.css?v=20261225">
+  <link rel="stylesheet" href="../styles/design-system.css?v=20261228">
   <link rel="stylesheet" href="../styles/pages.css?v=20261225">
   <link rel="stylesheet" href="../styles/admin-layout.css?v=20261225">
   <link rel="icon" type="image/png" href="../assets/favicon.png">
@@ -606,74 +606,123 @@
       </div>
     </div>
 
-    <!-- Month picker: narrows Paid and Waiting for approval only (a one-line note says so). -->
-    <div class="bn-toolbar dash-filter">
-      <label for="dashboardMonthFilter" class="dash-filter-label">Contributions month</label>
-      <select id="dashboardMonthFilter" class="form-select" aria-label="Filter contributions by month">
-        <option value="all">Whole year</option>
-        <option value="January">January</option>
-        <option value="February">February</option>
-        <option value="March">March</option>
-        <option value="April">April</option>
-        <option value="May">May</option>
-        <option value="June">June</option>
-        <option value="July">July</option>
-        <option value="August">August</option>
-        <option value="September">September</option>
-        <option value="October">October</option>
-        <option value="November">November</option>
-        <option value="December">December</option>
-      </select>
-    </div>
+    <!-- STORY_PLAN S2, one story in four sections (each: one serif heading with a rule, same left edge):
+         1 What needs doing, 2 My money, 3 The group, 4 Loans in the group. Every id below is queried by the script. -->
 
-    <!-- Figure cards. Each one opens the rows behind it (hrefs are set by the script; a card whose
-         figure has no rows behind it is turned into a plain card). Ids are queried by the script. -->
-    <div class="bn-stat-grid" id="statGrid">
-      <a class="bn-stat-link" id="totalArrearsStat" href="#whatIOweCard">
-        <span class="bn-stat-label" data-info-label>Overdue</span>
-        <span class="bn-stat-value" id="totalArrears">MWK 0</span>
-        <div class="bn-stat-sub hero-stat-details" id="totalArrearsDetails"></div>
-        <div class="hero-stat-popover" id="totalArrearsPopover" role="status" hidden></div>
-      </a>
-      <a class="bn-stat-link" id="totalContributedStat" href="user_analytics.html?view=contributions#statement">
-        <span class="bn-stat-label" data-info-label id="totalContributedLabel">Paid this month</span>
-        <span class="bn-stat-value" id="totalContributed">MWK 0</span>
-        <div class="bn-stat-sub hero-stat-details" id="totalContributedDetails"></div>
-        <div class="hero-stat-popover" id="totalContributedPopover" role="status" hidden>Your own approved and completed contributions, totalled for the period shown by the month filter above (a single month, or the whole year).</div>
-      </a>
-      <a class="bn-stat-link" id="activeLoansStat" href="loan_payments.html">
-        <span class="bn-stat-label" data-info-label>My loans</span>
-        <span class="bn-stat-value" id="activeLoans"><span>0</span></span>
-        <div class="bn-stat-sub" id="activeLoansDetails"></div>
-        <div class="hero-stat-popover" id="activeLoansPopover" role="status" hidden>Loans issued to you that are approved or disbursed and not yet fully repaid.</div>
-      </a>
-    </div>
-
-    <!-- What I owe: every unpaid item (overdue, due, and cycle months due within 60 days), each with Pay. -->
-    <section class="bn-section" id="whatIOweCard">
+    <!-- 1. What needs doing: what is overdue, then every unpaid item with Pay, then payments waiting on an admin. -->
+    <section class="bn-section bn-story" id="storyNeedsDoing" aria-labelledby="storyNeedsDoingTitle">
       <div class="bn-section-head">
-        <h2 class="bn-section-title" data-info-label>What I owe</h2>
-        <div class="bn-section-actions">
-          <span class="bn-chip bn-chip-danger" id="whatIOweTotal">MWK 0</span>
-          <button type="button" class="btn btn-ghost btn-sm" id="owedBreakdownBtn">Full breakdown</button>
-        </div>
+        <h2 class="bn-section-title" id="storyNeedsDoingTitle">What needs doing</h2>
       </div>
-      <div class="bn-section-body is-flush" id="whatIOweBody">
-        <div class="bn-empty">
-          <p class="bn-empty-text">Loading what you owe...</p>
+      <div class="bn-section-body">
+        <!-- Figure cards. Each one opens the rows behind it (hrefs are set by the script; a card whose
+             figure has no rows behind it is turned into a plain card). Ids are queried by the script. -->
+        <div class="bn-stat-grid bn-stat-grid-one" id="overdueGrid">
+          <a class="bn-stat-link" id="totalArrearsStat" href="#whatIOweCard">
+            <span class="bn-stat-label" data-info-label>Overdue</span>
+            <span class="bn-stat-value" id="totalArrears">MWK 0</span>
+            <div class="bn-stat-sub hero-stat-details" id="totalArrearsDetails"></div>
+            <div class="hero-stat-popover" id="totalArrearsPopover" role="status" hidden></div>
+          </a>
+        </div>
+
+        <!-- What I owe: every unpaid item (overdue, due, and cycle months due within 60 days), each with Pay. -->
+        <section class="bn-section bn-sub" id="whatIOweCard">
+          <div class="bn-section-head">
+            <h3 class="bn-section-title" data-info-label>What I owe</h3>
+            <div class="bn-section-actions">
+              <span class="bn-chip bn-chip-danger" id="whatIOweTotal">MWK 0</span>
+              <button type="button" class="btn btn-ghost btn-sm" id="owedBreakdownBtn">Full breakdown</button>
+            </div>
+          </div>
+          <div class="bn-section-body is-flush" id="whatIOweBody">
+            <div class="bn-empty">
+              <p class="bn-empty-text">Loading what you owe...</p>
+            </div>
+          </div>
+        </section>
+
+        <!-- Waiting for approval: payments I sent in that an admin has not approved yet. -->
+        <section class="bn-section bn-sub" id="pendingPaymentsCard" hidden>
+          <div class="bn-section-head">
+            <h3 class="bn-section-title" data-info-label>Waiting for approval</h3>
+          </div>
+          <div class="bn-section-body is-flush" id="pendingPaymentsBody"></div>
+        </section>
+      </div>
+    </section>
+
+    <!-- 2. My money: what I paid, my loans, and what I can ask for (the ask tile is added to this grid by the script). -->
+    <section class="bn-section bn-story" id="storyMyMoney" aria-labelledby="storyMyMoneyTitle">
+      <div class="bn-section-head">
+        <h2 class="bn-section-title" id="storyMyMoneyTitle">My money</h2>
+      </div>
+      <div class="bn-section-body">
+        <!-- Month picker: narrows Paid and Waiting for approval only (a one-line note says so). -->
+        <div class="bn-toolbar dash-filter">
+          <label for="dashboardMonthFilter" class="dash-filter-label">Contributions month</label>
+          <select id="dashboardMonthFilter" class="form-select" aria-label="Filter contributions by month">
+            <option value="all">Whole year</option>
+            <option value="January">January</option>
+            <option value="February">February</option>
+            <option value="March">March</option>
+            <option value="April">April</option>
+            <option value="May">May</option>
+            <option value="June">June</option>
+            <option value="July">July</option>
+            <option value="August">August</option>
+            <option value="September">September</option>
+            <option value="October">October</option>
+            <option value="November">November</option>
+            <option value="December">December</option>
+          </select>
+        </div>
+        <div class="bn-stat-grid" id="statGrid">
+          <a class="bn-stat-link" id="totalContributedStat" href="user_analytics.html?view=contributions#statement">
+            <span class="bn-stat-label" data-info-label id="totalContributedLabel">Paid this month</span>
+            <span class="bn-stat-value" id="totalContributed">MWK 0</span>
+            <div class="bn-stat-sub hero-stat-details" id="totalContributedDetails"></div>
+            <div class="hero-stat-popover" id="totalContributedPopover" role="status" hidden>Your own approved and completed contributions, totalled for the period shown by the month filter above (a single month, or the whole year).</div>
+          </a>
+          <a class="bn-stat-link" id="activeLoansStat" href="loan_payments.html">
+            <span class="bn-stat-label" data-info-label>My loans</span>
+            <span class="bn-stat-value" id="activeLoans"><span>0</span></span>
+            <div class="bn-stat-sub" id="activeLoansDetails"></div>
+            <div class="hero-stat-popover" id="activeLoansPopover" role="status" hidden>Loans issued to you that are approved or disbursed and not yet fully repaid.</div>
+          </a>
         </div>
       </div>
     </section>
 
-    <!-- Waiting for approval: payments I sent in that an admin has not approved yet. -->
-    <section class="bn-section" id="pendingPaymentsCard" hidden>
+    <!-- 3. The group: money in the group and the pool, side by side. Hidden by the script when neither has a figure. -->
+    <section class="bn-section bn-story" id="storyGroup" aria-labelledby="storyGroupTitle" hidden>
       <div class="bn-section-head">
-        <h2 class="bn-section-title" data-info-label>Waiting for approval</h2>
+        <h2 class="bn-section-title" id="storyGroupTitle">The group</h2>
       </div>
-      <div class="bn-section-body is-flush" id="pendingPaymentsBody"></div>
+      <div class="bn-section-body">
+        <div class="bn-pair">
+          <section class="bn-section bn-sub" id="groupMoneyCard" hidden>
+            <div class="bn-section-head">
+              <h3 class="bn-section-title">Group cash</h3>
+            </div>
+            <div class="bn-section-body" id="groupMoneyBody"></div>
+          </section>
+          <!-- STORY_PLAN S1: the group pool and my share (cycle.pool + statement.get ifCycleEndedToday). An estimate until
+               the admin settles the cycle; hidden when the admin hides the pool from members. -->
+          <section class="bn-section bn-sub" id="poolCard" hidden>
+            <div class="bn-section-head">
+              <h3 class="bn-section-title">Group pool and my share</h3>
+              <div class="bn-section-actions">
+                <span class="badge badge-warning bn-stamp" id="poolCardStamp" hidden></span>
+              </div>
+            </div>
+            <div class="bn-section-body" id="poolCardBody"></div>
+          </section>
+        </div>
+      </div>
     </section>
 
-    <!-- Loans in the group: visible to every member, by design (loans.transparency, member-gated).
+    <!-- 4. Loans in the group: visible to every member, by design (loans.transparency, member-gated).
          Closed until the member opens it; the data is still loaded and rendered. -->
     <section class="bn-section" id="groupLendingCard" hidden>
       <div class="bn-section-head">
@@ -1360,6 +1409,6 @@
   <!-- Scripts -->
   <script type="module" src="../scripts/page-bootstrap.js?v=20261223"></script>
   <script type="module" src="../scripts/user-dashboard-view-groups.js?v=20261204"></script>
-  <script type="module" src="../scripts/user_dashboard_sql.js?v=20261226"></script>
+  <script type="module" src="../scripts/user_dashboard_sql.js?v=20261228"></script>
 </body>
 </html>

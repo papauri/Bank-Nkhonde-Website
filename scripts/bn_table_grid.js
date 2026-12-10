@@ -38,7 +38,12 @@
  * Row buttons: a cell that holds buttons gets .bntg-acts; with more than 2 of them the first stays in the row and the
  * rest move (same button nodes, so their listeners and the page's delegated handlers keep working) into a small
  * "More" menu inside the same cell. Cards view / narrow screens put them back in their original order.
- * Long text is cut by CSS (one line per row); its full text is set as the cell's title on hover.
+ * Column sizes (STORY_PLAN S2): every column of a data row is marked from what it holds: bntg-fit (numbers, dates, row
+ * buttons: one line, as wide as the content and no wider), bntg-num (a column of plain amounts: also right-aligned,
+ * heading too) or bntg-text (words: may wrap, up to a readable width). The browser lays the columns out from their
+ * content (table-layout auto); a width the user dragged still wins. Expand removes the readable-width cap, so nothing
+ * is cut. A text cell that is still cut gets its full text as its title on hover; a figure that has a breakdown slip
+ * (data-breakdown) never gets a second tooltip.
  *
  * Rows with a colspan cell (empty / "select a group" / detail rows) are structural: a colspan row that follows a data
  * row travels with it when the body is sorted; one before the first data row stays at the top.
@@ -128,6 +133,25 @@ function parseDate(t, dmy = LOCALE_DMY) {
 function isoToMs(v) {
   const m = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2}))?)?$/.exec(String(v).trim());
   return m ? Date.UTC(+m[1], +m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0), +(m[6] || 0)) : NaN;
+}
+
+// A column of plain amounts / counts / percentages: "MWK 1,234.00", "(500)", "12%", "3".
+const PLAIN_NUM_RE = /^\(?[-+]?\s*(?:MWK|MK|\$)?\s*[-+]?\d[\d,]*(?:\.\d+)?\)?\s*(?:%|MWK|MK)?$/i;
+const COL_CLASSES = ["bntg-fit", "bntg-num", "bntg-text"];
+
+/** Mark a column's heading and cells by what it holds (see the header comment). Pure DOM class work, no text read or written. */
+function markColumn(col, c, rows) {
+  const filled = rows.map((r) => r.texts[c]).filter((v) => !isBlank(v));
+  const num = col.kind === "number" && filled.length > 0 && filled.every((v) => PLAIN_NUM_RE.test(v));
+  const fit = col.kind === "number" || col.kind === "date" || col.kind === "none";
+  const set = (n) => {
+    if (!n) return;
+    n.classList.remove(...COL_CLASSES);
+    n.classList.add(fit ? "bntg-fit" : "bntg-text");
+    if (num) n.classList.add("bntg-num");
+  };
+  set(col.th);
+  for (const r of rows) set(r.tr.cells[c]);
 }
 
 /** Sort rows by { col, dir }: numbers by value, text natural, blanks last, ties keep page order (idx). Pure. */
@@ -623,6 +647,7 @@ function createInstance(table, opts) {
     }
     st.cols = cols;
     st.rows = rows;
+    quiet(() => cols.forEach((col, c) => markColumn(col, c, rows)));
     // The last column, when it only holds buttons, stays in view at the right edge.
     const last = cols.length - 1;
     const pin = last > 0 && cols[last].kind === "none" && rows.length > 0;
@@ -1226,7 +1251,7 @@ function createInstance(table, opts) {
 
   function onMouseOver(e) {
     const cell = e.target.closest && e.target.closest("tbody td");
-    if (cell && !cell.title) {
+    if (cell && !cell.title && !cell.matches("[data-breakdown]") && !cell.querySelector("[data-breakdown]")) {
       // Cut off by the cell itself, or by a box inside it (a name with its own ellipsis): the full text is the title.
       let cut = cell.scrollWidth > cell.clientWidth + 1;
       if (!cut) for (const n of cell.querySelectorAll("*")) { if (n.scrollWidth > n.clientWidth + 1) { cut = true; break; } }

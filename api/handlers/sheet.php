@@ -81,6 +81,11 @@ if (!function_exists('sheet_contribution_grid')) {
         $feeDueMinor = $feeRequired ? payment_rule_amount_minor($rules, 'service_fee') : null;
 
         $windowMonths = payment_cycle_months_in_year($rules, $year);
+        // STORY_PLAN S1: which owed cells are LATE (past their due date), by the
+        // same rules as payments.memberBreakdown?figure=arrears, so the Sheet's
+        // "BEHIND" and the dashboard's "Members who owe" agree.
+        $seedLate = payment_one_off_is_late(payment_due_date($rules, 'seed_money', null, $year));
+        $feeLate = $feeRequired && payment_one_off_is_late(payment_due_date($rules, 'service_fee', null, $year));
         // C2c: what is owed / closed at a settled share-out is judged per
         // member in the row loop (a member who joined after a share-out is
         // not closed by it).
@@ -196,6 +201,8 @@ if (!function_exists('sheet_contribution_grid')) {
             $owedMonths = payment_cycle_months_to_date($memberRules, $year);
             $seedClosed = payment_one_off_closed($memberRules, 'seed_money', $year);
             $feeClosed = payment_one_off_closed($memberRules, 'service_fee', $year);
+            $overdueMonths = payment_overdue_months($memberRules, $year);
+            $overdueMinor = 0;
 
             foreach ($columns as $col) {
                 $key = $col['key'];
@@ -237,6 +244,11 @@ if (!function_exists('sheet_contribution_grid')) {
                 $arrearsMinor = max(0, $dueMinor - $verifiedMinor);
                 $hasPending = $a !== null && $a['pendingId'] !== null;
                 $yearRow = $a === null ? null : $a['yearRow'];
+                if ($active && (($type === 'seed_money' && !$seedClosed && $seedLate)
+                    || ($type === 'service_fee' && !$feeClosed && $feeLate)
+                    || ($type === 'monthly_contribution' && in_array($month, $overdueMonths, true)))) {
+                    $overdueMinor += $arrearsMinor;
+                }
 
                 // Same order as payment_record_core's refusals, then the grid's
                 // own cycle rule. The seed "paid" test uses ALL-years verified
@@ -294,6 +306,8 @@ if (!function_exists('sheet_contribution_grid')) {
                 'status' => (string) $member['status'],
                 'cells' => $cells,
                 'totals' => array_map('money_from_minor', $rowTotals),
+                // STORY_PLAN S1: the late part of this row's arrears (active members only).
+                'overdue' => money_from_minor($overdueMinor),
             ];
         }
 
@@ -348,6 +362,16 @@ if (!function_exists('sheet_contributions')) {
             $grid = sheet_contribution_grid(getDbConnection(), $groupId, $year);
         } catch (BnRefusal $e) {
             json_error($e->publicMessage, $e->httpCode);
+        }
+
+        // STORY_PLAN S1: read-only highlight fields per row (admin-gated above).
+        // Added here, not in sheet_contribution_grid(), which is also the
+        // save-time scope gate. behind = something past its due date.
+        require_once __DIR__ . '/../lib/highlights.php';
+        $highlights = bn_cycle_member_highlights(getDbConnection(), $groupId);
+        foreach ($grid['rows'] as $i => $row) {
+            $grid['rows'][$i]['behind'] = money_to_minor((string) $row['overdue']) > 0;
+            $grid['rows'][$i] = array_merge($grid['rows'][$i], bn_highlight_for($highlights, (string) $row['uid']));
         }
 
         json_response($grid);

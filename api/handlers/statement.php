@@ -434,6 +434,74 @@ if (!function_exists('statement_loan_owed_minor')) {
     }
 }
 
+if (!function_exists('statement_loan_totals')) {
+    /**
+     * STORY_PLAN S1: the member's OWN loans in one block, ALL TIME (never
+     * year-filtered), for the dashboard's "My loans" breakdown. Read-only.
+     *   received     = approvedAmount (else principalAmount) of approved,
+     *                  disbursed and completed loans: the same rows and figure
+     *                  as loans.transparency `totalBorrowed`
+     *   interest     = totalInterest charged on those loans
+     *   paid         = every approved loan_payments amount (principal +
+     *                  interest + loan late fees), as loanAccount.totalRepaid
+     *   penaltiesPaid = the penaltyPortion inside `paid`
+     *   left / penaltyOwed = repayment_total_owed() over the OPEN loans: the
+     *                  same all-in figure as loans.transparency `totalOwed`;
+     *                  null (with leftError) when one cannot be worked out
+     */
+    function statement_loan_totals(PDO $pdo, string $groupId, string $uid): array
+    {
+        $stmt = $pdo->prepare(
+            'SELECT * FROM loans WHERE groupId = :groupId AND borrowerId = :uid '
+            . "AND status IN ('approved', 'disbursed', 'completed')"
+        );
+        $stmt->execute([':groupId' => $groupId, ':uid' => $uid]);
+        $receivedMinor = 0;
+        $interestMinor = 0;
+        $leftMinor = 0;
+        $penaltyOwedMinor = 0;
+        $leftError = null;
+        $rules = penalty_fetch_rules($pdo, $groupId);
+        foreach ($stmt->fetchAll() as $loan) {
+            $principal = $loan['approvedAmount'] !== null && $loan['approvedAmount'] !== ''
+                ? (string) $loan['approvedAmount'] : (string) ($loan['principalAmount'] ?? '0.00');
+            $receivedMinor += money_to_minor(trim($principal));
+            $interestMinor += money_to_minor(trim((string) ($loan['totalInterest'] ?? '0.00')));
+            if (in_array((string) $loan['status'], ['approved', 'disbursed'], true)) {
+                $owed = repayment_total_owed($pdo, $loan, $rules);
+                if ($owed['totalOwed'] === null) {
+                    $leftError = $owed['totalOwedError'];
+                } else {
+                    $leftMinor += money_to_minor($owed['totalOwed']);
+                    $penaltyOwedMinor += money_to_minor($owed['penaltyDue']);
+                }
+            }
+        }
+
+        $pay = $pdo->prepare(
+            'SELECT amount, penaltyPortion FROM loan_payments '
+            . "WHERE groupId = :groupId AND uid = :uid AND status = 'approved'"
+        );
+        $pay->execute([':groupId' => $groupId, ':uid' => $uid]);
+        $paidMinor = 0;
+        $penaltiesPaidMinor = 0;
+        foreach ($pay->fetchAll() as $row) {
+            $paidMinor += money_to_minor(trim((string) $row['amount']));
+            $penaltiesPaidMinor += money_to_minor(trim((string) ($row['penaltyPortion'] ?? '0.00')));
+        }
+
+        return [
+            'received' => money_from_minor($receivedMinor),
+            'interest' => money_from_minor($interestMinor),
+            'penaltiesPaid' => money_from_minor($penaltiesPaidMinor),
+            'penaltyOwed' => $leftError === null ? money_from_minor($penaltyOwedMinor) : null,
+            'paid' => money_from_minor($paidMinor),
+            'left' => $leftError === null ? money_from_minor($leftMinor) : null,
+            'leftError' => $leftError,
+        ];
+    }
+}
+
 if (!function_exists('statement_build_summary')) {
     /**
      * Saved vs borrowed for the statement (SIMPLIFY_PLAN C14), summed from the
@@ -581,6 +649,8 @@ if (!function_exists('get_statement')) {
             'ifCycleEndedToday' => statement_if_cycle_ended_today(
                 $pdo, $data['groupId'], $data['uid'], $data['callerRole']
             ),
+            // STORY_PLAN S1: the member's own loans, all time (dashboard "My loans").
+            'loanTotals' => statement_loan_totals($pdo, $data['groupId'], $data['uid']),
             'generatedAt' => gmdate('Y-m-d\TH:i:s\Z'),
         ]);
     }

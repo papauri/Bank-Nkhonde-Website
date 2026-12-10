@@ -12,6 +12,7 @@ import { apiGet, requireSession, listMyGroups, ApiError, redirectToLogin } from 
 import { hideIfSingleGroup, formatDateTime, isoSortKey, statusPill, emptyState } from "./ui.js?v=20261217";
 import { formatCurrency } from "./utils_financial.js";
 import { attachColumnHelp } from "./column_help.js";
+import { enhanceTable } from "./bn_table_grid.js?v=20261228";
 
 const STATUS = {
   counted: ["Counted", "success"],
@@ -48,6 +49,8 @@ export async function init() {
   if (started) return;
   started = true;
   attachColumnHelp($("activityTable"), HELP);
+  // Expand / sort / copy on the lines shown. The page pages them on the server, so the grid does not page.
+  enhanceTable($("activityTable"), { label: "Activity", key: "activity", pager: false });
   for (const id of ["activityMember", "activityType", "activityFrom", "activityTo"]) {
     $(id)?.addEventListener("change", () => { page = 1; load(); });
   }

@@ -3870,3 +3870,88 @@ html body { background: var(--bn-paper); }
   }
   .table-responsive tfoot td, .table-responsive tfoot tr:first-child td, .table-responsive tr.table-totals td { border-top: 0; padding-left: 0; padding-right: 0; }
 }
+
+/* ============================================================================
+   S2 THE STORY (owner 2026-12-10: "sections need to be well aligned, like sections tell a simple story"; "on hover,
+   table figures show a breakdown"; "highlight who is lagging behind and who are top interest payers and loan takers";
+   "tables can be expanded and columns auto sized per screen"). Loaded last, so these win.
+   ============================================================================ */
+
+/* --- A dashboard section: one serif heading with an ink rule, the same left edge, the same spacing --- */
+.bn-story > .bn-section-body { padding: 0; }
+.bn-story .bn-stat-grid { margin-bottom: var(--bn-space-4); }
+.bn-story > .bn-section-body > :last-child, .bn-story .bn-section-body > .bn-stat-grid:last-child { margin-bottom: 0; }
+.bn-stat-grid.bn-stat-grid-one { grid-template-columns: minmax(0, 1fr); max-width: 280px; }
+/* A block inside a story section (What I owe, Waiting for approval, Group cash, Group pool): a plain heading, one thin rule */
+.bn-section.bn-sub { margin-bottom: var(--bn-space-5, 20px); }
+.bn-section.bn-sub:last-child { margin-bottom: 0; }
+.bn-sub > .bn-section-head.bn-section-head { border-bottom: 1px solid var(--bn-rule); }
+.bn-sub .bn-section-title { font-size: 1rem; }
+/* "The group": money in the group and the pool side by side; one column on a phone */
+.bn-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: var(--bn-space-5, 20px) var(--bn-space-6); align-items: start; }
+.bn-pair > .bn-sub { margin-bottom: 0; min-width: 0; }
+.bn-pair > .bn-sub > .bn-section-head.bn-section-head { border-bottom: 0; padding-bottom: var(--bn-space-1); margin-bottom: var(--bn-space-1); }
+.bn-pair .bn-stat-grid, .bn-pair .card-grid { margin-bottom: 0; }
+
+/* --- Stamps: the highlight stamps sit inline after the name without growing the row. BEHIND / LATE are red ink
+       (badge-danger). TOP BORROWER / TOP INTEREST are not a status: ink-blue outline. The Estimate / Final stamp on
+       the pool card is left as it is. --- */
+.badge.bn-stamp[data-stamp] { flex: 0 0 auto; margin-left: 6px; padding: 0 6px; font-size: 0.6875rem; line-height: 1.5; vertical-align: middle; }
+.badge.bn-stamp[data-stamp="topBorrower"], .badge.bn-stamp[data-stamp="topInterest"] { color: var(--bn-accent); border-color: var(--bn-accent); }
+@media (max-width: 768px) {
+  /* phone card: the stamps drop under the name, right-aligned like the figures */
+  .table-responsive tbody td:has(> [data-stamp]) { flex-wrap: wrap; justify-content: flex-end; }
+  .table-responsive tbody td:has(> [data-stamp])::before { order: -1; margin-right: auto; }
+  .table-responsive tbody td:has(> [data-stamp])::after { content: ""; order: 2; flex: 0 0 100%; height: 0; }
+  .table-responsive tbody td:has(> [data-stamp]) > [data-stamp] { order: 3; margin: 4px 0 0 6px; }
+}
+
+/* --- Breakdown slip: a small ledger slip beside a figure (scripts/breakdown_popover.js) --- */
+[data-breakdown] {
+  text-decoration: underline dotted;
+  text-decoration-color: var(--bn-ink-muted);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  cursor: help;
+}
+[data-breakdown]:focus-visible { outline: 2px solid var(--bn-accent); outline-offset: 2px; border-radius: 2px; }
+.bn-slip {
+  position: fixed; z-index: 2400; box-sizing: border-box;
+  width: max-content; min-width: 180px;
+  padding: 2px 12px;
+  background: var(--bn-paper-raised);
+  color: var(--bn-ink);
+  border: 1px solid var(--bn-ink);
+  border-top-width: 3px;
+  border-radius: 2px;
+  font-size: 0.8125rem; font-weight: 400; line-height: 1.35; text-align: left; text-transform: none; letter-spacing: 0; white-space: normal;
+  text-decoration: none;
+  pointer-events: none;
+}
+.bn-slip[hidden] { display: none; }
+.bn-slip-row { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; padding: 6px 0; border-bottom: 1px solid var(--bn-rule); }
+.bn-slip-row:last-child { border-bottom: 0; }
+.bn-slip-label { min-width: 0; color: var(--bn-ink-muted); overflow-wrap: break-word; }
+.bn-slip-value {
+  flex: 0 0 auto; margin-left: auto; text-align: right; color: var(--bn-ink); font-weight: 600; white-space: nowrap;
+  font-family: var(--bn-font-serif); font-variant-numeric: lining-nums tabular-nums; font-feature-settings: "lnum" 1, "tnum" 1;
+}
+
+/* --- Tables: columns sized by what they hold (scripts/bn_table_grid.js marks them), wide screens only.
+       Numbers, dates and row buttons: one line, no wider than their content; amounts right-aligned.
+       Words: wrap, up to a readable width. Expand lifts the cap, so nothing is cut. No !important on any width, so a
+       width the user dragged (inline) still wins. --- */
+@media (min-width: 769px) {
+  .bntg-scroll.bntg-scroll table.bntg.bntg { table-layout: auto; width: 100%; }
+  .bntg-scroll.bntg-scroll table.bntg.bntg :is(thead th, tbody td):is(.bntg-fit) { width: 1%; white-space: nowrap; }
+  .bntg-scroll.bntg-scroll table.bntg.bntg tbody td.bntg-fit { min-width: 0; max-width: none; overflow: visible; text-overflow: clip; }
+  .bntg-scroll.bntg-scroll table.bntg.bntg :is(thead th, tbody td).bntg-num { text-align: right; font-variant-numeric: tabular-nums; }
+  .bntg-scroll.bntg-scroll table.bntg.bntg tbody td.bntg-text {
+    min-width: 0; max-width: 24rem; white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: break-word;
+  }
+  .bntg-layer .bntg-scroll.bntg-scroll table.bntg.bntg tbody td.bntg-text { max-width: none; }
+  /* a name with stamps keeps one line: the cell is as wide as the name and its stamps (after the rules above, so it wins) */
+  .bntg-scroll.bntg-scroll table.bntg.bntg tbody td:is(.bntg-text, .bntg-fit):has(> [data-stamp]) {
+    min-width: 0; max-width: none; white-space: nowrap; overflow: visible; text-overflow: clip;
+  }
+}

@@ -537,6 +537,9 @@ if (!function_exists('repayment_total_owed')) {
                 'totalOwed' => money_from_minor(money_to_minor(trim((string) ($loan['remainingBalance'] ?? '0.00')))),
                 'penaltyDue' => '0.00',
                 'rolloverInterestDue' => '0.00',
+                // STORY_PLAN S1: no live schedule split for a loan that is not payable.
+                'principalDue' => null,
+                'interestDue' => null,
                 'totalOwedError' => null,
             ];
         }
@@ -546,6 +549,8 @@ if (!function_exists('repayment_total_owed')) {
                 'totalOwed' => null,
                 'penaltyDue' => null,
                 'rolloverInterestDue' => null,
+                'principalDue' => null,
+                'interestDue' => null,
                 'totalOwedError' => $why,
             ];
         };
@@ -561,16 +566,23 @@ if (!function_exists('repayment_total_owed')) {
             return $unknown('This loan\'s overdue interest rate is not set up, so the full amount owed '
                 . 'cannot be worked out yet.');
         }
-        $scheduleMinor = 0;
+        $principalOutMinor = 0;
+        $interestOutMinor = 0;
         foreach (repayment_fetch_schedule($pdo, (string) $loan['loanId']) as $row) {
             $split = repayment_split_instalment($row);
-            $scheduleMinor += $split['interestOutstanding'] + $split['principalOutstanding'];
+            $principalOutMinor += $split['principalOutstanding'];
+            $interestOutMinor += $split['interestOutstanding'];
         }
+        $scheduleMinor = $principalOutMinor + $interestOutMinor;
 
         return [
             'totalOwed' => money_from_minor($scheduleMinor + $penaltyMinor + $rolloverMinor),
             'penaltyDue' => money_from_minor($penaltyMinor),
             'rolloverInterestDue' => money_from_minor($rolloverMinor),
+            // STORY_PLAN S1: the schedule part of totalOwed, split. principalDue
+            // + interestDue + rolloverInterestDue + penaltyDue = totalOwed.
+            'principalDue' => money_from_minor($principalOutMinor),
+            'interestDue' => money_from_minor($interestOutMinor),
             'totalOwedError' => null,
         ];
     }

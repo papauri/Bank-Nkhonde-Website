@@ -30,6 +30,7 @@
 import {apiGet, apiPost, requireSession, listMyGroups, ApiError, redirectToLogin} from "./api.js";
 import {createSheetGrid, parseAmountText} from "./sheet_grid.js?v=20261213";
 import {hideIfSingleGroup} from "./ui.js?v=20261217";
+import {stampWords} from "./breakdown_data.js?v=20261228";
 
 const ADMIN_ROLES = ["admin", "senior_admin", "treasurer"];
 const MEMBER_FIELDS = [
@@ -350,7 +351,10 @@ function renderContribGrid(data) {
     const values = {name: r.fullName};
     cols.forEach((c) => { values[c.key] = ""; });
     return {id: r.uid, values, cells: r.cells || {}, status: r.status, fullName: r.fullName,
-      total: fmtMoney(r.totals ? r.totals.verified : "0.00")};
+      total: fmtMoney(r.totals ? r.totals.verified : "0.00"),
+      // STORY_PLAN S1: server flags (overdue > 0; top 3 this cycle over the whole group).
+      flags: {behind: r.behind === true, topBorrower: r.topBorrower === true, topInterest: r.topInterest === true},
+      overdue: r.overdue || "0.00", borrowed: r.borrowedThisCycle || "0.00", interest: r.interestPaidThisCycle || "0.00"};
   });
   const totals = {label: "Total (approved)", values: {}, grand: fmtMoney(data.grandTotals ? data.grandTotals.verified : "0.00")};
   cols.forEach((c) => { totals.values[c.key] = fmtMoney(data.columnTotals && data.columnTotals[c.key] ? data.columnTotals[c.key].verified : "0.00"); });
@@ -367,7 +371,15 @@ function renderContribGrid(data) {
       totalColumnHelp: "Approved money this member has paid for the selected year (seed money counts every year). Server total; pending claims are not in it.",
       isEditable: (row, col) => col.key !== "name" && !!row.cells[col.key] && row.cells[col.key].editable === true,
       cellView: (row, col, value) => {
-        if (col.key === "name") return {text: row.fullName + (row.status !== "active" ? " (inactive)" : "")};
+        if (col.key === "name") {
+          const base = row.fullName + (row.status !== "active" ? " (inactive)" : "");
+          const words = stampWords(row.flags || {});
+          if (!words.length) return {text: base};
+          // STORY_PLAN S1: the stamps as words (this grid's cells take text); the title says what they rest on.
+          return {text: base + " · " + words.join(" · "), className: "gs-stamped",
+            title: "Overdue: " + fmtMoney(row.overdue) + " · Borrowed this cycle: " + fmtMoney(row.borrowed)
+              + " · Interest paid this cycle: " + fmtMoney(row.interest)};
+        }
         const cell = row.cells[col.key];
         if (!cell) return {text: ""};
         if (value !== "") {

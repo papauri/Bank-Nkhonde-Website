@@ -2379,6 +2379,8 @@ if (!function_exists('cycle_pool_line_from_settled')) {
             'takeHome' => money_from_minor($grossMinor - $offsetMinor),
             'outstandingLoan' => null,
             'loanShortfall' => null,
+            // STORY_PLAN S1: when the share-out was paid (cycle_payouts.settledAt).
+            'paidOutOn' => isset($row['settledAt']) ? (string) $row['settledAt'] : null,
         ];
     }
 }
@@ -2408,6 +2410,7 @@ if (!function_exists('cycle_pool_line_from_computed')) {
             'takeHome' => money_from_minor($netMinor),
             'outstandingLoan' => money_from_minor($loanMinor),
             'loanShortfall' => money_from_minor(max(0, -$netMinor)),
+            'paidOutOn' => null,
         ];
     }
 }
@@ -2440,7 +2443,7 @@ if (!function_exists('cycle_pool_member_line')) {
         $settledWindow = cycle_settled_window($pdo, $groupId, $cycleStart);
         if ($settledWindow !== null) {
             $stmt = $pdo->prepare(
-                'SELECT capitalReturn, interestRefund, penaltyShare, payoutAmount, loanOffsetAmount '
+                'SELECT capitalReturn, interestRefund, penaltyShare, payoutAmount, loanOffsetAmount, settledAt '
                 . 'FROM cycle_payouts '
                 . "WHERE groupId = :groupId AND status = 'settled' AND cycleStartDate = :start AND cycleEndDate = :end "
                 . 'AND uid = :uid LIMIT 1'
@@ -2504,7 +2507,7 @@ if (!function_exists('cycle_pool')) {
         if ($settledWindow !== null) {
             $rowsStmt = $pdo->prepare(
                 'SELECT uid, groupInterestPool, groupPenaltyPool, capitalReturn, interestRefund, penaltyShare, '
-                . 'payoutAmount, loanOffsetAmount FROM cycle_payouts '
+                . 'payoutAmount, loanOffsetAmount, settledAt FROM cycle_payouts '
                 . "WHERE groupId = :groupId AND status = 'settled' AND cycleStartDate = :start AND cycleEndDate = :end"
             );
             $rowsStmt->execute([':groupId' => $groupId, ':start' => $settledWindow['cycleStartDate'],
@@ -2537,6 +2540,7 @@ if (!function_exists('cycle_pool')) {
                     'loanCleared' => $line['loanCleared'],
                     // What was handed over at settle (gross - loan cleared).
                     'netPaid' => $line['takeHome'],
+                    'paidOutOn' => $line['paidOutOn'],
                 ];
             }
             json_response([
@@ -2556,6 +2560,8 @@ if (!function_exists('cycle_pool')) {
                     'equalShare' => null,
                 ],
                 'me' => $meSettled,
+                // STORY_PLAN S1: server time this answer was read (read-only).
+                'asOf' => (new DateTimeImmutable('now'))->format('Y-m-d H:i:s'),
             ]);
         }
 
@@ -2623,6 +2629,8 @@ if (!function_exists('cycle_pool')) {
                 'unsettledEstates' => array_column($computed['unsettledEstates'], 'fullName'),
             ],
             'me' => $me,
+            // STORY_PLAN S1: server time the estimate was worked out (read-only).
+            'asOf' => (new DateTimeImmutable('now'))->format('Y-m-d H:i:s'),
         ]);
     }
 }

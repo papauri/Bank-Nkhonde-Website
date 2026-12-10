@@ -24,7 +24,7 @@ import {apiGet, apiPost, requireSession, listMyGroups, ApiError, redirectToLogin
 import {formatCurrency} from "./utils_financial.js";
 import {attachCardInfo, infoContent} from "./card_info.js";
 import {attachColumnHelp} from "./column_help.js";
-import {enhanceTable} from "./bn_table_grid.js?v=20261225";
+import {enhanceTable} from "./bn_table_grid.js?v=20261228";
 import {attachAmountInput, setAmountValue, plainAmountText} from "./amount_input.js?v=20261213";
 import {emptyState, sectionHead, formatDateTime, hideIfSingleGroup} from "./ui.js?v=20261217";
 

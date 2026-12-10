@@ -50,8 +50,9 @@ import {apiGet, requireSession, listMyGroups, ApiError, redirectToLogin, downloa
 import { formatCurrency } from "./utils_financial.js";
 import { owedMonths } from "./obligation_months.js";
 import { mountAccountingDownload } from "./accounting_download.js";
-import { enhanceTable } from "./bn_table_grid.js?v=20261225";
+import { enhanceTable } from "./bn_table_grid.js?v=20261228";
 import { hideIfSingleGroup, formatDateTime, isoSortKey } from "./ui.js?v=20261217";
+import { stampsFor } from "./breakdown_data.js?v=20261228";
 
 const REPORT_ADMIN_ROLES = ["admin", "senior_admin", "treasurer"];
 const SETTLED_STATUSES = ["approved", "completed"];
@@ -455,6 +456,15 @@ function memberContributionsSection() {
     );
     const totalPaid = memberPayments.reduce((sum, p) => sum + numberOf(p.amountPaid), 0);
     const arrears = liveArrearsFor(member.uid);
+    // STORY_PLAN S1: server flags. BEHIND = the member's own overdue figure (payments.obligations summary.overdue:
+    // money past its due date) above zero; TOP stamps = loans.list borrowerHighlights (this cycle, whole group).
+    const ob = obligationsByUid.get(member.uid);
+    const hl = (loans.find((l) => l.borrowerId === member.uid && l.borrowerHighlights) || {}).borrowerHighlights || {};
+    const flags = {
+      behind: !!(ob && ob.summary && numberOf(ob.summary.overdue) > 0),
+      topBorrower: hl.topBorrower === true,
+      topInterest: hl.topInterest === true,
+    };
     // DATES_PLAN D2: the latest date one of these settled payments was paid (server dates, compared as text).
     const lastPaid = memberPayments.map((p) => String(p.paidAt || p.createdAt || "")).filter(Boolean).sort().pop() || null;
     return {
@@ -463,6 +473,7 @@ function memberContributionsSection() {
       lastPaid,
       arrears,
       paying: arrears <= 0 && totalPaid > 0,
+      flags,
     };
   });
 
@@ -496,6 +507,10 @@ function memberContributionsSection() {
     nameTd.dataset.label = "Member";
     nameTd.className = "cell-name";
     nameTd.textContent = row.name;
+    for (const s of stampsFor(row.flags)) {
+      s.style.marginLeft = "6px";
+      nameTd.appendChild(s);
+    }
     tr.appendChild(nameTd);
 
     tr.appendChild(moneyCell("Total Paid", row.totalPaid, "cell-success"));

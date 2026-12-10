@@ -81,7 +81,8 @@ import { attachColumnHelp } from "./column_help.js";
 import { setTabCount, markTabSelected, setParam } from "./bn_list_ui.js";
 import { emptyState, skeletonRows, renderQuickAmounts, actionBarRight, hideIfSingleGroup, formatDateTime, isoSortKey } from "./ui.js?v=20261217";
 import { attachAmountInput, plainAmountText } from "./amount_input.js?v=20261213";
-import { enhanceTable, revealRow } from "./bn_table_grid.js?v=20261225";
+import { enhanceTable, revealRow } from "./bn_table_grid.js?v=20261228";
+import { setBreakdown } from "./breakdown_data.js?v=20261228";
 
 // ── Global state ────────────────────────────────────────────────────────────
 let currentUser = null;
@@ -748,6 +749,11 @@ function renderByType() {
       td.className = "cell-right";
       td.setAttribute("data-label", label);
       td.textContent = formatCurrency(r[key] ?? "0.00");
+      // STORY_PLAN S1: an All types total shows the type figures behind it (each the server's own row).
+      if (r.type === "all") {
+        setBreakdown(td, rows.filter((x) => x.type !== "all")
+          .map((x) => ({ label: x.label, value: formatCurrency(x[key] ?? "0.00") })));
+      }
       tr.appendChild(td);
     }
     body.appendChild(tr);

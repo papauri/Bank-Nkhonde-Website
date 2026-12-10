@@ -55,7 +55,8 @@ import { attachAmountInput, setAmountValue, plainAmountText } from "./amount_inp
 import { attachCardInfo, infoContent, pageStatInfo } from "./card_info.js";
 import { renderQuickAmounts, renderUpcomingInstalments, actionBarRight, hideIfSingleGroup, formatDateTime, isoSortKey } from "./ui.js?v=20261217";
 import { getParam, setParam, bindCardLinks, setTabCount, markTabSelected, makeRowClickable } from "./bn_list_ui.js";
-import { enhanceTable } from "./bn_table_grid.js?v=20261225";
+import { enhanceTable } from "./bn_table_grid.js?v=20261228";
+import { setBreakdown, stampsFor } from "./breakdown_data.js?v=20261228";
 
 // ── Global state ────────────────────────────────────────────────────────────
 let currentUser = null;
@@ -975,6 +976,14 @@ function createLoanRow(loan) {
   const borrowerCell = el("td");
   borrowerCell.dataset.label = "Borrower";
   borrowerCell.appendChild(borrowerIdentity(borrowerName));
+  // STORY_PLAN S1: server flags. BEHIND = this loan has an instalment past due (loans.list pastDue); the TOP
+  // stamps rank the borrower over the whole group this cycle (admin-only borrowerHighlights).
+  const hl = loan.borrowerHighlights || {};
+  for (const s of stampsFor({ behind: loan.pastDue === true, topBorrower: hl.topBorrower === true,
+    topInterest: hl.topInterest === true }, { behind: "This loan has an instalment past its due date." })) {
+    s.style.marginLeft = "6px";
+    borrowerCell.appendChild(s);
+  }
   row.appendChild(borrowerCell);
 
   const appliedCell = el("td");
@@ -1017,6 +1026,18 @@ function createLoanRow(loan) {
   const remainingCell = el("td", "cell-right loan-cell-remaining");
   remainingCell.dataset.label = "Still to be paid back";
   remainingCell.textContent = formatCurrency(remaining);
+  // STORY_PLAN S1: what is left, split by the server (repayment_total_owed): the schedule's principal and interest,
+  // then overdue interest and the late penalty on top, to the all-in figure.
+  if (loan.principalDue != null && loan.interestDue != null) {
+    setBreakdown(remainingCell, [
+      { label: "Principal", value: formatCurrency(loan.principalDue) },
+      { label: "Interest", value: formatCurrency(loan.interestDue) },
+      numberOf(loan.rolloverInterestDue) > 0
+        ? { label: "Overdue interest (on top)", value: formatCurrency(loan.rolloverInterestDue) } : null,
+      numberOf(loan.penaltyDue) > 0 ? { label: "Late penalty (on top)", value: formatCurrency(loan.penaltyDue) } : null,
+      loan.totalOwed != null ? { label: "All owed today", value: formatCurrency(loan.totalOwed) } : null,
+    ]);
+  }
   row.appendChild(remainingCell);
 
   const progressCell = el("td");

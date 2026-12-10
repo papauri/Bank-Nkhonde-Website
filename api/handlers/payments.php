@@ -2220,6 +2220,12 @@ if (!function_exists('group_member_breakdown')) {
             usort($byMember, static fn ($a, $b) => $b['minor'] <=> $a['minor']);
         }
 
+        // STORY_PLAN S1: read-only highlight fields (this cycle's borrowing and
+        // interest paid, top-3 stamps), ranked over the WHOLE group, not just
+        // these rows. Admin-only: this endpoint is admin-gated above.
+        require_once __DIR__ . '/../lib/highlights.php';
+        $highlights = bn_cycle_member_highlights($pdo, $groupId);
+
         $overdueTotalMinor = 0;
         $lateFeeTotalMinor = 0;
         $members = [];
@@ -2234,9 +2240,12 @@ if (!function_exists('group_member_breakdown')) {
             if ($figure === 'arrears') {
                 $row['overdue'] = money_from_minor($m['overdueMinor']);
                 $row['lateFees'] = money_from_minor($m['lateFeeMinor']);
+                // "BEHIND": something past its due date (not late fees alone).
+                $row['behind'] = $m['overdueMinor'] > 0;
                 $overdueTotalMinor += $m['overdueMinor'];
                 $lateFeeTotalMinor += $m['lateFeeMinor'];
             }
+            $row = array_merge($row, bn_highlight_for($highlights, (string) $m['uid']));
             $members[] = $row;
         }
 

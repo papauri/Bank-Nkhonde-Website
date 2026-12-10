@@ -690,12 +690,29 @@ if (!function_exists('list_loans')) {
         // left out of activeOwed, and the summary says so.
         $activeOwedIncomplete = false;
         $owedRules = penalty_fetch_rules($pdo, $groupId);
+        // STORY_PLAN S1: admin-only highlight fields (this cycle's borrowing and
+        // interest paid of the borrower, top-3 stamps). Never for a plain member.
+        $highlights = null;
+        if ($caller['role'] !== 'member') {
+            require_once __DIR__ . '/../lib/highlights.php';
+            $highlights = bn_cycle_member_highlights($pdo, $groupId);
+        }
+        $todayYmd = (new DateTimeImmutable('today'))->format('Y-m-d');
         foreach ($rows as $i => $row) {
             $owed = repayment_total_owed($pdo, $row, $owedRules);
             $rows[$i]['totalOwed'] = $owed['totalOwed'];
             $rows[$i]['rolloverInterestDue'] = $owed['rolloverInterestDue'];
             $rows[$i]['penaltyDue'] = $owed['penaltyDue'];
+            // STORY_PLAN S1: the schedule part of totalOwed, split (null when unknown).
+            $rows[$i]['principalDue'] = $owed['principalDue'];
+            $rows[$i]['interestDue'] = $owed['interestDue'];
             $rows[$i]['totalOwedError'] = $owed['totalOwedError'];
+            // STORY_PLAN S1: an open loan whose earliest unpaid instalment is past its due date.
+            $rows[$i]['pastDue'] = in_array((string) $row['status'], ['approved', 'disbursed'], true)
+                && !empty($row['nextDueDate']) && substr((string) $row['nextDueDate'], 0, 10) < $todayYmd;
+            if ($highlights !== null) {
+                $rows[$i]['borrowerHighlights'] = bn_highlight_for($highlights, (string) $row['borrowerId']);
+            }
             $principalMinor = money_to_minor(
                 trim((string) ($row['approvedAmount'] ?? $row['principalAmount']))
             );
@@ -945,6 +962,13 @@ if (!function_exists('group_loan_transparency')) {
         $totalOutstandingMinor = 0;
         $totalOwedMinor = 0;
         $totalOwedIncomplete = false;
+        // STORY_PLAN S1: "TOP BORROWER" (top 3 by totalBorrowed, the figure every
+        // member already sees here) and "LATE" (an open loan's earliest unpaid
+        // instalment is past due: nextDueOn, also already shown). Nothing new
+        // about any member is revealed; no interest or contribution figures.
+        require_once __DIR__ . '/../lib/highlights.php';
+        $topBorrower = bn_top_three(array_map(static fn (array $m): int => $m['borrowedMinor'], $byMember));
+        $todayYmd = (new DateTimeImmutable('today'))->format('Y-m-d');
         foreach ($byMember as $m) {
             $totalBorrowedMinor += $m['borrowedMinor'];
             $totalOutstandingMinor += $m['outstandingMinor'];
@@ -967,6 +991,8 @@ if (!function_exists('group_loan_transparency')) {
                 // DATES_PLAN D1 (Y-m-d, null when none).
                 'lastLoanOn' => $m['lastLoanAt'] === null ? null : $m['lastLoanAt']->format('Y-m-d'),
                 'nextDueOn' => $m['nextDueOn'],
+                'topBorrower' => isset($topBorrower[$m['uid']]),
+                'isLate' => $m['nextDueOn'] !== null && $m['nextDueOn'] < $todayYmd,
             ];
         }
 
