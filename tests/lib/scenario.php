@@ -185,6 +185,7 @@ function bn_update_schedule(string $loanId, int $month, array $set): void
  *           loanId; a loan penalty is already inside loan_payments.amount)
  *   out = loans lent (approved/disbursed/completed/defaulted, approvedAmount)
  *         + settled cycle_payouts + members.exitSettledAmount
+ *         + non-voided group_expenses (C3)
  *   cash = in - out
  * @return array{in:int,out:int,cash:int}
  */
@@ -214,6 +215,10 @@ function bn_money_oracle(string $groupId): array
     $out += bn_sum_rows_minor(bn_rows(
         'SELECT exitSettledAmount FROM members WHERE groupId = :g AND exitSettledAmount IS NOT NULL', $g
     ), 'exitSettledAmount');
+    // C3: group expenses the group paid (non-voided, all time).
+    $out += bn_sum_rows_minor(bn_rows(
+        'SELECT amount FROM group_expenses WHERE groupId = :g AND voidedAt IS NULL', $g
+    ), 'amount');
 
     return ['in' => $in, 'out' => $out, 'cash' => $in - $out];
 }

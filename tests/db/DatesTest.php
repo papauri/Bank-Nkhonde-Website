@@ -83,7 +83,7 @@ bn_test('d2_accounting_summary_as_of_and_figures_unchanged', function () use ($b
     bn_d2_keys_and_stamp($acc, ['totalContributed', 'seedMoneyContributed', 'monthlyContributionContributed',
         'serviceFeeContributed', 'totalDisbursed', 'outstandingLoanPrincipal', 'interestEarned',
         'loanRepaymentsReceived', 'penaltiesCharged', 'penaltiesCollected', 'penaltiesWaived',
-        'penaltiesOutstanding', 'cashPosition'], 'accountingSummary');
+        'penaltiesOutstanding', 'cashPosition', 'groupExpenses' /* C3 */], 'accountingSummary');
     bn_assert_same(money_from_minor(bn_money_oracle($c->groupId)['cash']), $acc['cashPosition'], 'cash = raw-row oracle');
     bn_assert_same('170000.00', $acc['cashPosition'], 'cash = 200,000 - 60,000 + 30,000');
     bn_assert_same('200000.00', $acc['totalContributed'], 'contributed 200,000');

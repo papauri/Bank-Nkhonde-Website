@@ -222,6 +222,11 @@ OPEN QUESTIONS FOR THE OWNER (answered above):
   reason (like expense void) as a follow-up FEATURE; until then the admin corrects with a member-side adjustment only.
 
 ## LATER (from reviews, 2026-12-07)
+- C3 (2026-12-11, shipped: expenses.list/record/void, cashPosition + cycle_shareout_cash_held + oracle minus non-voided expenses; rc PASS, fr PASS, 387/0).
+  INTERLOCK for C4: cycle_settle (cycle.php ~1972, "C3 interlock: C4 replaces this") refuses 409 while a non-voided expense is dated in the cycle;
+  C4 removes it. LATER: cycle.payout.preview still says canSettle while settle refuses (C4 fixes); analytics_sql.js 552-558/582/596 tooltips
+  leave expenses out of the cash formula (S2 item 10, frontend); expenses.void answers 404 before the role check.
+- Phone tables (fed085e, owner 2026-12-11): shared td.cell-stack rule; other multi-line cells can opt in with the class.
 - C12: "?" says "minus group costs" but nothing subtracts expenses until C3; negative cash shows green; loan modal group switch does not refresh the can-lend line; loans.php ~996 still returns the old availableToLend (unused); "Lent out now" vs "Still owed to the group" tile can differ for an inactive member who owes.
 - C14: statement.get runs the whole share-out each load (slow DB); chart groups by paid date but filters by payments.year; loan balance card vs "loan to clear" differ once penalties exist; catch(Exception) misses Error; activity.php:76 also reads the never-written disbursedAmount; legend shows over empty chart; stale comment statement.php:132.
 - C13 (86a939c): nothing writes loans.disbursedAt, so "Loan paid out" rows come only from old data; payment types other than seed/monthly are labelled "Service fee"; a huge page number returns 500; every member sees "Passed away" / "Removed" rows (owner to confirm).

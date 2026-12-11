@@ -3691,11 +3691,22 @@ if (!function_exists('payment_group_cash_position')) {
             $memberPayoutsMinor += money_to_minor(trim((string) $row['exitSettledAmount']));
         }
 
+        // --- Group expenses (C3): bank charges, transfer fees, other costs the
+        // group paid. Non-voided rows, all time, row by row. Screens never
+        // subtract them again: cashPosition already excludes them. ---
+        $stmt = $pdo->prepare('SELECT amount FROM group_expenses WHERE groupId = :groupId AND voidedAt IS NULL');
+        $stmt->execute([':groupId' => $groupId]);
+        $groupExpensesMinor = 0;
+        foreach ($stmt->fetchAll() as $row) {
+            $groupExpensesMinor += money_to_minor(trim((string) $row['amount']));
+        }
+
         $cashPositionMinor = $totalContributedMinor
             + $loanRepaymentsReceivedMinor
             + $contributionPenaltiesCollectedMinor
             - $totalDisbursedMinor
-            - $memberPayoutsMinor;
+            - $memberPayoutsMinor
+            - $groupExpensesMinor;
 
         return [
             'totalContributedMinor' => $totalContributedMinor,
@@ -3710,6 +3721,7 @@ if (!function_exists('payment_group_cash_position')) {
             'penaltiesWaivedMinor' => $penaltiesWaivedMinor,
             'contributionPenaltiesCollectedMinor' => $contributionPenaltiesCollectedMinor,
             'memberPayoutsMinor' => $memberPayoutsMinor,
+            'groupExpensesMinor' => $groupExpensesMinor,
             'cashPositionMinor' => $cashPositionMinor,
         ];
     }
@@ -3899,6 +3911,8 @@ if (!function_exists('group_accounting_summary')) {
             'penaltiesWaived' => money_from_minor($penaltiesWaivedMinor),
             'penaltiesOutstanding' => money_from_minor($penaltiesOutstandingMinor),
             'cashPosition' => money_from_minor($cashPositionMinor),
+            // C3: non-voided group expenses, all time (already taken off cashPosition).
+            'groupExpenses' => money_from_minor($cash['groupExpensesMinor']),
             // D2: server time the figures were worked out (read-only); all-time figures.
             'asOf' => (new DateTimeImmutable('now'))->format('Y-m-d H:i:s'),
         ]);

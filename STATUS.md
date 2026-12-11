@@ -42,6 +42,10 @@
   SHIPPED 2026-12-11: waivers 13847ec, reversals e1289e9 (380/0 PHP, full_pass 177/0). Not clicked by hand yet:
   the Waive and Reverse modals. Remaining owner scope = SIMPLIFY_PLAN unticked boxes (expenses C3/C4, meeting
   sheet, one Take payment modal, one Reports page, sidebar 10, TOP 10 items).
+- **2026-12-11, SIMPLIFY_PLAN C3 shipped:** group expenses API (record / list / void with reason, never deleted, audited);
+  Cash left, can-lend and the share-out cash check subtract them. Settling a cycle with expenses is refused until C4
+  (share-out run c). No screen records expenses yet (C7). NEXT: C4 (spec S2 items 1-4, 7, 8, 11-13; rc + fr).
+  Phone fix fed085e: opened Detail / Details cells use the full card width.
 
 ## How to test safely
 - Local: `php -S 127.0.0.1:8000` in this folder. It talks to the TEST DB above.

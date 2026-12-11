@@ -830,7 +830,9 @@ if (!function_exists('cycle_shareout_cash_held')) {
             . "AND status IN ('approved', 'disbursed', 'completed', 'defaulted')"
         )
             + $sum("SELECT SUM(payoutAmount) FROM cycle_payouts WHERE groupId = :groupId AND status = 'settled'")
-            + $sum('SELECT SUM(exitSettledAmount) FROM members WHERE groupId = :groupId AND exitSettledAmount IS NOT NULL');
+            + $sum('SELECT SUM(exitSettledAmount) FROM members WHERE groupId = :groupId AND exitSettledAmount IS NOT NULL')
+            // C3 (S2 item 5): every non-voided group expense, all time.
+            + $sum('SELECT SUM(amount) FROM group_expenses WHERE groupId = :groupId AND voidedAt IS NULL');
 
         return $inMinor - $outMinor;
     }
@@ -1965,6 +1967,22 @@ if (!function_exists('cycle_settle')) {
             if ($unsettled !== []) {
                 $names = array_column($unsettled, 'fullName');
                 $fail('Settle ' . implode('\'s, ', $names) . '\'s estate first.', 409);
+            }
+
+            // C3 interlock: C4 replaces this. Until the share-out takes expenses
+            // into account, a cycle with a non-voided expense dated inside it
+            // (>= start, < the configured end if set) is not settled.
+            $expenseSql = 'SELECT COUNT(*) FROM group_expenses WHERE groupId = :groupId AND voidedAt IS NULL '
+                . 'AND CAST(expenseDate AS DATETIME) >= :cycleStart';
+            $expenseParams = [':groupId' => $groupId, ':cycleStart' => $cycleStartDate];
+            if ($rules['cycleDurationEndDate'] !== null && $rules['cycleDurationEndDate'] !== '') {
+                $expenseSql .= ' AND CAST(expenseDate AS DATETIME) < :cycleEnd';
+                $expenseParams[':cycleEnd'] = (string) $rules['cycleDurationEndDate'];
+            }
+            $expenseStmt = $pdo->prepare($expenseSql);
+            $expenseStmt->execute($expenseParams);
+            if ((int) $expenseStmt->fetchColumn() > 0) {
+                $fail('This cycle has group expenses; settling a share-out with expenses is not ready yet.', 409);
             }
 
             // C6: lock the group's open loans and their schedules before any

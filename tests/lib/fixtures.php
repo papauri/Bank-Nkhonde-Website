@@ -306,6 +306,8 @@ function bn_cleanup(): array
         ['notifications', 'groupId', 'userId'],
         // C2b: FKs to groups/users are RESTRICT, so before both.
         ['money_reversals', 'groupId', 'reversedBy'],
+        // C3: group_expenses FKs to groups/users are RESTRICT, so before both.
+        ['group_expenses', 'groupId', 'recordedBy'],
         ['audit_logs', 'groupId', 'performedBy'],
         // SECURITY_PLAN B1: FKs to groups/users are RESTRICT, so these go before both.
         ['group_bank_details', 'groupId', 'updatedBy'],

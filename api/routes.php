@@ -27,6 +27,8 @@ require_once __DIR__ . '/handlers/repayments.php';
 require_once __DIR__ . '/handlers/payments.php';
 // sheet.php AFTER payments.php — the grid reuses its obligation helpers.
 require_once __DIR__ . '/handlers/sheet.php';
+// expenses.php AFTER payments.php - PAYMENT_ADMIN_ROLES and payment_write_audit.
+require_once __DIR__ . '/handlers/expenses.php';
 require_once __DIR__ . '/handlers/rules.php';
 require_once __DIR__ . '/handlers/profile.php';
 require_once __DIR__ . '/handlers/reminders.php';
@@ -114,6 +116,10 @@ const ROUTES = [
     // C2b: undo the latest counted entry on a payment, with a reason; chair/treasurer only, write-gated.
     'payments.reverse'     => ['POST', 'reverse_payment'],
     'payments.waivePenalty' => ['POST', 'waive_contribution_penalty'],
+    // SIMPLIFY_PLAN C3: group expenses (bank charges, transfer fees); admin roles, write-gated; void, never delete.
+    'expenses.list'        => ['GET', 'expenses_list'],
+    'expenses.record'      => ['POST', 'expenses_record'],
+    'expenses.void'        => ['POST', 'expenses_void'],
     'payments.groupArrears' => ['GET', 'group_arrears_summary'],
     'payments.memberBreakdown' => ['GET', 'group_member_breakdown'],
     'payments.accountingSummary' => ['GET', 'group_accounting_summary'],
